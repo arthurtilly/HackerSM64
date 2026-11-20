@@ -34,7 +34,6 @@ a modern game engine's developer's console.
 #include "printf.h"
 #include "engine/math_util.h"
 #include "engine/behavior_script.h"
-#include "camera.h"
 #include "puppyprint.h"
 #include "level_update.h"
 #include "object_list_processor.h"
@@ -527,31 +526,8 @@ void render_coverage_map(void) {
     gDisplayListHead = tempGfxHead;
 }
 
-void puppycamera_debug_view(void) {
-    char textBytes[80];
-    // Very little point printing useless info if Mayro doesn't even exist.
-    if (gMarioObject) {
-        sprintf(textBytes, "Mario Pos\nX: %d\nY: %d\nZ: %d\nD: %X\nA: %x",
-            (s32)(gMarioState->pos[0]),
-            (s32)(gMarioState->pos[1]),
-            (s32)(gMarioState->pos[2]),
-            (u16)(gMarioState->faceAngle[1]),
-            (u32)(gMarioState->action & ACT_ID_MASK));
-        print_small_text_light(16, 140, textBytes, PRINT_TEXT_ALIGN_LEFT, PRINT_ALL, FONT_OUTLINE);
-    }
-    // Same for the camera, especially so because this will crash otherwise.
-    if (gCamera) {
-        sprintf(textBytes, "Camera Pos\nX: %d\nY: %d\nZ: %d\nD: %X",
-            (s32)(gCamera->pos[0]),
-            (s32)(gCamera->pos[1]),
-            (s32)(gCamera->pos[2]),
-            (u16)(gCamera->yaw));
-        print_small_text_light((SCREEN_WIDTH - 16), 140, textBytes, PRINT_TEXT_ALIGN_RIGHT, PRINT_ALL, FONT_OUTLINE);
-    }
-}
-
-#define STUB_LEVEL(textname, _1, _2, _3, _4, _5, _6, _7, _8) textname,
-#define DEFINE_LEVEL(textname, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10) textname,
+#define STUB_LEVEL(textname, _1, _2, _3, _4, _5, _6, _7) textname,
+#define DEFINE_LEVEL(textname, _1, _2, _3, _4, _5, _6, _7, _8, _9) textname,
 
 static char sLevelNames[][32] = {
     #include "levels/level_defines.h"
@@ -1033,9 +1009,6 @@ struct PuppyPrintPage ppPages[] = {
     [PUPPYPRINT_PAGE_LOG]           = {&print_console_log,              "Log"},
     [PUPPYPRINT_PAGE_LEVEL_SELECT]  = {&puppyprint_level_select_menu,   "Level Select"},
     [PUPPYPRINT_PAGE_COVERAGE]      = {&render_coverage_map,            "Coverage"},
-#ifdef PUPPYCAM
-    [PUPPYPRINT_PAGE_CAMERA]        = {&puppycamera_debug_view,         "Unlock Camera"},
-#endif
 #ifdef BETTER_REVERB
     [PUPPYPRINT_PAGE_BETTER_REVERB] = {&better_reverb_preset_menu,      "Reverb Config"},
 #endif

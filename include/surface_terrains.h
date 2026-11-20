@@ -17,8 +17,7 @@ enum SurfaceTypes {
     SURFACE_0008,                       // 0x0008 // Unused
     SURFACE_SLOW,                       // 0x0009 // Slow down Mario, unused
     SURFACE_DEATH_PLANE,                // 0x000A // Death floor. Warps to ID of force parameter's second byte if set, otherwise warps to 0xF3 if it exists, otherwise defaults to ID 0xF1.
-    SURFACE_CLOSE_CAMERA,               // 0x000B // Close camera
-    SURFACE_000C,                       // 0x000C // unused
+    SURFACE_000C = 0x0C,                       // 0x000C // unused
     SURFACE_WATER,                      // 0x000D // Water, has no action, used on some waterboxes below
     SURFACE_FLOWING_WATER,              // 0x000E // Water (flowing), has parameters
     SURFACE_000F,                       // 0x000F // Unused
@@ -67,19 +66,13 @@ enum SurfaceTypes {
     SURFACE_003D,                       // 0x003D // Unused
     SURFACE_003E,                       // 0x003E // Unused
     SURFACE_003F,                       // 0x003F // Unused
-    SURFACE_BOSS_FIGHT_CAMERA = 0x65,   // 0x0065 // Wide camera for BoB and WF bosses
-    SURFACE_CAMERA_FREE_ROAM,           // 0x0066 // Free roam camera for THI and TTC
-    SURFACE_0067,                       // 0x0067 // Unused
+    SURFACE_0067 = 0x67,                       // 0x0067 // Unused
     SURFACE_THI3_WALLKICK,              // 0x0068 // Surface where there's a wall kick section in THI 3rd area, has no action defined
-    SURFACE_CAMERA_8_DIR,               // 0x0069 // Surface that enables far camera for platforms, used in THI
-    SURFACE_006A,                       // 0x006A // Unused
+    SURFACE_006A = 0x6A,                       // 0x006A // Unused
     SURFACE_006B,                       // 0x006B // Unused
     SURFACE_006C,                       // 0x006C // Unused
     SURFACE_006D,                       // 0x006D // Unused
-    SURFACE_CAMERA_MIDDLE,              // 0x006E // Surface camera that returns to the middle, used on the 4 pillars of SSL
-    SURFACE_CAMERA_ROTATE_RIGHT,        // 0x006F // Surface camera that rotates to the right (Bowser 1 & THI)
-    SURFACE_CAMERA_ROTATE_LEFT,         // 0x0070 // Surface camera that rotates to the left (BoB & TTM)
-    SURFACE_0071,                       // 0x0071 // Unused
+    SURFACE_0071 = 0x71,                       // 0x0071 // Unused
     SURFACE_CAMERA_BOUNDARY,            // 0x0072 // Intangible Area, only used to restrict camera movement
     SURFACE_NOISE_VERY_SLIPPERY_73,     // 0x0073 // Very slippery floor with noise, unused
     SURFACE_NOISE_VERY_SLIPPERY_74,     // 0x0074 // Very slippery floor with noise, unused

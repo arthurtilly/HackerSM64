@@ -9,7 +9,7 @@ static const struct ZoneObject sArea1Objects[] = {
     ZONE_OBJECT(/*model*/ MODEL_BOWSER_BOMB,            /*pos*/  3584, 1329,     0, /*angle*/ 0, 90, 0, /*behParam*/ 0x00000000, /*beh*/ bhvBowserBomb),
     ZONE_OBJECT(/*model*/ MODEL_BOWSER_BOMB,            /*pos*/     0, 1329, -3583, /*angle*/ 0, 90, 0, /*behParam*/ 0x00000000, /*beh*/ bhvBowserBomb),
     ZONE_OBJECT(/*model*/ MODEL_BOWSER_BOMB,            /*pos*/ -3583, 1329,     0, /*angle*/ 0, 90, 0, /*behParam*/ 0x00000000, /*beh*/ bhvBowserBomb),
-    ZONE_OBJECT(MODEL_BOWSER,    -8,  1229, -1418, 0, 0, 0, 0, bhvBowser),
+    ZONE_OBJECT(MODEL_BOWSER,    -8,  1229, -1418, 0, 0, 0, BOWSER_BP_BITFS << 16, bhvBowser),
 };
 
 LEVEL_ZONE(bowser_2_zone_1) = {

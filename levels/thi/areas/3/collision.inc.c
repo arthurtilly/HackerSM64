@@ -363,7 +363,7 @@ const Collision thi_seg7_area_3_collision[] = {
     COL_TRI(20, 136, 125),
     COL_TRI(2, 6, 7),
     COL_TRI(2, 1, 6),
-    COL_TRI_INIT(SURFACE_CAMERA_FREE_ROAM, 22),
+    COL_TRI_INIT(SURFACE_DEFAULT, 22),
     COL_TRI(155, 158, 159),
     COL_TRI(137, 74, 29),
     COL_TRI(152, 137, 29),

@@ -611,17 +611,18 @@ static void draw_planet_sky(const struct PlanetSystem *active, const Vec3f eye) 
 }
 
 void geo_process_camera(struct GraphNodeCamera *node) {
-    Mtx *rollMtx = alloc_display_list(sizeof(*rollMtx));
     Mtx *viewMtx = alloc_display_list(sizeof(Mtx));
 
     if (node->fnNode.func != NULL) {
         node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, gMatStack[gMatStackIndex]);
     }
-    mtxf_rotate_xy(rollMtx, node->rollScreen);
+    if (node->rollScreen) {
+        Mtx *rollMtx = alloc_display_list(sizeof(*rollMtx));
+        mtxf_rotate_xy(rollMtx, node->rollScreen);
+        gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(rollMtx), G_MTX_PROJECTION | G_MTX_MUL | G_MTX_NOPUSH);
+    }
 
-    gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(rollMtx), G_MTX_PROJECTION | G_MTX_MUL | G_MTX_NOPUSH);
-
-    mtxf_lookat(gCameraTransform, node->pos, node->focus, node->roll);
+    mtxf_lookat(gCameraTransform, node->pos, node->focus, node->up);
 
     // Calculate the lookAt
 #ifdef F3DEX_GBI_2
@@ -750,9 +751,9 @@ void geo_process_billboard(struct GraphNodeBillboard *node) {
     }
 
     if (node->isCylindrical) {
-        mtxf_billboard_generic(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], camera, axis, translation, scale, gCurGraphNodeCamera->roll, TRUE);
+        mtxf_billboard_generic(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], camera, axis, translation, scale, TRUE);
     } else {
-        mtxf_billboard(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], translation, scale, gCurGraphNodeCamera->roll);
+        mtxf_billboard(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], translation, scale);
     }
 
     inc_mat_stack();
@@ -1095,7 +1096,7 @@ void geo_process_object(struct GraphNodeObject *node) {
             mtxf_translate(*transform, node->pos);
         } else if ((node->node.flags & GRAPH_RENDER_BILLBOARD) && node->rotation == NULL
                 && !(node->transformFlags & GRAPH_OBJ_PARENT)) {
-            mtxf_billboard(*transform, gMatStack[gMatStackIndex], node->pos, node->scale, gCurGraphNodeCamera->roll);
+            mtxf_billboard(*transform, gMatStack[gMatStackIndex], node->pos, node->scale);
         } else {
             obj_build_gfx_transform(node, *transform);
         }

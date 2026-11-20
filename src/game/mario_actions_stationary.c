@@ -12,7 +12,6 @@
 #include "mario.h"
 #include "mario_step.h"
 #include "memory.h"
-#include "save_file.h"
 #include "sound_init.h"
 #include "surface_terrains.h"
 #include "rumble_init.h"
@@ -1034,19 +1033,6 @@ s32 act_first_person(struct MarioState *m) {
         // Go back to the last camera mode
         set_camera_mode(m->area->camera, -1, 1);
         return set_mario_action(m, ACT_IDLE, 0);
-    }
-
-#ifdef UNLOCK_ALL
-    if (m->floorType == SURFACE_LOOK_UP_WARP) {
-#else
-    if (m->floorType == SURFACE_LOOK_UP_WARP
-        && save_file_get_total_star_count(gCurrSaveFileNum - 1, COURSE_MIN - 1, COURSE_MAX - 1) >= 10) {
-#endif
-        s16 headRX = m->statusForCamera->headRotation[0];
-        s16 totalRY = ((m->statusForCamera->headRotation[1] * 4) / 3) + m->faceAngle[1];
-        if (headRX == -0x1800 && (totalRY < -0x6FFF || totalRY >= 0x7000)) {
-            level_trigger_warp(m, WARP_OP_LOOK_UP);
-        }
     }
 
     stationary_ground_step(m);

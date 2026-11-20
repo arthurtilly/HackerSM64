@@ -169,7 +169,7 @@ void bowser_bounce_effects(s32 *timer) {
     if (o->oMoveFlags & OBJ_MOVE_LANDED) {
         (*timer)++;
         if (*timer < 4) {
-            cur_obj_start_cam_event(o, CAM_EVENT_BOWSER_THROW_BOUNCE);
+            set_environmental_camera_shake(SHAKE_ENV_BOWSER_THROW_BOUNCE);
             spawn_mist_particles_variable(0, 0, 60.0f);
             cur_obj_play_sound_2(SOUND_OBJ_BOWSER_WALK);
         }
@@ -665,7 +665,7 @@ s32 bowser_land(void) {
         spawn_mist_particles_variable(0, 0, 60.0f);
         cur_obj_init_animation_with_sound(BOWSER_ANIM_JUMP_STOP);
         o->header.gfx.animInfo.animFrame = 0;
-        cur_obj_start_cam_event(o, CAM_EVENT_BOWSER_JUMP);
+        set_environmental_camera_shake(SHAKE_ENV_BOWSER_JUMP);
         // Set status attacks in BitDW since the other levels
         // have different attacks defined
         if (o->oBehParams2ndByte == BOWSER_BP_BITDW) {
@@ -1675,28 +1675,20 @@ void bhv_bowser_loop(void) {
  * Bowser's initial values and actions
  */
 void bhv_bowser_init(void) {
-    s32 level;
     // Set "reaction" value
     // It goes true when Bowser is a non-walking state
     o->oBowserIsReacting = TRUE;
     // Set no transparency opacity
     o->oOpacity = 255;
     o->oBowserTargetOpacity = 255;
-    // Set Bowser B-param depending of the stage
-    if (gCurrLevelNum == LEVEL_BOWSER_2) {
-        level = BOWSER_BP_BITFS;
-    } else if (gCurrLevelNum == LEVEL_BOWSER_3) {
-        level = BOWSER_BP_BITS;
-    } else { // LEVEL_BOWSER_1
-        level = BOWSER_BP_BITDW;
+    o->oBowserRainbowLight = sBowserRainbowLight[o->oBehParams2ndByte];
+    o->oHealth = sBowserHealth[o->oBehParams2ndByte];
+    gSecondCameraFocus = o;
+    if (gCurrDemoInput != NULL) {
+        o->oBowserCamAct = BOWSER_CAM_ACT_END;
+    } else {
+        start_object_cutscene_without_focus(CUTSCENE_ENTER_BOWSER_ARENA);
     }
-    o->oBehParams2ndByte = level;
-    // Set health and rainbow light depending of the level
-    o->oBowserRainbowLight = sBowserRainbowLight[level];
-    o->oHealth = sBowserHealth[level];
-    // Start camera event, this event is not defined so maybe
-    // the "start arena" cutscene was originally called this way
-    cur_obj_start_cam_event(o, CAM_EVENT_BOWSER_INIT);
     o->oAction = BOWSER_ACT_WAIT;
     // Set eyes status
     o->oBowserEyesTimer = 0;

@@ -18,7 +18,6 @@
 #ifdef SRAM
 #include "sram.h"
 #endif
-#include "puppycam2.h"
 
 #ifdef UNIQUE_SAVE_DATA
 u16 MENU_DATA_MAGIC = 0x4849;
@@ -45,8 +44,8 @@ u8 gCurrCourseStarFlags = 0;
 
 u8 gSpecialTripleJump = FALSE;
 
-#define STUB_LEVEL(_0, _1, courseenum, _3, _4, _5, _6, _7, _8) courseenum,
-#define DEFINE_LEVEL(_0, _1, courseenum, _3, _4, _5, _6, _7, _8, _9, _10) courseenum,
+#define STUB_LEVEL(_0, _1, courseenum, _3, _4, _5, _6, _7) courseenum,
+#define DEFINE_LEVEL(_0, _1, courseenum, _3, _4, _5, _6, _7, _8, _9) courseenum,
 
 s8 gLevelToCourseNumTable[] = {
     #include "levels/level_defines.h"
@@ -372,41 +371,6 @@ void save_file_load_all(void) {
         }
     }
 }
-
-#ifdef PUPPYCAM
-void puppycam_get_save(void) {
-    gPuppyCam.options = gSaveBuffer.menuData.saveOptions;
-
-    gSaveBuffer.menuData.firstBoot = gSaveBuffer.menuData.firstBoot;
-#ifdef WIDE
-    gConfig.widescreen = save_file_get_widescreen_mode();
-#endif
-
-    puppycam_check_save();
-}
-
-void puppycam_set_save(void) {
-    gSaveBuffer.menuData.saveOptions = gPuppyCam.options;
-
-    gSaveBuffer.menuData.firstBoot = 4;
-
-#ifdef WIDE
-    save_file_set_widescreen_mode(gConfig.widescreen);
-#endif
-
-    gMainMenuDataModified = TRUE;
-    save_main_menu_data();
-}
-
-void puppycam_check_save(void) {
-    if (gSaveBuffer.menuData.firstBoot != 4) {
-        wipe_main_menu_data();
-        gSaveBuffer.menuData.firstBoot = 4;
-        puppycam_default_config();
-        puppycam_set_save();
-    }
-}
-#endif
 
 /**
  * Reload the current save file from its backup copy, which is effectively a

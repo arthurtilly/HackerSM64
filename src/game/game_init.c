@@ -27,7 +27,6 @@
 #include "sram.h"
 #endif
 #include "puppyprint.h"
-#include "puppycam2.h"
 #include "debug_box.h"
 #include "vc_ultra.h"
 #include "profiling.h"
@@ -808,9 +807,6 @@ void thread5_game_loop(UNUSED void *arg) {
     createHvqmThread();
 #endif
     save_file_load_all();
-#ifdef PUPPYCAM
-    puppycam_boot();
-#endif
 
     set_vblank_handler(2, &gGameVblankHandler, &gGameVblankQueue, (OSMesg) 1);
 

@@ -189,8 +189,8 @@ struct GraphNodeCamera *init_graph_node_camera(struct AllocOnlyPool *pool,
         vec3f_copy(graphNode->focus, focus);
         graphNode->fnNode.func = func;
         graphNode->config.mode = mode;
-        graphNode->roll = 0;
         graphNode->rollScreen = 0;
+        graphNode->up = gVec3fY;
 
         if (func != NULL) {
             func(GEO_CONTEXT_CREATE, &graphNode->fnNode.node, pool);

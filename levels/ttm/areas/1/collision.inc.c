@@ -2218,7 +2218,7 @@ const Collision ttm_seg7_area_1_collision[] = {
     COL_TRI(867, 872, 870),
     COL_TRI(867, 873, 872),
     COL_TRI(867, 869, 873),
-    COL_TRI_INIT(SURFACE_CAMERA_ROTATE_LEFT, 8),
+    COL_TRI_INIT(SURFACE_DEFAULT, 8),
     COL_TRI(106, 15, 163),
     COL_TRI(15, 164, 163),
     COL_TRI(439, 440, 109),

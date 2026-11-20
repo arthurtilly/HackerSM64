@@ -627,6 +627,7 @@ static ALWAYS_INLINE void quat_from_yaw(Quat *dest, s16 yaw) {
 }
 void quat_mul(Quat *dest, const Quat *a, const Quat *b);
 void quat_normalize(Quat *q);
+void quat_nlerp(Quat *dest, const Quat *a, const Quat *b, f32 t);
 void quat_from_zxy(Quat *dest, const Vec3s angle);
 void quat_from_to(Quat *dest, const Vec3f from, const Vec3f to, const Vec3f halfTurnAxis);
 void quat_from_up_forward(Quat *dest, const Vec3f up, const Vec3f forward);
@@ -716,13 +717,13 @@ void mtxf_from_quat(Mat4 dest, const Quat *q, const Vec3f pos);
 void mtxf_copy(Mat4 dest, Mat4 src);
 void mtxf_identity(Mat4 mtx);
 void mtxf_translate(Mat4 dest, Vec3f b);
-void mtxf_lookat(Mat4 mtx, Vec3f from, Vec3f to, s16 roll);
+void mtxf_lookat(Mat4 mtx, const Vec3f from, const Vec3f to, const Vec3f up);
 void mtxf_rotate_zxy_and_translate(Mat4 dest, Vec3f trans, Vec3s rot);
 void mtxf_rotate_xyz_and_translate(Mat4 dest, Vec3f trans, Vec3s rot);
 void mtxf_rotate_zxy_and_translate_and_mul(Vec3s rot, Vec3f trans, Mat4 dest, Mat4 src);
 void mtxf_rotate_xyz_and_translate_and_mul(Vec3s rot, Vec3f trans, Mat4 dest, Mat4 src);
-void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, Vec3f camera, Vec3f axis, Vec3f position, Vec3f scale, s16 angle, s32 isCylindrical);
-#define mtxf_billboard(dest, mtx, position, scale, angle) mtxf_billboard_generic(dest, mtx, gVec3fZero, gVec3fZero, position, scale, angle, FALSE)
+void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, Vec3f camera, Vec3f axis, Vec3f position, Vec3f scale, s32 isCylindrical);
+#define mtxf_billboard(dest, mtx, position, scale) mtxf_billboard_generic(dest, mtx, gVec3fZero, gVec3fZero, position, scale, FALSE)
 void mtxf_shadow(Mat4 dest, const Vec3f normal, const Vec3f down, const Vec3f forward,
                  const Vec3f pos, const Vec3f scale);
 void mtxf_align_terrain_triangle(Mat4 mtx, Vec3f pos, s16 yaw, f32 radius);

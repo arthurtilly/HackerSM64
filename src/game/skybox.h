@@ -4,6 +4,6 @@
 #include <PR/ultratypes.h>
 #include <PR/gbi.h>
 
-Gfx *create_skybox_facing_camera(s8 player, s8 background, f32 fov, Vec3f pos, Vec3f focus);
+Gfx *create_skybox_facing_camera(s8 background, const Vec3f pos, const Vec3f focus, const Vec3f up);
 
 #endif // SKYBOX_H

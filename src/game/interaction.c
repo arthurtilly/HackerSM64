@@ -1847,6 +1847,15 @@ void mario_handle_special_floors(struct MarioState *m) {
                 check_death_barrier(m);
                 break;
 
+            case SURFACE_LOOK_UP_WARP:
+#ifndef UNLOCK_ALL
+                if (m->numStars < 10) break;
+#endif
+                if (m->action == ACT_FIRST_PERSON && m->statusForCamera->headRotation[0] <= -0x1800) {
+                    level_trigger_warp(m, WARP_OP_LOOK_UP);
+                }
+                break;
+
             case SURFACE_WARP:
                 level_trigger_warp(m, WARP_OP_WARP_FLOOR);
                 break;

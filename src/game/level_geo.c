@@ -82,10 +82,8 @@ Gfx *geo_skybox_main(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx) 
         backgroundNode->unused = 0;
 #ifndef L3DEX2_ALONE
     } else if (callContext == GEO_CONTEXT_RENDER) {
-        struct GraphNodeCamera *camNode = (struct GraphNodeCamera *) gCurGraphNodeRoot->views[0];
-        struct GraphNodePerspective *camFrustum =
-            (struct GraphNodePerspective *) camNode->fnNode.node.parent;
-        gfx = create_skybox_facing_camera(0, backgroundNode->background, camFrustum->fov, gLakituState.pos, gLakituState.focus);
+        gfx = create_skybox_facing_camera(backgroundNode->background, gLakituState.pos, gLakituState.focus,
+                                          gCamera ? gCamera->viewUp : gVec3fY);
 #endif
     }
 

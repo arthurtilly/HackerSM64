@@ -15,6 +15,9 @@ extern struct GraphNodeHeldObject  *gCurGraphNodeHeldObject;
 extern u16 gAreaUpdateCounter;
 extern Vec3f globalLightDirection;
 
+// Plane used to reflect Mario, Lakitu, and their shadows in the castle mirror.
+#define CASTLE_MIRROR_X 4331.53f
+
 #define GRAPH_ROOT_PERSP 0
 #define GRAPH_ROOT_ORTHO 1
 

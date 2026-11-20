@@ -1213,28 +1213,6 @@ void update_mario_button_inputs(struct MarioState *m) {
     }
 }
 
-// Fit screen right and screen up to an orthogonal pair in Mario's walking plane.
-static s16 mario_stick_yaw(struct MarioState *m, s16 stickYaw) {
-    struct Object *obj = m->marioObj;
-    struct Camera *cam = m->area->camera;
-    if (obj->gravityDir[1] == -1.0f) return obj_yaw_in_frame(obj, NULL, cam->yaw + stickYaw);
-    f32 s = sins(cam->yaw), c = coss(cam->yaw);
-    Vec3f view, right = { c, 0.0f, -s };
-    vec3_diff(view, cam->pos, cam->focus);
-    f32 lateral = sqrtf(sqr(view[0]) + sqr(view[2]));
-    Vec3f top = { -s * view[1], lateral, -c * view[1] };
-    f32 length = vec3_mag(top);
-    if (length < 0.001f) return obj_yaw_in_frame(obj, NULL, cam->yaw + stickYaw);
-    vec3_scale(top, 1.0f / length);
-    obj_world_to_local(obj, right, right);
-    obj_world_to_local(obj, top, top);
-    s32 mirrored = right[0] * top[2] > right[2] * top[0];
-    f32 sign = mirrored ? 1.0f : -1.0f;
-    s16 rightYaw = atan2s(right[2] - sign * top[0], right[0] + sign * top[2]);
-    s16 offset = stickYaw - 0x4000;
-    return rightYaw + (mirrored ? -offset : offset);
-}
-
 /**
  * Updates the joystick intended magnitude.
  */
@@ -1249,7 +1227,7 @@ void update_mario_joystick_inputs(struct MarioState *m) {
     }
 
     if (m->intendedMag > 0.0f) {
-        m->intendedYaw = mario_stick_yaw(m, atan2s(-controller->stickY, controller->stickX));
+        m->intendedYaw = camera_yaw_for_object(m->marioObj, atan2s(-controller->stickY, controller->stickX));
         m->input |= INPUT_NONZERO_ANALOG;
     } else {
         m->intendedYaw = m->faceAngle[1];
@@ -1293,13 +1271,6 @@ void update_mario_inputs(struct MarioState *m) {
     m->collidedObjInteractTypes = m->marioObj->collidedObjInteractTypes;
     m->flags &= 0xFFFFFF;
 
-#ifdef PUPPYCAM
-    if (gPuppyCam.mode3Flags & PUPPYCAM_MODE3_ENTER_FIRST_PERSON || (gPuppyCam.flags & PUPPYCAM_BEHAVIOUR_FREE && gPuppyCam.debugFlags & PUPPYDEBUG_LOCK_CONTROLS)) {
-        m->input = INPUT_FIRST_PERSON;
-        return;
-    }
-#endif
-
     update_mario_button_inputs(m);
     update_mario_joystick_inputs(m);
     update_mario_geometry_inputs(m);
@@ -1337,41 +1308,35 @@ void update_mario_inputs(struct MarioState *m) {
     }
 }
 
-/**
- * Set's the camera preset for submerged action behaviors.
- */
 void set_submerged_cam_preset_and_spawn_bubbles(struct MarioState *m) {
-    f32 heightBelowWater;
-    s16 camPreset;
-
     if ((m->action & ACT_GROUP_MASK) == ACT_GROUP_SUBMERGED) {
-        heightBelowWater = (f32)(m->waterLevel - 80) - m->pos[1];
-        camPreset = m->area->camera->mode;
+        s16 camPreset = m->area->camera->mode;
 
         if (m->action & ACT_FLAG_METAL_WATER) {
-#ifdef USE_COURSE_DEFAULT_MODE
             // Being metal and in the water uses the default camera mode
             if (camPreset != m->area->camera->defMode) {
                 set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
             }
-#else
-            if (camPreset != CAMERA_MODE_CLOSE) {
-                set_camera_mode(m->area->camera, CAMERA_MODE_CLOSE, 1);
-            }
-#endif
         } else {
-            if ((heightBelowWater > 800.0f) && (camPreset != DEEP_WATER_CAMERA_MODE)) {
+            f32 depth = m->waterLevel - m->pos[1];
+            if (m->marioObj->gravityDir[1] != -1.f) {
+                Vec3f probe, normal;
+                obj_offset_up(m->marioObj, probe, m->pos, 900.f);
+                f32 hit = raycast_water_surface(probe, m->marioObj->gravityDir, 1000.f, normal);
+                depth = hit >= 0.f ? 900.f - hit : 900.f;
+            }
+            if ((depth > 880.f) && (camPreset != DEEP_WATER_CAMERA_MODE)) {
                 set_camera_mode(m->area->camera, DEEP_WATER_CAMERA_MODE, 1);
             }
 
-            if ((heightBelowWater < 400.0f) && (camPreset != WATER_SURFACE_CAMERA_MODE)) {
+            if ((depth < 480.f) && (camPreset != WATER_SURFACE_CAMERA_MODE)) {
                 set_camera_mode(m->area->camera, WATER_SURFACE_CAMERA_MODE, 1);
             }
 
             // As long as Mario isn't drowning or at the top
             // of the water with his head out, spawn bubbles.
             if (!(m->action & ACT_FLAG_INTANGIBLE)) {
-                if ((m->pos[1] < (f32)(m->waterLevel - 160)) || (m->faceAngle[0] < -0x800)) {
+                if (depth > 160.f || m->faceAngle[0] < -0x800) {
                     m->particleFlags |= PARTICLE_BUBBLE;
                 }
             }
@@ -1708,13 +1673,7 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
         mario_reset_bodystate(gMarioState);
         update_mario_inputs(gMarioState);
 
-#ifdef PUPPYCAM
-        if (!(gPuppyCam.flags & PUPPYCAM_BEHAVIOUR_FREE)) {
-#endif
         mario_handle_special_floors(gMarioState);
-#ifdef PUPPYCAM
-        }
-#endif
         mario_process_interactions(gMarioState);
 
         if (gMarioState->floor == NULL) {

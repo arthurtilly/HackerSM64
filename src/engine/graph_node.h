@@ -184,7 +184,6 @@ struct GraphNodeSwitchCase {
 
 /**
  * GraphNode that specifies the location and aim of the camera.
- * When the roll is 0, the up vector is (0, 1, 0).
  */
 struct GraphNodeCamera {
     /*0x00*/ struct FnGraphNode fnNode;
@@ -199,8 +198,8 @@ struct GraphNodeCamera {
     /*0x1C*/ Vec3f pos;
     /*0x28*/ Vec3f focus;
     /*0x34*/ Mat4 *matrixPtr; // pointer to look-at matrix of this camera as a Mat4
-    /*0x38*/ s16 roll; // roll in look at matrix. Doesn't account for light direction unlike rollScreen.
-    /*0x3A*/ s16 rollScreen; // rolls screen while keeping the light direction consistent
+    /*0x38*/ s16 rollScreen; // rolls screen while keeping the light direction consistent
+    /*0x3C*/ const f32 *up;
 };
 
 /** GraphNode that translates and rotates its children.

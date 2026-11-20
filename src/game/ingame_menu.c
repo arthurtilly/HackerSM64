@@ -24,7 +24,6 @@
 #include "text_strings.h"
 #include "types.h"
 #include "config.h"
-#include "puppycam2.h"
 #include "main.h"
 
 #ifdef VERSION_EU
@@ -39,7 +38,7 @@ u16 gDialogTextAlpha;
 s16 gCutsceneMsgXOffset;
 s16 gCutsceneMsgYOffset;
 s8 gRedCoinsCollected;
-#if defined(WIDE) && !defined(PUPPYCAM)
+#ifdef WIDE
 u8 textCurrRatio43[] = { TEXT_HUD_CURRENT_RATIO_43 };
 u8 textCurrRatio169[] = { TEXT_HUD_CURRENT_RATIO_169 };
 u8 textPressL[] = { TEXT_HUD_PRESS_L };
@@ -1459,14 +1458,6 @@ void reset_red_coins_collected(void) {
     gRedCoinsCollected = 0;
 }
 
-void change_dialog_camera_angle(void) {
-    if (cam_select_alt_mode(0) == CAM_SELECTION_MARIO) {
-        gDialogCameraAngleIndex = CAM_SELECTION_MARIO;
-    } else {
-        gDialogCameraAngleIndex = CAM_SELECTION_FIXED;
-    }
-}
-
 void shade_screen(void) {
     Gfx* dlHead = gDisplayListHead;
 
@@ -1545,9 +1536,7 @@ void render_pause_red_coins(void) {
     }
 }
 
-/// By default, not needed as puppycamera has an option, but should you wish to revert that, you are legally allowed.
-
-#if defined(WIDE) && !defined(PUPPYCAM)
+#ifdef WIDE
 void render_widescreen_setting(void) {
     gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
     gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, gDialogTextAlpha);
@@ -1672,14 +1661,7 @@ void render_pause_camera_options(s16 x, s16 y, s8 *index, s16 xIndex) {
     gSPDisplayList(gDisplayListHead++, dl_draw_triangle);
     gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
 
-    switch (*index) {
-        case CAM_SELECTION_MARIO:
-            cam_select_alt_mode(CAM_SELECTION_MARIO);
-            break;
-        case CAM_SELECTION_FIXED:
-            cam_select_alt_mode(CAM_SELECTION_FIXED);
-            break;
-    }
+    cam_select_alt_mode(*index);
 }
 
 #define X_VAL8 4
@@ -1874,10 +1856,6 @@ s8 gHudFlash = HUD_FLASH_NONE;
 s32 render_pause_courses_and_castle(void) {
     s16 index;
 
-#ifdef PUPPYCAM
-    puppycam_check_pause_buttons();
-    if (!gPCOptionOpen) {
-#endif
     switch (gDialogBoxState) {
         case DIALOG_STATE_OPENING:
             gDialogLineNum = MENU_OPT_DEFAULT;
@@ -1887,7 +1865,7 @@ s32 render_pause_courses_and_castle(void) {
 
             if (gCurrCourseNum >= COURSE_MIN
              && gCurrCourseNum <= COURSE_MAX) {
-                change_dialog_camera_angle();
+                gDialogCameraAngleIndex = cam_select_alt_mode(CAM_SELECTION_NONE);
                 gDialogBoxState = DIALOG_STATE_VERTICAL;
             } else {
                 highlight_last_course_complete_stars();
@@ -1942,20 +1920,12 @@ s32 render_pause_courses_and_castle(void) {
             }
             break;
     }
-#if defined(WIDE) && !defined(PUPPYCAM)
-        render_widescreen_setting();
+#ifdef WIDE
+    render_widescreen_setting();
 #endif
     if (gDialogTextAlpha < 250) {
         gDialogTextAlpha += 25;
     }
-#ifdef PUPPYCAM
-    } else {
-        shade_screen();
-        puppycam_display_options();
-    }
-
-    puppycam_render_option_text();
-#endif
     return MENU_OPT_NONE;
 }
 

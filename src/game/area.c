@@ -236,6 +236,17 @@ static void load_zone(struct Area *area) {
     sZoneGravityCount = zone->gravity.size / sizeof(struct ZoneGravity);
     gZoneGravity = read_zone_table(&zone->gravity, MEMORY_POOL_LEFT);
 
+    if (area->camera && zone->cameras.size) {
+        struct ZoneCamera *zones = read_zone_table(&zone->cameras, MEMORY_POOL_LEFT);
+        area->camera->zones = zones;
+        area->camera->zoneCount = zone->cameras.size / sizeof(*zones);
+        for (s32 i = 0; i < area->camera->zoneCount; i++) {
+            Quat q;
+            quat_from_zxy(&q, zones[i].boxAngle);
+            zones[i].worldToBox = (Quat){ -q.x, -q.y, -q.z, q.w };
+        }
+    }
+
     TerrainData *terrain = read_zone_table(&zone->terrain, MEMORY_POOL_RIGHT);
     RoomData *rooms = read_zone_table(&zone->surfaceRooms, MEMORY_POOL_RIGHT);
     load_area_terrain(terrain, rooms);
@@ -321,7 +332,6 @@ void unload_area(void) {
     gMarioState->area = NULL;
     gSecondCameraFocus = NULL;
     gCutsceneFocus = NULL;
-    bzero(&sMarioGeometry, sizeof(sMarioGeometry));
     if (gMarioObject) gMarioObject->oFloor = NULL;
     clear_mario_platform();
     gStaticSurfaceIndex = (struct SurfaceIndex){ 0 };

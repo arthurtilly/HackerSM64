@@ -28,7 +28,6 @@
 #include "level_table.h"
 #include "course_table.h"
 #include "rumble_init.h"
-#include "puppycam2.h"
 #include "puppyprint.h"
 #include "level_commands.h"
 #include "debug.h"
@@ -102,32 +101,192 @@ const char *credits18[] = { "3SPECIAL THANKS TO", "EAD STAFF", "ALL NINTENDO PER
 const char *credits19[] = { "1PRODUCER", "SHIGERU MIYAMOTO" };
 const char *credits20[] = { "1EXECUTIVE PRODUCER", "HIROSHI YAMAUCHI" };
 
-
-struct CreditsEntry sCreditsSequence[] = {
-    { LEVEL_CASTLE_GROUNDS, 1, 1, -128, { 0, 8000, 0 }, NULL },
-    { LEVEL_BOB, 1, 1, 117, { 713, 3918, -3889 }, credits01 },
-    { LEVEL_WF, 1, 50, 46, { 347, 5376, 326 }, credits02 },
-    { LEVEL_JRB, 1, 18, 22, { 3800, -4840, 2727 }, credits03 },
-    { LEVEL_CCM, 2, 34, 25, { -5464, 6656, -6575 }, credits04 },
-    { LEVEL_BBH, 1, 1, 60, { 257, 1922, 2580 }, credits05 },
-    { LEVEL_HMC, 1, -15, 123, { -6469, 1616, -6054 }, credits06 },
-    { LEVEL_THI, 3, 17, -32, { 508, 1024, 1942 }, credits07 },
-    { LEVEL_LLL, 2, 33, 124, { -73, 82, -1467 }, credits08 },
-    { LEVEL_SSL, 1, 65, 98, { -5906, 1024, -2576 }, credits09 },
-    { LEVEL_DDD, 1, 50, 47, { -4884, -4607, -272 }, credits10 },
-    { LEVEL_SL, 1, 17, -34, { 1925, 3328, 563 }, credits11 },
-    { LEVEL_WDW, 1, 33, 105, { -537, 1850, 1818 }, credits12 },
-    { LEVEL_TTM, 1, 2, -33, { 2613, 313, 1074 }, credits13 },
-    { LEVEL_THI, 1, 51, 54, { -2609, 512, 856 }, credits14 },
-    { LEVEL_TTC, 1, 17, -72, { -1304, -71, -967 }, credits15 },
-    { LEVEL_RR, 1, 33, 64, { 1565, 1024, -148 }, credits16 },
-    { LEVEL_SA, 1, 1, 24, { -1050, -1330, -1559 }, credits17 },
-    { LEVEL_COTMC, 1, 49, -16, { -254, 415, -6045 }, credits18 },
-    { LEVEL_DDD, 1, -111, -64, { 12140, 1185, -104 }, credits19 },
-    { LEVEL_CCM, 1, 33, 31, { 3169, -4607, 5240 }, credits20 },
-    { LEVEL_CASTLE_GROUNDS, 1, 1, -128, { 0, 906, -1200 }, NULL },
-    { LEVEL_NONE, 0, 1, 0, { 0, 0, 0 }, NULL },
+static const struct CreditsCameraPoint sBobCreditsCamera[] = {
+    { 30, { 5984, 3255, 4975 }, { 5817, 3306, 4507 } },
+    { 40, { 4423, 3315, 1888 }, { 4025, 3378, 1593 } },
+    { 50, { 776, 2740, -1825 }, { 1088, 2652, -2205 } },
+    { 60, { -146, 3894, -3167 }, { 205, 3959, -3517 } },
+    { 60, { 741, 4387, -5474 }, { 1231, 4400, -5649 } },
 };
+
+static const struct CreditsCameraPoint sWfCreditsCamera[] = {
+    { 30, { -301, 1399, 2643 }, { -249, 1484, 2153 } },
+    { 40, { -182, 2374, 4572 }, { -200, 2470, 4082 } },
+    { 40, { 4696, 3864, 413 }, { 4200, 3916, 370 } },
+    { 40, { 1738, 4891, -1516 }, { 1523, 4976, -1072 } },
+    { 40, { 1783, 4891, -1516 }, { 1523, 4976, -1072 } },
+};
+
+static const struct CreditsCameraPoint sJrbCreditsCamera[] = {
+    { 50, { 5538, -4272, 2376 }, { 5261, -4683, 2443 } },
+    { 50, { 5997, -3303, 2261 }, { 5726, -3675, 2456 } },
+    { 50, { 6345, -3255, 2179 }, { 6268, -2817, 2409 } },
+    { 50, { 6345, -3255, 2179 }, { 6596, -2866, 2369 } },
+    { 50, { 6694, -3203, 2116 }, { 7186, -3153, 2041 } },
+};
+
+static const struct CreditsCameraPoint sCcmSlideCreditsCamera[] = {
+    { 50, { -6324, 6745, -5626 }, { -5911, 6758, -5908 } },
+    { 50, { -6324, 6745, -5626 }, { -5911, 6758, -5908 } },
+    { 50, { -6108, 6762, -5770 }, { -5652, 6814, -5968 } },
+    { 50, { -5771, 6787, -5962 }, { -5277, 6801, -6043 } },
+    { 50, { -5672, 6790, -5979 }, { -5179, 6804, -6060 } },
+};
+
+static const struct CreditsCameraPoint sBbhCreditsCamera[] = {
+    { 50, { 1088, 341, 2447 }, { 1160, 263, 1958 } },
+    { 50, { 1338, 610, 2808 }, { 1034, 472, 2436 } },
+    { 50, { 2267, 1612, 2966 }, { 1915, 1833, 2688 } },
+    { 50, { 2296, 1913, 2990 }, { 2134, 2316, 2742 } },
+};
+
+static const struct CreditsCameraPoint sHmcCreditsCamera[] = {
+    { 210, { -5952, 1807, -5882 }, { -5952, 1884, -6376 } },
+    { 58, { -5623, 1749, -4863 }, { -5891, 1711, -5283 } },
+    { 30, { -5472, 1955, -2520 }, { -5595, 1699, -2108 } },
+    { 31, { -5544, 1187, -1085 }, { -5546, 794, -777 } },
+    { 31, { -5547, 391, -721 }, { -5548, -85, -572 } },
+};
+
+static const struct CreditsCameraPoint sThiWigglerCreditsCamera[] = {
+    { 50, { -1411, 2474, -1276 }, { -1053, 2512, -928 } },
+    { 50, { -1606, 2479, -434 }, { -1234, 2377, -114 } },
+    { 50, { -1170, 2122, 1337 }, { -758, 2147, 1054 } },
+};
+
+static const struct CreditsCameraPoint sVolcanoCreditsCamera[] = {
+    { 50, { -1445, 1094, 1617 }, { -1500, 757, 1251 } },
+    { 50, { -1509, 649, 871 }, { -1401, 439, 431 } },
+    { 50, { -1133, 420, -248 }, { -749, 270, -532 } },
+    { 50, { -778, 359, -1052 }, { -396, 270, -1363 } },
+    { 50, { -565, 260, -1730 }, { -321, 143, -2151 } },
+    { 50, { 1274, 473, -275 }, { 1002, 460, -694 } },
+};
+
+static const struct CreditsCameraPoint sSslCreditsCamera[] = {
+    { 50, { -4262, 4658, -5015 }, { -4083, 4277, -4745 } },
+    { 50, { -3274, 2963, -4661 }, { -2975, 2574, -4759 } },
+    { 50, { -2568, 812, -6528 }, { -2343, 736, -6088 } },
+    { 50, { -414, 660, -7232 }, { -535, 572, -6755 } },
+    { 50, { 1466, 660, -6898 }, { 1311, 597, -6427 } },
+    { 50, { 2724, 660, -6298 }, { 2448, 612, -5884 } },
+};
+
+static const struct CreditsCameraPoint sDddCreditsCamera[] = {
+    { 50, { -874, -4933, 366 }, { -1276, -4683, 622 } },
+    { 50, { -1463, -4782, 963 }, { -1858, -4407, 1097 } },
+    { 50, { -1893, -4684, 1303 }, { -2324, -4332, 1318 } },
+    { 50, { -2818, -4503, 1583 }, { -3138, -4048, 1434 } },
+    { 50, { -4095, -2924, 730 }, { -4353, -2444, 533 } },
+    { 50, { -4737, -1594, -63 }, { -4807, -1169, -436 } },
+    { 50, { -4681, -1084, -623 }, { -4665, -664, -1007 } },
+};
+
+static const struct CreditsCameraPoint sSlCreditsCamera[] = {
+    { 50, { 939, 6654, 6196 }, { 875, 6411, 5763 } },
+    { 50, { 1873, 5160, 3714 }, { 1659, 4951, 3313 } },
+    { 50, { 3120, 3564, 1314 }, { 2630, 3565, 1215 } },
+    { 50, { 2881, 4231, 573 }, { 2417, 4056, 639 } },
+};
+
+static const struct CreditsCameraPoint sWdwCreditsCamera[] = {
+    { 50, { 3927, 2573, 3685 }, { 3637, 2460, 3294 } },
+    { 50, { 2389, 2054, 1210 }, { 1984, 2067, 918 } },
+    { 50, { 2309, 2069, 22 }, { 1941, 2255, -261 } },
+    { 50, { 2122, 2271, -979 }, { 1779, 2587, -1158 } },
+};
+
+static const struct CreditsCameraPoint sTtmCreditsCamera[] = {
+    { 50, { 386, 2535, 644 }, { 751, 2434, 318 } },
+    { 50, { 1105, 2576, 918 }, { 768, 2382, 603 } },
+    { 60, { 3565, 2261, 2098 }, { 3115, 2086, 1969 } },
+    { 30, { 6715, -2791, 4554 }, { 6370, -3108, 4727 } },
+    { 50, { 3917, -3130, 3656 }, { 4172, -3385, 4001 } },
+    { 50, { 3917, -3130, 3656 }, { 4172, -3385, 4001 } },
+};
+
+static const struct CreditsCameraPoint sThiHugeCreditsCamera[] = {
+    { 70, { 6990, -1000, -4858 }, { 7022, -965, -5356 } },
+    { 40, { 7886, -1055, 2878 }, { 7799, -915, 2405 } },
+    { 60, { 1952, -1481, 10920 }, { 1878, -1137, 10568 } },
+    { 50, { -1684, -219, 2819 }, { -1931, -308, 2394 } },
+    { 50, { -2427, -131, 2755 }, { -2066, -386, 2521 } },
+    { 50, { -3246, 416, 3286 }, { -2875, 182, 3045 } },
+    { 50, { -3246, 416, 3286 }, { -2875, 182, 3045 } },
+};
+
+static const struct CreditsCameraPoint sTtcCreditsCamera[] = {
+    { 50, { -1724, 277, -994 }, { -1554, 742, -1063 } },
+    { 50, { -1720, 456, -995 }, { -1245, 571, -1102 } },
+    { 50, { -1655, 810, -1014 }, { -1220, 603, -1151 } },
+    { 50, { -1753, 883, -1009 }, { -1412, 520, -1053 } },
+};
+
+static const struct CreditsCameraPoint sRrCreditsCamera[] = {
+    { 50, { -1818, 4036, 97 }, { -1376, 3885, -81 } },
+    { 50, { -575, 3460, -505 }, { -146, 3343, -734 } },
+    { 50, { 1191, 3611, -1134 }, { 1570, 3446, -1415 } },
+    { 50, { 2701, 3777, -3686 }, { 2794, 3627, -3218 } },
+};
+
+static const struct CreditsCameraPoint sSaCreditsCamera[] = {
+    { 50, { -295, -396, -585 }, { -175, -594, -142 } },
+    { 50, { -295, -396, -585 }, { -175, -594, -142 } },
+    { 50, { -292, -856, -573 }, { -195, -956, -92 } },
+    { 50, { -312, -856, -541 }, { -572, -956, -150 } },
+    { 50, { 175, -856, -654 }, { -307, -956, -537 } },
+};
+
+static const struct CreditsCameraPoint sCotmcCreditsCamera[] = {
+    { 50, { -296, 495, 1607 }, { -176, 483, 2092 } },
+    { 50, { -430, 541, 654 }, { -122, 392, 1019 } },
+    { 50, { -466, 601, -359 }, { -268, 450, -792 } },
+    { 50, { -217, 433, -1549 }, { -172, 399, -2046 } },
+    { 50, { -95, 366, -2922 }, { -51, 355, -3420 } },
+};
+
+static const struct CreditsCameraPoint sDddSubCreditsCamera[] = {
+    { 50, { 12848, 2171, 5028 }, { 12704, 2183, 4549 } },
+    { 50, { 12740, 1182, 4596 }, { 12519, 838, 4308 } },
+    { 50, { 13199, 813, 3257 }, { 12966, 749, 2819 } },
+    { 50, { 13873, 648, 1060 }, { 13471, 660, 763 } },
+    { 50, { 12836, 774, 113 }, { 12386, 885, -75 } },
+};
+
+static const struct CreditsCameraPoint sCcmOutsideCreditsCamera[] = {
+    { 50, { 1427, -1387, 5409 }, { 958, -1481, 5262 } },
+    { 50, { -1646, -1536, 4526 }, { -2123, -1600, 4391 } },
+    { 50, { -3852, -1448, 3913 }, { -3957, -1401, 3426 } },
+    { 50, { -5199, -1366, 1886 }, { -4730, -1215, 1795 } },
+};
+
+#define CREDITS_SHOT(text, path) ARRAY_COUNT(path), text, path
+struct CreditsEntry sCreditsSequence[] = {
+    { LEVEL_CASTLE_GROUNDS, 1, 1, -128, { 0, 8000, 0 }, 0, NULL, NULL },
+    { LEVEL_BOB, 1, 1, 117, { 713, 3918, -3889 }, CREDITS_SHOT(credits01, sBobCreditsCamera) },
+    { LEVEL_WF, 1, 50, 46, { 347, 5376, 326 }, CREDITS_SHOT(credits02, sWfCreditsCamera) },
+    { LEVEL_JRB, 1, 18, 22, { 3800, -4840, 2727 }, CREDITS_SHOT(credits03, sJrbCreditsCamera) },
+    { LEVEL_CCM, 2, 34, 25, { -5464, 6656, -6575 }, CREDITS_SHOT(credits04, sCcmSlideCreditsCamera) },
+    { LEVEL_BBH, 1, 1, 60, { 257, 1922, 2580 }, CREDITS_SHOT(credits05, sBbhCreditsCamera) },
+    { LEVEL_HMC, 1, -15, 123, { -6469, 1616, -6054 }, CREDITS_SHOT(credits06, sHmcCreditsCamera) },
+    { LEVEL_THI, 3, 17, -32, { 508, 1024, 1942 }, CREDITS_SHOT(credits07, sThiWigglerCreditsCamera) },
+    { LEVEL_LLL, 2, 33, 124, { -73, 82, -1467 }, CREDITS_SHOT(credits08, sVolcanoCreditsCamera) },
+    { LEVEL_SSL, 1, 65, 98, { -5906, 1024, -2576 }, CREDITS_SHOT(credits09, sSslCreditsCamera) },
+    { LEVEL_DDD, 1, 50, 47, { -4884, -4607, -272 }, CREDITS_SHOT(credits10, sDddCreditsCamera) },
+    { LEVEL_SL, 1, 17, -34, { 1925, 3328, 563 }, CREDITS_SHOT(credits11, sSlCreditsCamera) },
+    { LEVEL_WDW, 1, 33, 105, { -537, 1850, 1818 }, CREDITS_SHOT(credits12, sWdwCreditsCamera) },
+    { LEVEL_TTM, 1, 2, -33, { 2613, 313, 1074 }, CREDITS_SHOT(credits13, sTtmCreditsCamera) },
+    { LEVEL_THI, 1, 51, 54, { -2609, 512, 856 }, CREDITS_SHOT(credits14, sThiHugeCreditsCamera) },
+    { LEVEL_TTC, 1, 17, -72, { -1304, -71, -967 }, CREDITS_SHOT(credits15, sTtcCreditsCamera) },
+    { LEVEL_RR, 1, 33, 64, { 1565, 1024, -148 }, CREDITS_SHOT(credits16, sRrCreditsCamera) },
+    { LEVEL_SA, 1, 1, 24, { -1050, -1330, -1559 }, CREDITS_SHOT(credits17, sSaCreditsCamera) },
+    { LEVEL_COTMC, 1, 49, -16, { -254, 415, -6045 }, CREDITS_SHOT(credits18, sCotmcCreditsCamera) },
+    { LEVEL_DDD, 1, -111, -64, { 12140, 1185, -104 }, CREDITS_SHOT(credits19, sDddSubCreditsCamera) },
+    { LEVEL_CCM, 1, 33, 31, { 3169, -4607, 5240 }, CREDITS_SHOT(credits20, sCcmOutsideCreditsCamera) },
+    { LEVEL_CASTLE_GROUNDS, 1, 1, -128, { 0, 906, -1200 }, 0, NULL, NULL },
+    { LEVEL_NONE, 0, 1, 0, { 0, 0, 0 }, 0, NULL, NULL },
+};
+#undef CREDITS_SHOT
 
 struct MarioState gMarioStates[1];
 struct HudDisplay gHudDisplay;
@@ -595,16 +754,6 @@ void initiate_warp(s16 destLevel, s16 destArea, s16 destWarpNode, s32 warpFlags)
     sWarpDest.areaIdx = destArea;
     sWarpDest.nodeId = destWarpNode;
     sWarpDest.arg = warpFlags;
-#ifdef PUPPYCAM
-    if (sWarpDest.type == WARP_TYPE_CHANGE_LEVEL)
-    {
-        for (s32 i = 0; i < gPuppyVolumeCount; i++)
-        {
-            mem_pool_free(gPuppyMemoryPool, sPuppyVolumeStack[i]);
-        }
-        gPuppyVolumeCount = 0;
-    }
-#endif
 }
 
 // From Surface 0xD3 to 0xFC
@@ -1193,7 +1342,7 @@ s32 init_level(void) {
     // in a non-global group. This checked can be removed as needed.
     if (gStarModelLastCollected != MODEL_BOWSER_KEY
 #ifdef STAR_DANCE_USES_STARS_MODEL
-         || gStarModelLastCollected != MODEL_TRANSPARENT_STAR
+         && gStarModelLastCollected != MODEL_TRANSPARENT_STAR
 #endif
     ) {
         gStarModelLastCollected = MODEL_STAR;
@@ -1322,7 +1471,7 @@ s32 lvl_init_from_save_file(UNUSED s16 initOrUpdate, s32 levelNum) {
     init_mario_from_save_file();
     disable_warp_checkpoint();
     save_file_move_cap_to_default_location();
-    select_mario_cam_mode();
+    cam_select_alt_mode(CAM_SELECTION_MARIO);
     set_yoshi_as_not_dead();
 
     return levelNum;

@@ -149,7 +149,7 @@ s32 act_holding_pole(struct MarioState *m) {
 
 s32 act_climbing_pole(struct MarioState *m) {
     struct Object *marioObj = m->marioObj;
-    s16 cameraAngle = obj_yaw_in_frame(m->marioObj, NULL, m->area->camera->yaw);
+    s16 cameraAngle = camera_yaw_for_object(m->marioObj, 0);
 
     if (m->health < 0x100) {
         add_tree_leaf_particles(m);

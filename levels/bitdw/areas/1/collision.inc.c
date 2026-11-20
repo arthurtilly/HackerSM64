@@ -1242,7 +1242,7 @@ const Collision bitdw_seg7_collision_level[] = {
     COL_TRI(200, 399, 203),
     COL_TRI(203, 201, 200),
     COL_TRI(412, 411, 141),
-    COL_TRI_INIT(SURFACE_CAMERA_ROTATE_RIGHT, 2),
+    COL_TRI_INIT(SURFACE_DEFAULT, 2),
     COL_TRI(0, 1, 2),
     COL_TRI(1, 3, 2),
     COL_TRI_INIT(SURFACE_NO_CAM_COLLISION, 76),

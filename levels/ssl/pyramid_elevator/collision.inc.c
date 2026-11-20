@@ -33,7 +33,7 @@ const Collision ssl_seg7_collision_pyramid_elevator[] = {
     COL_TRI(3, 19, 0),
     COL_TRI(0, 19, 18),
     COL_TRI(0, 18, 1),
-    COL_TRI_INIT(SURFACE_CLOSE_CAMERA, 2),
+    COL_TRI_INIT(SURFACE_DEFAULT, 2),
     COL_TRI(0, 1, 2),
     COL_TRI(0, 2, 3),
     COL_TRI_INIT(SURFACE_NO_CAM_COLLISION, 24),

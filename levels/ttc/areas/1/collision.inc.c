@@ -1466,7 +1466,7 @@ const Collision ttc_seg7_collision_level[] = {
     COL_TRI(197, 318, 193),
     COL_TRI(197, 320, 318),
     COL_TRI(201, 321, 322),
-    COL_TRI_INIT(SURFACE_CAMERA_FREE_ROAM, 6),
+    COL_TRI_INIT(SURFACE_DEFAULT, 6),
     COL_TRI(324, 325, 326),
     COL_TRI(324, 327, 325),
     COL_TRI(324, 326, 328),

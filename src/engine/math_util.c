@@ -136,6 +136,16 @@ void quat_normalize(Quat *q) {
     q->w *= inv;
 }
 
+// q and -q describe the same rotation. Stay on the nearer hemisphere.
+void quat_nlerp(Quat *dest, const Quat *a, const Quat *b, f32 t) {
+    f32 dot = a->x * b->x + a->y * b->y + a->z * b->z + a->w * b->w;
+    f32 v = dot < 0.f ? -t : t;
+    f32 u = 1.f - t;
+    *dest = (Quat){ u * a->x + v * b->x, u * a->y + v * b->y,
+                    u * a->z + v * b->z, u * a->w + v * b->w };
+    quat_normalize(dest);
+}
+
 void quat_from_zxy(Quat *dest, const Vec3s angle) {
     if (angle[0] == 0 && angle[2] == 0) {
         quat_from_yaw(dest, angle[1]);
@@ -332,28 +342,19 @@ void mtxf_rotate_xyz_and_translate_and_mul(Vec3s rot, Vec3f trans, Mat4 dest, Ma
 /**
  * Set mtx to a look-at matrix for the camera. The resulting transformation
  * transforms the world as if there exists a camera at position 'from' pointed
- * at the position 'to'. The up-vector is assumed to be (0, 1, 0), but the 'roll'
- * angle allows a bank rotation of the camera.
+ * at the position 'to', with the horizon defined by 'up'.
  */
-void mtxf_lookat(Mat4 mtx, Vec3f from, Vec3f to, s16 roll) {
+void mtxf_lookat(Mat4 mtx, const Vec3f from, const Vec3f to, const Vec3f up) {
     PUPPYPRINT_ADD_COUNTER(gPuppyCallCounter.matrix);
     Vec3f colX, colY, colZ;
-    f32 dx = (to[0] - from[0]);
-    f32 dz = (to[2] - from[2]);
-    f32 invLength = sqrtf(sqr(dx) + sqr(dz));
-    invLength = -(1.0f / MAX(invLength, NEAR_ZERO));
-    dx *= invLength;
-    dz *= invLength;
-    f32 sr  = sins(roll);
-    colY[1] = coss(roll);
-    colY[0] = ( sr * dz);
-    colY[2] = (-sr * dx);
     vec3f_diff(colZ, from, to); // to & from are swapped
     vec3f_normalize(colZ);
-    vec3f_cross(colX, colY, colZ);
+    vec3f_cross(colX, up, colZ);
+    if (vec3_sumsq(colX) < NEAR_ZERO) {
+        vec3_cross(colX, (absf(colZ[2]) < 0.9f ? gVec3fZ : gVec3fX), colZ);
+    }
     vec3f_normalize(colX);
     vec3f_cross(colY, colZ, colX);
-    vec3f_normalize(colY);
     mtx[0][0] = colX[0];
     mtx[1][0] = colX[1];
     mtx[2][0] = colX[2];
@@ -376,16 +377,11 @@ void mtxf_lookat(Mat4 mtx, Vec3f from, Vec3f to, s16 roll) {
  * 'axis' is the direction of the fixed axis around which the object will be rotated, if using cylindrical billboarding
  * 'position' is the position of the object in the world.
  * 'scale' is the scale of the object.
- * 'angle' rotates the object while still facing the camera.
  * 'isCylindrical' determines which type of billboarding to use.
  */
-void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, Vec3f camera, Vec3f axis, Vec3f position, Vec3f scale, s16 angle, s32 isCylindrical) {
+void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, Vec3f camera, Vec3f axis, Vec3f position, Vec3f scale, s32 isCylindrical) {
     PUPPYPRINT_ADD_COUNTER(gPuppyCallCounter.matrix);
     s32 i;
-    f32 sx = scale[0];
-    f32 sy = scale[1];
-    f32 sz = scale[2];
-
     if (isCylindrical) {
         Vec3f rotAxis;
         vec3f_copy(rotAxis, axis);
@@ -409,26 +405,8 @@ void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, Vec3f camera, Vec3f axis, Vec3f
         }
     }
 
-    if (angle != 0x0) {
-        float m00 = dest[0][0];
-        float m01 = dest[0][1];
-        float m02 = dest[0][2];
-        float m10 = dest[1][0];
-        float m11 = dest[1][1];
-        float m12 = dest[1][2];
-        float cosa = coss(angle);
-        float sina = sins(angle);
-        dest[0][0] = cosa * m00 + sina * m10; 
-        dest[0][1] = cosa * m01 + sina * m11; 
-        dest[0][2] = cosa * m02 + sina * m12;
-        dest[1][0] = -sina * m00 + cosa * m10;
-        dest[1][1] = -sina * m01 + cosa * m11;
-        dest[1][2] = -sina * m02 + cosa * m12;
-    }
     for (i = 0; i < 3; i++) {
-        dest[0][i] *= sx;
-        dest[1][i] *= sy;
-        dest[2][i] *= sz;
+        vec3_scale(dest[i], scale[i]);
     }
 
     // Translation = input translation + position

@@ -165,7 +165,6 @@ f32 cur_obj_lateral_dist_to_home(void);
 void cur_obj_set_pos_to_home(void);
 void cur_obj_set_pos_to_home_and_stop(void);
 void cur_obj_shake_y(f32 amount);
-void cur_obj_start_cam_event(UNUSED struct Object *obj, s32 cameraEvent);
 void obj_set_billboard(struct Object *obj);
 void obj_spawn_loot_blue_coins(struct Object *obj, s32 numCoins, f32 baseYVel, s16 posJitter);
 void obj_spawn_loot_yellow_coins(struct Object *obj, s32 numCoins, f32 baseYVel);

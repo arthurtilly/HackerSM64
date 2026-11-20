@@ -1543,7 +1543,7 @@ const Collision ssl_seg7_area_1_collision[] = {
     COL_TRI(474, 4, 18),
     COL_TRI(474, 18, 475),
     COL_TRI(475, 18, 22),
-    COL_TRI_INIT(SURFACE_CAMERA_MIDDLE, 8),
+    COL_TRI_INIT(SURFACE_DEFAULT, 8),
     COL_TRI(482, 481, 483),
     COL_TRI(445, 446, 447),
     COL_TRI(445, 442, 446),

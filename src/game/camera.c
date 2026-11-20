@@ -2,6 +2,7 @@
 
 #include "sm64.h"
 #include "camera.h"
+#include "level_zone.h"
 #include "seq_ids.h"
 #include "dialog_ids.h"
 #include "audio/external.h"
@@ -25,57 +26,18 @@
 #include "object_list_processor.h"
 #include "paintings.h"
 #include "engine/graph_node.h"
-#include "level_table.h"
-#include "levels/ddd/header.h"
-#include "levels/wdw/header.h"
 #include "config.h"
 #include "puppyprint.h"
 #include "profiling.h"
 
 #define CBUTTON_MASK (U_CBUTTONS | D_CBUTTONS | L_CBUTTONS | R_CBUTTONS)
+#define MARIO_CAMERA_ZOOMED_OUT_DISTANCE 1400.f
 
 /**
  * @file camera.c
- * Implements the camera system, including C-button input, camera modes, camera triggers, and cutscenes.
- *
- * When working with the camera, you should be familiar with sm64's coordinate system.
- * Relative to the camera, the coordinate system follows the right hand rule:
- *          +X points right.
- *          +Y points up.
- *          +Z points out of the screen.
- *
- * You should also be familiar with Euler angles: 'pitch', 'yaw', and 'roll'.
- *      pitch: rotation about the X-axis, measured from +Y.
- *          Unlike yaw and roll, pitch is bounded in +-0x4000 (90 degrees).
- *          Pitch is 0 when the camera points parallel to the xz-plane (+Y points straight up).
- *
- *      yaw: rotation about the Y-axis, measured from (absolute) +Z.
- *          Positive yaw rotates clockwise, towards +X.
- *
- *      roll: rotation about the Z-axis, measured from the camera's right direction.
- *          Unfortunately, it's weird: For some reason, roll is flipped. Positive roll makes the camera
- *          rotate counterclockwise, which means the WORLD rotates clockwise. Luckily roll is rarely
- *          used.
- *
- *      Remember the right hand rule: make a thumbs-up with your right hand, stick your thumb in the
- *      +direction (except for roll), and the angle follows the rotation of your curled fingers.
- *
- * Illustrations:
- * Following the right hand rule, each hidden axis's positive direction points out of the screen.
- *
- *       YZ-Plane (pitch)        XZ-Plane (yaw)          XY-Plane (roll -- Note flipped)
- *          +Y                      -Z                      +Y
- *           ^                       ^ (into the             ^
- *         --|--                     |   screen)             |<-
- * +pitch /  |  \ -pitch             |                       |  \ -roll
- *       v   |   v                   |                       |   |
- * +Z <------O------> -Z   -X <------O------> +X   -X <------O------> +X
- *           |                   ^   |   ^                   |   |
- *           |                    \  |  /                    |  / +roll
- *           |               -yaw  --|--  +yaw               |<-
- *           v                       v                       v
- *          -Y                      +Z                      -Y
- *
+ * Implements camera controls, movement, and cutscenes.
+ * Gameplay positions stay in world space. Orbit pitch and yaw use the active
+ * camera frame, where +Y is up and yaw turns from +Z toward +X.
  */
 
 // BSS
@@ -105,83 +67,13 @@ s16 sCreditsPlayer2Pitch;
  */
 s16 sCreditsPlayer2Yaw;
 /**
- * Used to decide when to zoom out in the pause menu.
- */
-u8 sFramesPaused;
-
-extern struct CameraFOVStatus sFOVState;
-extern struct TransitionInfo sModeTransition;
-extern s16 sAvoidYawVel;
-extern s16 sCameraYawAfterDoorCutscene;
-extern struct HandheldShakePoint sHandheldShakeSpline[4];
-extern s16 sHandheldShakeMag;
-extern f32 sHandheldShakeTimer;
-extern f32 sHandheldShakeInc;
-extern s16 sHandheldShakePitch;
-extern s16 sHandheldShakeYaw;
-extern s16 sHandheldShakeRoll;
-extern s16 sSelectionFlags;
-extern s16 s2ndRotateFlags;
-extern s16 sCameraSoundFlags;
-extern u16 sCButtonsPressed;
-extern s16 sCutsceneDialogID;
-extern struct LakituState gLakituState;
-extern s16 sAreaYaw;
-extern s16 sAreaYawChange;
-extern s16 sLakituDist;
-extern s16 sLakituPitch;
-extern f32 sZoomAmount;
-extern s16 sCSideButtonYaw;
-extern s16 sBehindMarioSoundTimer;
-extern f32 sZeroZoomDist;
-extern s16 sCUpCameraPitch;
-extern s16 sModeOffsetYaw;
-extern s16 sSpiralStairsYawOffset;
-extern s16 s8DirModeBaseYaw;
-extern s16 s8DirModeYawOffset;
-extern f32 sPanDistance;
-extern f32 sCannonYOffset;
-extern struct ModeTransitionInfo sModeInfo;
-extern Vec3f sCastleEntranceOffset;
-extern u32 sParTrackIndex;
-extern struct ParallelTrackingPoint *sParTrackPath;
-extern struct CameraStoredInfo sParTrackTransOff;
-extern struct CameraStoredInfo sCameraStoreCUp;
-extern struct CameraStoredInfo sCameraStoreCutscene;
-extern s16 gCameraMovementFlags;
-extern s16 sStatusFlags;
-extern struct CutsceneSplinePoint sCurCreditsSplinePos[32];
-extern struct CutsceneSplinePoint sCurCreditsSplineFocus[32];
-extern s16 sCutsceneSplineSegment;
-extern f32 sCutsceneSplineSegmentProgress;
-extern s16 sCutsceneShot;
-extern s16 gCutsceneTimer;
-extern struct CutsceneVariable sCutsceneVars[10];
-extern s32 gObjCutsceneDone;
-extern u32 gCutsceneObjSpawn;
-extern struct Camera *gCamera;
-
-/**
  * Lakitu's position and focus.
  * @see LakituState
  */
 struct LakituState gLakituState;
 struct CameraFOVStatus sFOVState;
 struct TransitionInfo sModeTransition;
-struct PlayerGeometry sMarioGeometry;
 struct Camera *gCamera;
-s16 sAvoidYawVel;
-s16 sCameraYawAfterDoorCutscene;
-/**
- * The current spline that controls the camera's position during the credits.
- */
-struct CutsceneSplinePoint sCurCreditsSplinePos[32];
-
-/**
- * The current spline that controls the camera's focus during the credits.
- */
-struct CutsceneSplinePoint sCurCreditsSplineFocus[32];
-
 /**
  * The progress (from 0 to 1) through the current spline segment.
  * When it becomes >= 1, 1.0 is subtracted from it and sCutsceneSplineSegment is increased.
@@ -215,7 +107,7 @@ s32 gObjCutsceneDone;
 /**
  * Determines which R-Trigger mode is selected in the pause menu.
  */
-s16 sSelectionFlags;
+static s16 sSelectionFlags;
 
 /**
  * Flags that determine what movements the camera should start / do this frame.
@@ -228,11 +120,6 @@ s16 gCameraMovementFlags;
  * instead of warping.
  */
 s16 sStatusFlags;
-/**
- * Flags that determine whether the player has already rotated left or right. Used in radial mode to
- * determine whether to rotate all the way, or just to 60 degrees.
- */
-s16 s2ndRotateFlags;
 /**
  * Flags that control buzzes and sounds that play, mostly for C-button input.
  */
@@ -254,42 +141,12 @@ s16 sCutsceneShot;
  */
 s16 gCutsceneTimer;
 
-/**
- * The angle of the direction vector from the area's center to Mario's position.
- */
-s16 sAreaYaw;
-
-/**
- * How much sAreaYaw changed when Mario moved.
- */
-s16 sAreaYawChange;
-
-/**
- * Lakitu's distance from Mario in C-Down mode
- */
-s16 sLakituDist;
-
-/**
- * How much Lakitu looks down in C-Down mode
- */
-s16 sLakituPitch;
-
-/**
- * The amount of distance left to zoom out
- */
-f32 sZoomAmount;
-
 s16 sCSideButtonYaw;
 
 /**
  * Sound timer used to space out sounds in behind Mario mode
  */
 s16 sBehindMarioSoundTimer;
-
-/**
- * Virtually unused aside being set to 0 and compared with gCameraZoomDist (which is never < 0)
- */
-f32 sZeroZoomDist;
 
 /**
  * The camera's pitch in C-Up mode. Mainly controls Mario's head rotation.
@@ -300,21 +157,8 @@ s16 sCUpCameraPitch;
  */
 s16 sModeOffsetYaw;
 
-/**
- * Stores Mario's yaw around the stairs, relative to the camera's position.
- *
- * Used in update_spiral_stairs_camera()
- */
-s16 sSpiralStairsYawOffset;
-
-/**
- * The constant offset to 8-direction mode's yaw.
- */
-s16 s8DirModeBaseYaw;
-/**
- * Player-controlled yaw offset in 8-direction mode, a multiple of 45 degrees.
- */
-s16 s8DirModeYawOffset;
+// Player-selected orbit yaw, measured relative to the radial bearing on a tower.
+s16 s8DirYaw;
 
 /**
  * The distance that the camera will look ahead of Mario in the direction Mario is facing.
@@ -326,37 +170,9 @@ f32 sPanDistance;
  * This is used to make the camera start up and rotate down, like the cannon.
  */
 f32 sCannonYOffset;
-/**
- * These structs are used by the cutscenes. Most of the fields are unused, and some (all?) of the used
- * ones have multiple uses.
- * Check the cutscene_start functions for documentation on the cvars used by a specific cutscene.
- */
-struct CutsceneVariable sCutsceneVars[10];
+// Each shot stores its working positions and angles here.
+static struct CutsceneVariable sCutsceneVars[10];
 struct ModeTransitionInfo sModeInfo;
-/**
- * Offset added to sFixedModeBasePosition when Mario is inside, near the castle lobby entrance
- */
-Vec3f sCastleEntranceOffset;
-
-/**
- * The index into the current parallel tracking path
- */
-u32 sParTrackIndex;
-
-/**
- * The current list of ParallelTrackingPoints used in update_parallel_tracking_camera()
- */
-struct ParallelTrackingPoint *sParTrackPath;
-
-/**
- * On the first frame after the camera changes to a different parallel tracking path, this stores the
- * displacement between the camera's calculated new position and its previous positions
- *
- * This transition offset is then used to smoothly interpolate the camera's position between the two
- * paths
- */
-struct CameraStoredInfo sParTrackTransOff;
-
 /**
  * The information stored when C-Up is active, used to update Lakitu's rotation when exiting C-Up
  */
@@ -379,10 +195,6 @@ struct Object *gSecondCameraFocus = NULL;
  * How fast the camera's yaw should approach the next yaw.
  */
 s16 sYawSpeed = 0x400;
-s32 gCurrLevelArea = 0;
-u32 gPrevLevel = 0;
-
-f32 gCameraZoomDist = 800.0f;
 
 /**
  * A cutscene that plays when the player interacts with an object
@@ -410,50 +222,6 @@ u8 sFramesSinceCutsceneEnded = 0;
  */
 u8 sCutsceneDialogResponse = DIALOG_RESPONSE_NONE;
 struct PlayerCameraState *sMarioCamState = &gPlayerCameraState[0];
-// struct PlayerCameraState *sLuigiCamState = &gPlayerCameraState[1];
-Vec3f sFixedModeBasePosition    = { 646.0f, 143.0f, -1513.0f };
-
-s32 update_radial_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_outward_radial_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_behind_mario_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_mario_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 unused_update_mode_5_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_c_up(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 nop_update_water_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_slide_or_0f_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_in_cannon(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_boss_fight_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_parallel_tracking_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_fixed_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_8_directions_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_slide_or_0f_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-s32 update_spiral_stairs_camera(struct Camera *c, Vec3f focus, Vec3f pos);
-
-typedef s32 (*CameraTransition)(struct Camera *c, Vec3f focus, Vec3f pos);
-CameraTransition sModeTransitions[] = {
-    NULL,
-    update_radial_camera,
-    update_outward_radial_camera,
-    update_behind_mario_camera,
-    update_mario_camera,
-    unused_update_mode_5_camera,
-    update_c_up,
-    update_mario_camera,
-    nop_update_water_camera,
-    update_slide_or_0f_camera,
-    update_in_cannon,
-    update_boss_fight_camera,
-    update_parallel_tracking_camera,
-    update_fixed_camera,
-    update_8_directions_camera,
-    update_slide_or_0f_camera,
-    update_mario_camera,
-    update_spiral_stairs_camera
-};
-
-// Move these two tables to another include file?
-extern u8 sDanceCutsceneIndexTable[][4];
-extern u8 sZoomOutAreaMasks[];
 
 /**
  * Starts a camera shake triggered by an interaction
@@ -557,10 +325,6 @@ void set_environmental_camera_shake(s16 shake) {
             set_camera_pitch_shake(0x20, 0x8, 0x8000);
             break;
 
-        case SHAKE_ENV_PYRAMID_EXPLODE:
-            set_camera_pitch_shake(0x40, 0x8, 0x8000);
-            break;
-
         case SHAKE_ENV_JRB_SHIP_DRAIN:
             set_camera_pitch_shake(0x20, 0x8, 0x8000);
             set_camera_roll_shake(0x400, 0x10, 0x100);
@@ -621,489 +385,156 @@ void unused_set_camera_pitch_shake_env(s16 shake) {
     }
 }
 
-/**
- * Calculates Mario's distance to the floor, or the water level if it is above the floor. Then:
- * `posOff` is set to the distance multiplied by posMul and bounded to [-posBound, posBound]
- * `focOff` is set to the distance multiplied by focMul and bounded to [-focBound, focBound]
- *
- * Notes:
- *      posMul is always 1.0f, focMul is always 0.9f
- *      both ranges are always 200.0f
- *          Since focMul is 0.9, `focOff` is closer to the floor than `posOff`
- *      posOff and focOff are sometimes the same address, which just ignores the pos calculation
- */
-void calc_y_to_curr_floor(f32 *posOff, f32 posMul, f32 posBound, f32 *focOff, f32 focMul, f32 focBound) {
-    f32 floorHeight = sMarioGeometry.currFloorHeight;
-    f32 waterHeight;
+static const struct ZoneCamera sDefaultFollowZone = { .type = CAM_TYPE_FOLLOW };
+static struct {
+    Quat view;
+    Vec3f focusOffset;
+    f32 distance;
+    u8 left, duration, alignHorizon;
+} sZoneBlend;
+static s16 sTowerBearing;
 
-    if (!(sMarioCamState->action & ACT_FLAG_METAL_WATER)) {
-        //! @bug this should use sMarioGeometry.waterHeight
-        if (floorHeight < (waterHeight = find_water_level(sMarioCamState->pos[0], sMarioCamState->pos[1], sMarioCamState->pos[2]))) {
-            floorHeight = waterHeight;
+static const struct ZoneCamera *camera_zone_at(const struct Camera *c, const Vec3f pos) {
+    const struct ZoneCamera *best = NULL;
+    for (s32 i = 0; i < c->zoneCount; i++) {
+        const struct ZoneCamera *zone = &c->zones[i];
+        if (best && zone->priority <= best->priority) continue;
+        if (zone->halfSize[0]) {
+            Vec3f delta;
+            vec3_diff(delta, pos, zone->center);
+            if (zone->worldToBox.w != 1.f) quat_rotate_vec3f(delta, &zone->worldToBox, delta);
+            if (absf(delta[0]) > zone->halfSize[0] || absf(delta[1]) > zone->halfSize[1]
+                || absf(delta[2]) > zone->halfSize[2]) continue;
         }
+        best = zone;
     }
-
-    if (sMarioCamState->action & ACT_FLAG_ON_POLE) {
-        if (sMarioGeometry.currFloorHeight >= gMarioStates[0].usedObj->oPosY && sMarioCamState->pos[1]
-                   < 0.7f * obj_trigger_top(gMarioStates[0].usedObj) + gMarioStates[0].usedObj->oPosY) {
-            posBound = 1200;
-        }
-    }
-
-    if (floorHeight == FLOOR_LOWER_LIMIT) floorHeight = sMarioCamState->pos[1];
-    *posOff = (floorHeight - sMarioCamState->pos[1]) * posMul;
-
-    if (*posOff > posBound) {
-        *posOff = posBound;
-    }
-
-    if (*posOff < -posBound) {
-        *posOff = -posBound;
-    }
-
-    *focOff = (floorHeight - sMarioCamState->pos[1]) * focMul;
-
-    if (*focOff > focBound) {
-        *focOff = focBound;
-    }
-
-    if (*focOff < -focBound) {
-        *focOff = -focBound;
-    }
+    return best ? best : &sDefaultFollowZone;
 }
 
-void focus_on_mario(Vec3f focus, Vec3f pos, f32 posYOff, f32 focYOff, f32 dist, s16 pitch, s16 yaw) {
-    Vec3f marioPos;
-
-    marioPos[0] = sMarioCamState->pos[0];
-    marioPos[1] = sMarioCamState->pos[1] + posYOff;
-    marioPos[2] = sMarioCamState->pos[2];
-
-    vec3f_set_dist_and_angle(marioPos, pos, dist, pitch + sLakituPitch, yaw);
-
-    focus[0] = sMarioCamState->pos[0];
-    focus[1] = sMarioCamState->pos[1] + focYOff;
-    focus[2] = sMarioCamState->pos[2];
-}
-
-/**
- * Set the camera's y coordinate to goalHeight, respecting floors and ceilings in the way
- */
-void set_camera_height(struct Camera *c, f32 goalHeight) {
-    struct Surface *surface;
-    f32 marioFloorHeight, marioCeilHeight, camFloorHeight;
-    f32 baseOff = 125.f;
-    f32 camCeilHeight = find_ceil(c->pos[0], gLakituState.goalPos[1] - 50.f, c->pos[2], &surface);
-#ifdef FAST_VERTICAL_CAMERA_MOVEMENT
-    f32 approachRate = 20.0f;
-#endif
-
-    if (sMarioCamState->action & ACT_FLAG_HANGING) {
-        marioCeilHeight = sMarioGeometry.currCeilHeight;
-        marioFloorHeight = sMarioGeometry.currFloorHeight;
-
-        if (marioFloorHeight < marioCeilHeight - 400.f) {
-            marioFloorHeight = marioCeilHeight - 400.f;
-        }
-
-        goalHeight = marioFloorHeight + (marioCeilHeight - marioFloorHeight) * 0.4f;
-
-        if (sMarioCamState->pos[1] - 400 > goalHeight) {
-            goalHeight = sMarioCamState->pos[1] - 400;
-        }
-
-        approach_camera_height(c, goalHeight, 5.f);
+// Unit direction from focus to eye. Keep a bearing even on a coincident cutscene frame.
+static f32 camera_back(Vec3f back, const Vec3f pos, const Vec3f focus) {
+    vec3_diff(back, pos, focus);
+    f32 distance = vec3_mag(back);
+    if (distance > NEAR_ZERO) {
+        vec3_scale(back, 1.f / distance);
     } else {
-        camFloorHeight = find_floor(c->pos[0], c->pos[1] + 100.f, c->pos[2], &surface) + baseOff;
-        marioFloorHeight = baseOff + sMarioGeometry.currFloorHeight;
-
-        if (camFloorHeight < marioFloorHeight) {
-            camFloorHeight = marioFloorHeight;
-        }
-        if (goalHeight < camFloorHeight) {
-            goalHeight = camFloorHeight;
-            c->pos[1] = goalHeight;
-        }
-        // Warp camera to goalHeight if further than 1000 and Mario is stuck in the ground
-        if (sMarioCamState->action == ACT_BUTT_STUCK_IN_GROUND ||
-            sMarioCamState->action == ACT_HEAD_STUCK_IN_GROUND ||
-            sMarioCamState->action == ACT_FEET_STUCK_IN_GROUND) {
-            if (absf(c->pos[1] - goalHeight) > 1000.0f) {
-                c->pos[1] = goalHeight;
-            }
-        }
-
-#ifdef FAST_VERTICAL_CAMERA_MOVEMENT
-        approachRate += ABS(c->pos[1] - goalHeight) / 20;
-        approach_camera_height(c, goalHeight, approachRate);
-#else
-        approach_camera_height(c, goalHeight, 20.f);
-#endif
-
-        if (camCeilHeight != CELL_HEIGHT_LIMIT) {
-            camCeilHeight -= baseOff;
-            if ((c->pos[1] > camCeilHeight && sMarioGeometry.currFloorHeight + baseOff < camCeilHeight)
-                || (sMarioGeometry.currCeilHeight != CELL_HEIGHT_LIMIT
-                    && sMarioGeometry.currCeilHeight > camCeilHeight && c->pos[1] > camCeilHeight)) {
-                c->pos[1] = camCeilHeight;
-            }
-        }
+        vec3_copy(back, gCamera->frame[2]);
     }
+    return distance;
 }
 
-/**
- * Pitch the camera down when the camera is facing down a slope
- */
-s16 look_down_slopes(s16 camYaw) {
-    struct Surface *floor;
-    // Default pitch
-    s16 pitch = 0x05B0;
-    // x and z offsets towards the camera
-    f32 xOff = sMarioCamState->pos[0] + sins(camYaw) * 40.f;
-    f32 zOff = sMarioCamState->pos[2] + coss(camYaw) * 40.f;
-
-    f32 floorDY = find_floor(xOff, sMarioCamState->pos[1], zOff, &floor) - sMarioCamState->pos[1];
-
-    if (floor != NULL) {
-        if (floor->type != SURFACE_WALL_MISC && floorDY > 0) {
-            if (floor->normal.z == 0.f && floorDY < 100.f) {
-                pitch = 0x05B0;
-            } else {
-                // Add the slope's angle of declination to the pitch
-                pitch += atan2s(40.f, floorDY);
-            }
-        }
+static void camera_screen_up(Vec3f up, const Vec3f back, const Vec3f reference) {
+    Vec3f right;
+    vec3_cross(right, reference, back);
+    if (vec3_sumsq(right) < NEAR_ZERO) {
+        vec3_cross(right, (absf(back[2]) < 0.9f ? gVec3fZ : gVec3fX), back);
     }
-
-    return pitch;
+    vec3_normalize(right);
+    vec3_cross(up, back, right);
 }
 
-/**
- * Look ahead to the left or right in the direction the player is facing
- * The calculation for pan[0] could be simplified to:
- *      yaw = -yaw;
- *      pan[0] = sins(sMarioCamState->faceAngle[1] + yaw) * sins(0xC00) * dist;
- * Perhaps, early in development, the pan used to be calculated for both the x and z directions
- *
- * Since this function only affects the camera's focus, Mario's movement direction isn't affected.
- */
-void pan_ahead_of_player(struct Camera *c) {
-    f32 dist;
-    s16 pitch, yaw;
-    Vec3f pan = { 0, 0, 0 };
-
-    // Get distance and angle from camera to Mario.
-    vec3f_get_dist_and_angle(c->pos, sMarioCamState->pos, &dist, &pitch, &yaw);
-
-    // The camera will pan ahead up to about 30% of the camera's distance to Mario.
-    pan[2] = sins(0xC00) * dist;
-
-    rotate_in_xz(pan, pan, sMarioCamState->faceAngle[1]);
-    // rotate in the opposite direction
-    yaw = -yaw;
-    rotate_in_xz(pan, pan, yaw);
-    // Only pan left or right
-    pan[2] = 0.f;
-
-    // If Mario is long jumping, or on a flag pole (but not at the top), then pan in the opposite direction
-    if (sMarioCamState->action == ACT_LONG_JUMP ||
-       (sMarioCamState->action != ACT_TOP_OF_POLE && (sMarioCamState->action & ACT_FLAG_ON_POLE))) {
-        pan[0] = -pan[0];
+static void update_camera_zone(struct Camera *c, s32 recenter) {
+    const struct ZoneCamera *zone = camera_zone_at(c, gMarioState->pos);
+    s32 init = gCameraMovementFlags & CAM_MOVE_INIT_CAMERA;
+    s32 changed = zone != c->zone || init;
+    if (zone->type == CAM_TYPE_WONDER_PLANET) {
+        if (changed || vec3_dot(c->frame[1], gMarioObject->gravityDir) > -0.999999f) {
+            mtxf_from_quat(c->frame, &gMarioObject->gravityFrame, gVec3fZero);
+        }
+    } else if (changed) {
+        Quat rotation;
+        quat_from_zxy(&rotation, zone->angle);
+        mtxf_from_quat(c->frame, &rotation, gVec3fZero);
+    }
+    recenter = recenter && zone->type == CAM_TYPE_WONDER_PLANET && c->mode == c->defMode;
+    if (!changed && !recenter) return;
+    c->zone = zone;
+    if (init) {
+        sZoneBlend.left = 0;
+        vec3_copy(c->viewUp, c->frame[1]);
+        return;
     }
 
-    // Slowly make the actual pan, sPanDistance, approach the calculated pan
-    // If Mario is sleeping, then don't pan
-    if (sStatusFlags & CAM_FLAG_SLEEPING) {
-        approach_f32_asymptotic_bool(&sPanDistance, 0.f, 0.025f);
+    // A second boundary can interrupt a blend. Start from the view actually on screen.
+    Vec3f back, up;
+    sZoneBlend.distance = camera_back(back, gLakituState.pos, gLakituState.focus);
+    camera_screen_up(up, back, c->viewUp);
+    quat_from_up_forward(&sZoneBlend.view, up, back);
+    vec3_diff(sZoneBlend.focusOffset, gLakituState.focus, sModeTransition.marioPos);
+    sZoneBlend.left = sZoneBlend.duration = zone->transitionFrames ? zone->transitionFrames : 16;
+    sZoneBlend.alignHorizon = zone->type != CAM_TYPE_WONDER_PLANET || recenter;
+
+    f32 x = vec3_dot(back, c->frame[0]), z = vec3_dot(back, c->frame[2]);
+    if (sqr(x) + sqr(z) < NEAR_ZERO) {
+        Vec3f right;
+        vec3_cross(right, up, back);
+        x = -vec3_dot(right, c->frame[2]);
+        z = vec3_dot(right, c->frame[0]);
+    }
+    sCSideButtonYaw = 0;
+    sTowerBearing = gLakituState.yaw = gLakituState.nextYaw = atan2s(z, x);
+    s8DirYaw = zone->type == CAM_TYPE_TOWER ? 0 : gLakituState.nextYaw;
+}
+
+// Blend the view rotation and arm length separately so opposite views orbit around Mario.
+static void blend_zone_view(struct Camera *c, Vec3f pos, Vec3f focus) {
+    Vec3f back, up;
+    f32 distance = camera_back(back, pos, focus);
+    Quat target;
+    if (!sZoneBlend.alignHorizon) {
+        Vec3f previous;
+        Quat turn;
+        quat_rotate_vec3f(previous, &sZoneBlend.view, gVec3fZ);
+        quat_rotate_vec3f(up, &sZoneBlend.view, gVec3fY);
+        quat_from_to(&turn, previous, back, up);
+        quat_mul(&target, &turn, &sZoneBlend.view);
     } else {
-        approach_f32_asymptotic_bool(&sPanDistance, pan[0], 0.025f);
+        camera_screen_up(up, back, c->frame[1]);
+        quat_from_up_forward(&target, up, back);
     }
 
-    // Now apply the pan. It's a dir vector to the left or right, rotated by the camera's yaw to Mario
-    pan[0] = sPanDistance;
-    yaw = -yaw;
-    rotate_in_xz(pan, pan, yaw);
-    vec3f_add(c->focus, pan);
-}
-
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-s16 find_in_bounds_yaw_wdw_bob_thi(Vec3f pos, Vec3f origin, s16 yaw) {
-    switch (gCurrLevelArea) {
-        case AREA_WDW:
-            if (!wdw_is_downtown(sMarioCamState->pos)) {
-                yaw = clamp_positions_and_find_yaw(pos, origin, 4508.f, -3739.f, 4508.f, -3739.f);
-            }
-            break;
-        case AREA_BOB:
-            yaw = clamp_positions_and_find_yaw(pos, origin, 8000.f, -8000.f, 7050.f, -8000.f);
-            break;
-        case AREA_THI_HUGE:
-            yaw = clamp_positions_and_find_yaw(pos, origin, 8192.f, -8192.f, 8192.f, -8192.f);
-            break;
-        case AREA_THI_TINY:
-            yaw = clamp_positions_and_find_yaw(pos, origin, 2458.f, -2458.f, 2458.f, -2458.f);
-            break;
-    }
-    return yaw;
-}
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-
-/**
- * Rotates the camera around the area's center point.
- */
-s32 update_radial_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
-    f32 cenDistX = sMarioCamState->pos[0] - c->areaCenX;
-    f32 cenDistZ = sMarioCamState->pos[2] - c->areaCenZ;
-    s16 camYaw = atan2s(cenDistZ, cenDistX) + sModeOffsetYaw;
-    s16 pitch = look_down_slopes(camYaw);
-    f32 posY, focusY;
-    f32 yOff = 125.f;
-    f32 baseDist = 1000.f;
-
-    sAreaYaw = camYaw - sModeOffsetYaw;
-    calc_y_to_curr_floor(&posY, 1.f, 200.f, &focusY, 0.9f, 200.f);
-    focus_on_mario(focus, pos, posY + yOff, focusY + yOff, sLakituDist + baseDist, pitch, camYaw);
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    camYaw = find_in_bounds_yaw_wdw_bob_thi(pos, focus, camYaw);
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    return camYaw;
-}
-
-/**
- * Update the camera during 8 directional mode
- */
-s32 update_8_directions_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
-    s16 camYaw = s8DirModeBaseYaw + s8DirModeYawOffset;
-    s16 pitch = look_down_slopes(camYaw);
-    f32 posY;
-    f32 focusY;
-    f32 yOff = 125.f;
-    f32 baseDist = 1000.f;
-
-    sAreaYaw = camYaw;
-    calc_y_to_curr_floor(&posY, 1.f, 200.f, &focusY, 0.9f, 200.f);
-    focus_on_mario(focus, pos, posY + yOff, focusY + yOff, sLakituDist + baseDist, pitch, camYaw);
-    pan_ahead_of_player(c);
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelArea == AREA_DDD && sMarioCamState->pos[0] >= DDD_DOCK_ENTRANCE_X) {
-        camYaw = clamp_positions_and_find_yaw(pos, focus, 15031.f, 9187.f, 5994.f, -3945.f);
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    return camYaw;
-}
-
-/**
- * Moves the camera for the radial and outward radial camera modes.
- *
- * If sModeOffsetYaw is 0, the camera points directly at the area center point.
- */
-void radial_camera_move(struct Camera *c) {
-    s16 maxAreaYaw = DEGREES(60);
-    s16 minAreaYaw = DEGREES(-60);
-    s16 rotateSpeed = 0x1000;
-    s16 avoidYaw;
-    f32 areaDistX = sMarioCamState->pos[0] - c->areaCenX;
-    f32 areaDistZ = sMarioCamState->pos[2] - c->areaCenZ;
-
-    // How much the camera's yaw changed
-    s16 yawOffset = calculate_yaw(sMarioCamState->pos, c->pos) - atan2s(areaDistZ, areaDistX);
-
-    if (yawOffset > maxAreaYaw) {
-        yawOffset = maxAreaYaw;
-    }
-    if (yawOffset < minAreaYaw) {
-        yawOffset = minAreaYaw;
-    }
-
-    // Check if Mario stepped on a surface that rotates the camera. For example, when Mario enters the
-    // gate in BoB, the camera turns right to face up the hill path
-    if (!(gCameraMovementFlags & CAM_MOVE_ROTATE)) {
-        if (sMarioGeometry.currFloorType == SURFACE_CAMERA_MIDDLE
-            && sMarioGeometry.prevFloorType != SURFACE_CAMERA_MIDDLE) {
-            gCameraMovementFlags |= (CAM_MOVE_RETURN_TO_MIDDLE | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-        }
-        if (sMarioGeometry.currFloorType == SURFACE_CAMERA_ROTATE_RIGHT
-            && sMarioGeometry.prevFloorType != SURFACE_CAMERA_ROTATE_RIGHT) {
-            gCameraMovementFlags |= (CAM_MOVE_ROTATE_RIGHT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-        }
-        if (sMarioGeometry.currFloorType == SURFACE_CAMERA_ROTATE_LEFT
-            && sMarioGeometry.prevFloorType != SURFACE_CAMERA_ROTATE_LEFT) {
-            gCameraMovementFlags |= (CAM_MOVE_ROTATE_LEFT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-        }
-    }
-
-    if (gCameraMovementFlags & CAM_MOVE_ENTERED_ROTATE_SURFACE) {
-        rotateSpeed = 0x200;
-    }
-
-    if (c->mode == CAMERA_MODE_OUTWARD_RADIAL) {
-        areaDistX = -areaDistX;
-        areaDistZ = -areaDistZ;
-    }
-
-    // Avoid obstructing walls
-    s32 avoidStatus = rotate_camera_around_walls(c, c->pos, &avoidYaw, 0x400);
-    if (avoidStatus == AVOID_STATUS_WALL_COVERING_MARIO) {
-        if (avoidYaw - atan2s(areaDistZ, areaDistX) + DEGREES(90) < 0) {
-            avoidYaw += DEGREES(180);
-        }
-
-        // We want to change sModeOffsetYaw so that the player is no longer obstructed by the wall.
-        // So, we make avoidYaw relative to the yaw around the area center
-        avoidYaw -= atan2s(areaDistZ, areaDistX);
-
-        // Bound avoid yaw to radial mode constraints
-        if (avoidYaw > DEGREES(105)) {
-            avoidYaw = DEGREES(105);
-        }
-        if (avoidYaw < DEGREES(-105)) {
-            avoidYaw = DEGREES(-105);
-        }
-    }
-
-    if (gCameraMovementFlags & CAM_MOVE_RETURN_TO_MIDDLE) {
-        if (camera_approach_s16_symmetric_bool(&sModeOffsetYaw, 0, rotateSpeed) == 0) {
-            gCameraMovementFlags &= ~CAM_MOVE_RETURN_TO_MIDDLE;
-        }
-    } else {
-        // Prevent the player from rotating into obstructing walls
-        if ((gCameraMovementFlags & CAM_MOVE_ROTATE_RIGHT) && avoidStatus == 3
-            && avoidYaw + 0x10 < sModeOffsetYaw) {
-            sModeOffsetYaw = avoidYaw;
-            gCameraMovementFlags &= ~(CAM_MOVE_ROTATE_RIGHT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-        }
-        if ((gCameraMovementFlags & CAM_MOVE_ROTATE_LEFT) && avoidStatus == 3
-            && avoidYaw - 0x10 > sModeOffsetYaw) {
-            sModeOffsetYaw = avoidYaw;
-            gCameraMovementFlags &= ~(CAM_MOVE_ROTATE_LEFT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-        }
-
-        // If it's the first time rotating, just rotate to +-60 degrees
-        if (!(s2ndRotateFlags & CAM_MOVE_ROTATE_RIGHT) && (gCameraMovementFlags & CAM_MOVE_ROTATE_RIGHT)
-            && camera_approach_s16_symmetric_bool(&sModeOffsetYaw, maxAreaYaw, rotateSpeed) == 0) {
-            gCameraMovementFlags &= ~(CAM_MOVE_ROTATE_RIGHT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-        }
-        if (!(s2ndRotateFlags & CAM_MOVE_ROTATE_LEFT) && (gCameraMovementFlags & CAM_MOVE_ROTATE_LEFT)
-            && camera_approach_s16_symmetric_bool(&sModeOffsetYaw, minAreaYaw, rotateSpeed) == 0) {
-            gCameraMovementFlags &= ~(CAM_MOVE_ROTATE_LEFT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-        }
-
-        // If it's the second time rotating, rotate all the way to +-105 degrees.
-        if ((s2ndRotateFlags & CAM_MOVE_ROTATE_RIGHT) && (gCameraMovementFlags & CAM_MOVE_ROTATE_RIGHT)
-            && camera_approach_s16_symmetric_bool(&sModeOffsetYaw, DEGREES(105), rotateSpeed) == 0) {
-            gCameraMovementFlags &= ~(CAM_MOVE_ROTATE_RIGHT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-            s2ndRotateFlags &= ~CAM_MOVE_ROTATE_RIGHT;
-        }
-        if ((s2ndRotateFlags & CAM_MOVE_ROTATE_LEFT) && (gCameraMovementFlags & CAM_MOVE_ROTATE_LEFT)
-            && camera_approach_s16_symmetric_bool(&sModeOffsetYaw, DEGREES(-105), rotateSpeed) == 0) {
-            gCameraMovementFlags &= ~(CAM_MOVE_ROTATE_LEFT | CAM_MOVE_ENTERED_ROTATE_SURFACE);
-            s2ndRotateFlags &= ~CAM_MOVE_ROTATE_LEFT;
-        }
-    }
-    if (!(gCameraMovementFlags & CAM_MOVE_ROTATE)) {
-        // If not rotating, rotate away from walls obscuring Mario from view
-        if (avoidStatus == 3) {
-            approach_s16_asymptotic_bool(&sModeOffsetYaw, avoidYaw, 10);
-        } else {
-            if (c->mode == CAMERA_MODE_RADIAL) {
-                // sModeOffsetYaw only updates when Mario is moving
-                rotateSpeed = gMarioStates[0].forwardVel / 32.f * 128.f;
-                camera_approach_s16_symmetric_bool(&sModeOffsetYaw, yawOffset, rotateSpeed);
-            }
-            if (c->mode == CAMERA_MODE_OUTWARD_RADIAL) {
-                sModeOffsetYaw = offset_yaw_outward_radial(c, atan2s(areaDistZ, areaDistX));
-            }
-        }
-    }
-
-    // Bound sModeOffsetYaw within (-120, 120) degrees
-    if (sModeOffsetYaw > 0x5554) {
-        sModeOffsetYaw = 0x5554;
-    }
-    if (sModeOffsetYaw < -0x5554) {
-        sModeOffsetYaw = -0x5554;
+    // Fraction of the remaining smoothstep, so a moving destination stays live.
+    f32 before = (f32)sZoneBlend.left / sZoneBlend.duration;
+    f32 after = (f32)--sZoneBlend.left / sZoneBlend.duration;
+    f32 t = 1.f - smoothstep(0.f, 1.f, after) / smoothstep(0.f, 1.f, before);
+    quat_nlerp(&sZoneBlend.view, &sZoneBlend.view, &target, t);
+    quat_rotate_vec3f(c->viewUp, &sZoneBlend.view, gVec3fY);
+    quat_rotate_vec3f(back, &sZoneBlend.view, gVec3fZ);
+    sZoneBlend.distance = lerpf(sZoneBlend.distance, distance, t);
+    for (s32 i = 0; i < 3; i++) {
+        f32 offset = focus[i] - sMarioCamState->pos[i];
+        sZoneBlend.focusOffset[i] = lerpf(sZoneBlend.focusOffset[i], offset, t);
+        focus[i] = sMarioCamState->pos[i] + sZoneBlend.focusOffset[i];
+        pos[i] = focus[i] + back[i] * sZoneBlend.distance;
     }
 }
 
-/**
- * Moves Lakitu from zoomed in to zoomed out and vice versa.
- * When C-Down mode is not active, sLakituDist and sLakituPitch decrease to 0.
- */
-void lakitu_zoom(f32 rangeDist, s16 rangePitch) {
-    if (sLakituDist < 0) {
-        if ((sLakituDist += 30) > 0) {
-            sLakituDist = 0;
-        }
-    } else if (rangeDist < sLakituDist) {
-        if ((sLakituDist -= 30) < rangeDist) {
-            sLakituDist = rangeDist;
-        }
-    } else if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-        if ((sLakituDist += 30) > rangeDist) {
-            sLakituDist = rangeDist;
-        }
-    } else {
-        if ((sLakituDist -= 30) < 0) {
-            sLakituDist = 0;
-        }
-    }
-
-    if (gCurrLevelArea == AREA_SSL_PYRAMID && gCamera->mode == CAMERA_MODE_OUTWARD_RADIAL) {
-        rangePitch /= 2;
-    }
-
-    if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-        if ((sLakituPitch += rangePitch / 13) > rangePitch) {
-            sLakituPitch = rangePitch;
-        }
-    } else {
-        if ((sLakituPitch -= rangePitch / 13) < 0) {
-            sLakituPitch = 0;
-        }
-    }
+static void camera_offset_up(const struct Camera *c, Vec3f dst, const Vec3f from, f32 height) {
+    for (s32 i = 0; i < 3; i++) dst[i] = from[i] + height * c->frame[1][i];
 }
 
-void radial_camera_input_default(struct Camera *c) {
-    radial_camera_input(c);
+static void camera_orbit(const struct Camera *c, Vec3f dst, const Vec3f from, f32 distance, s16 pitch, s16 yaw) {
+    Vec3f offset;
+    vec3f_set_dist_and_angle(gVec3fZero, offset, distance, pitch, yaw);
+    linear_mtxf_mul_vec3f(c->frame, offset, offset);
+    vec3_sum(dst, from, offset);
 }
 
-/**
- * Makes Lakitu cam's yaw match the angle turned towards in C-Up mode, and makes Lakitu slowly fly back
- * to the distance he was at before C-Up
- */
-void update_yaw_and_dist_from_c_up(UNUSED struct Camera *c) {
-    sModeOffsetYaw = sModeInfo.transitionStart.yaw - sAreaYaw;
-    sLakituDist = sModeInfo.transitionStart.dist - 1000.0f;
-    // No longer in C-Up
-    gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
+static void camera_orbit_angles(const struct Camera *c, const Vec3f from, const Vec3f to,
+                               f32 *dist, s16 *pitch, s16 *yaw) {
+    Vec3f delta;
+    vec3_diff(delta, to, from);
+    linear_mtxf_transpose_mul_vec3f(c->frame, delta, delta);
+    vec3f_get_dist_and_angle(gVec3fZero, delta, dist, pitch, yaw);
+    if (sqr(delta[0]) + sqr(delta[2]) < NEAR_ZERO) *yaw = c->yaw;
 }
 
-/**
- * Handles input and updates for the radial camera mode
- */
-void mode_radial_camera(struct Camera *c) {
-    Vec3f pos;
-    s16 oldAreaYaw = sAreaYaw;
-
-    if (gCameraMovementFlags & CAM_MOVING_INTO_MODE) {
-        update_yaw_and_dist_from_c_up(c);
-    }
-
-    radial_camera_input_default(c);
-    radial_camera_move(c);
-
-    if (c->mode == CAMERA_MODE_RADIAL) {
-        lakitu_zoom(400.f, 0x900);
-    }
-    c->nextYaw = update_radial_camera(c, c->focus, pos);
-    c->pos[0] = pos[0];
-    c->pos[2] = pos[2];
-    sAreaYawChange = sAreaYaw - oldAreaYaw;
-    if (sMarioCamState->action == ACT_RIDING_HOOT) {
-        pos[1] += 500.f;
-    }
-    set_camera_height(c, pos[1]);
-    pan_ahead_of_player(c);
+static s16 mario_yaw_in_camera(const struct Camera *c) {
+    Vec3f forward;
+    obj_yaw_direction(gMarioObject, forward, gMarioState->faceAngle[1]);
+    f32 x = vec3_dot(forward, c->frame[0]);
+    f32 z = vec3_dot(forward, c->frame[2]);
+    return sqr(x) + sqr(z) < NEAR_ZERO ? c->nextYaw + 0x8000 : atan2s(z, x);
 }
 
 s32 snap_to_45_degrees(s16 angle) {
@@ -1122,560 +553,22 @@ s32 snap_to_45_degrees(s16 angle) {
 }
 
 /**
- * A mode that only has 8 camera angles, 45 degrees apart
- */
-void mode_8_directions_camera(struct Camera *c) {
-    Vec3f pos;
-    s16 oldAreaYaw = sAreaYaw;
-
-    radial_camera_input(c);
-
-    if (gPlayer1Controller->buttonPressed & R_CBUTTONS) {
-        s8DirModeYawOffset += DEGREES(45);
-        play_sound_cbutton_side();
-    }
-    if (gPlayer1Controller->buttonPressed & L_CBUTTONS) {
-        s8DirModeYawOffset -= DEGREES(45);
-        play_sound_cbutton_side();
-    }
-#ifdef PARALLEL_LAKITU_CAM
-    // extra functionality
-#ifdef PUPPYPRINT_DEBUG
-    if (!sDebugMenu) {
-#endif // PUPPYPRINT_DEBUG    
-#ifndef ENABLE_DEBUG_FREE_MOVE
-        if (gPlayer1Controller->buttonPressed & U_JPAD) {
-            s8DirModeYawOffset = 0;
-            s8DirModeYawOffset = sMarioCamState->faceAngle[1] - 0x8000;
-        } else if (gPlayer1Controller->buttonPressed & D_JPAD) {
-#else
-        if ((gPlayer1Controller->buttonPressed & D_JPAD) && (gMarioState->action != ACT_DEBUG_FREE_MOVE)) {
-#endif // ENABLE_DEBUG_FREE_MOVE
-            s8DirModeYawOffset = snap_to_45_degrees(s8DirModeYawOffset);
-        }
-        if (gPlayer1Controller->buttonDown & L_JPAD) {
-            s8DirModeYawOffset -= DEGREES(2);
-        } 
-        if (gPlayer1Controller->buttonDown & R_JPAD) {
-            s8DirModeYawOffset += DEGREES(2);
-        }
-#ifdef PUPPYPRINT_DEBUG
-    }
-#endif // PUPPYPRINT_DEBUG
-#endif // PARALLEL_LAKITU_CAM
-
-    lakitu_zoom(400.f, 0x900);
-    c->nextYaw = update_8_directions_camera(c, c->focus, pos);
-    c->pos[0] = pos[0];
-    c->pos[2] = pos[2];
-    sAreaYawChange = sAreaYaw - oldAreaYaw;
-    set_camera_height(c, pos[1]);
-}
-
-/**
- * Updates the camera in outward radial mode.
- * sModeOffsetYaw is calculated in radial_camera_move, which calls offset_yaw_outward_radial
- */
-s32 update_outward_radial_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
-    f32 xDistFocToMario = sMarioCamState->pos[0] - c->areaCenX;
-    f32 zDistFocToMario = sMarioCamState->pos[2] - c->areaCenZ;
-    s16 camYaw = atan2s(zDistFocToMario, xDistFocToMario) + sModeOffsetYaw + DEGREES(180);
-    s16 pitch = look_down_slopes(camYaw);
-    f32 baseDist = 1000.f;
-    // A base offset of 125.f is ~= Mario's eye height
-    f32 yOff = 125.f;
-    f32 posY;
-    f32 focusY;
-
-    sAreaYaw = camYaw - sModeOffsetYaw - DEGREES(180);
-    calc_y_to_curr_floor(&posY, 1.f, 200.f, &focusY, 0.9f, 200.f);
-    focus_on_mario(focus, pos, posY + yOff, focusY + yOff, sLakituDist + baseDist, pitch, camYaw);
-
-    return camYaw;
-}
-
-/**
- * Input and updates for the outward radial mode.
- */
-void mode_outward_radial_camera(struct Camera *c) {
-    Vec3f pos;
-    s16 oldAreaYaw = sAreaYaw;
-
-    if (gCameraMovementFlags & CAM_MOVING_INTO_MODE) {
-        update_yaw_and_dist_from_c_up(c);
-    }
-    radial_camera_input_default(c);
-    radial_camera_move(c);
-    lakitu_zoom(400.f, 0x900);
-    c->nextYaw = update_outward_radial_camera(c, c->focus, pos);
-    c->pos[0] = pos[0];
-    c->pos[2] = pos[2];
-    sAreaYawChange = sAreaYaw - oldAreaYaw;
-    if (sMarioCamState->action == ACT_RIDING_HOOT) {
-        pos[1] += 500.f;
-    }
-    set_camera_height(c, pos[1]);
-    pan_ahead_of_player(c);
-}
-
-/**
- * Move the camera in parallel tracking mode
- *
- * Uses the line between the next two points in sParTrackPath
- * The camera can move forward/back and side to side, but it will face perpendicular to that line
- *
- * Although, annoyingly, it's not truly parallel, the function returns the yaw from the camera to Mario,
- * so Mario will run slightly towards the camera.
- */
-s32 update_parallel_tracking_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
-    Vec3f path[2];
-    Vec3f parMidPoint;
-    Vec3f marioOffset;
-    Vec3f camOffset;
-    /// Adjusts the focus to look where Mario is facing. Unused since marioOffset is copied to focus
-    Vec3f focOffset = { 0 };
-    s16 pathPitch;
-    s16 pathYaw;
-    f32 camParDist;
-    f32 pathLength;
-    f32 parScale = 0.5f;
-    f32 marioFloorDist;
-    Vec3f marioPos;
-    Vec3s pathAngle;
-    // Variables for changing to the next/prev path in the list
-    Vec3f oldPos;
-    Vec3f prevPathPos;
-    Vec3f nextPathPos;
-    f32 distToNext, distToPrev;
-    s16 prevPitch, nextPitch;
-    s16 prevYaw, nextYaw;
-
-    // Store camera pos, for changing between paths
-    vec3f_copy(oldPos, pos);
-
-    vec3f_copy(path[0], sParTrackPath[sParTrackIndex].pos);
-    vec3f_copy(path[1], sParTrackPath[sParTrackIndex + 1].pos);
-
-    f32 distThresh = sParTrackPath[sParTrackIndex].distThresh;
-    f32 zoom = sParTrackPath[sParTrackIndex].zoom;
-    calc_y_to_curr_floor(&marioFloorDist, 1.f, 200.f, &marioFloorDist, 0.9f, 200.f);
-
-    marioPos[0] = sMarioCamState->pos[0];
-    // Mario's y pos + ~Mario's height + Mario's height above the floor
-    marioPos[1] = sMarioCamState->pos[1] + 150.f + marioFloorDist;
-    marioPos[2] = sMarioCamState->pos[2];
-
-    // Calculate middle of the path (parScale is 0.5f)
-    parMidPoint[0] = path[0][0] + (path[1][0] - path[0][0]) * parScale;
-    parMidPoint[1] = path[0][1] + (path[1][1] - path[0][1]) * parScale;
-    parMidPoint[2] = path[0][2] + (path[1][2] - path[0][2]) * parScale;
-
-    // Get direction of path
-    vec3f_get_dist_and_angle(path[0], path[1], &pathLength, &pathPitch, &pathYaw);
-
-    marioOffset[0] = marioPos[0] - parMidPoint[0];
-    marioOffset[1] = marioPos[1] - parMidPoint[1];
-    marioOffset[2] = marioPos[2] - parMidPoint[2];
-
-    // Make marioOffset point from the midpoint -> the start of the path
-    // Rotating by -yaw then -pitch moves the hor dist from the midpoint into marioOffset's z coordinate
-    // marioOffset[0] = the (perpendicular) horizontal distance from the path
-    // marioOffset[1] = the vertical distance from the path
-    // marioOffset[2] = the (parallel) horizontal distance from the path's midpoint
-    pathYaw = -pathYaw;
-    rotate_in_xz(marioOffset, marioOffset, pathYaw);
-    pathYaw = -pathYaw;
-    pathPitch = -pathPitch;
-    rotate_in_yz(marioOffset, marioOffset, pathPitch);
-    pathPitch = -pathPitch;
-    focOffset[2] = marioOffset[2];
-
-    // Repeat above calcs with camOffset
-    camOffset[0] = pos[0] - parMidPoint[0];
-    camOffset[1] = pos[1] - parMidPoint[1];
-    camOffset[2] = pos[2] - parMidPoint[2];
-    pathYaw = -pathYaw;
-    rotate_in_xz(camOffset, camOffset, pathYaw);
-    pathYaw = -pathYaw;
-    pathPitch = -pathPitch;
-    rotate_in_yz(camOffset, camOffset, pathPitch);
-    pathPitch = -pathPitch;
-
-    // If Mario is distThresh units away from the camera along the path, move the camera
-    //! When distThresh != 0, it causes Mario to move slightly towards the camera when running sideways
-    //! Set each ParallelTrackingPoint's distThresh to 0 to make Mario truly run parallel to the path
-    if (marioOffset[2] > camOffset[2]) {
-        if (marioOffset[2] - camOffset[2] > distThresh) {
-            camOffset[2] = marioOffset[2] - distThresh;
-        }
-    } else {
-        if (marioOffset[2] - camOffset[2] < -distThresh) {
-            camOffset[2] = marioOffset[2] + distThresh;
-        }
-    }
-
-    // If zoom != 0.0, the camera will move zoom% closer to Mario
-    marioOffset[0] = -marioOffset[0] * zoom;
-    marioOffset[1] = marioOffset[1] * zoom;
-    marioOffset[2] = camOffset[2];
-
-    // make marioOffset[2] == distance from the start of the path
-    marioOffset[2] = pathLength / 2 - marioOffset[2];
-
-    pathAngle[0] = pathPitch;
-    pathAngle[1] = pathYaw + DEGREES(180);
-    pathAngle[2] = 0;
-
-    // Rotate the offset in the direction of the path again
-    offset_rotated(pos, path[0], marioOffset, pathAngle);
-    vec3f_get_dist_and_angle(path[0], c->pos, &camParDist, &pathPitch, &pathYaw);
-
-    // Adjust the focus. Does nothing, focus is set to Mario at the end
-    focOffset[2] = pathLength / 2 - focOffset[2];
-    offset_rotated(c->focus, path[0], focOffset, pathAngle);
-
-    // Changing paths, update the stored position offset
-    if (sStatusFlags & CAM_FLAG_CHANGED_PARTRACK_INDEX) {
-        sStatusFlags &= ~CAM_FLAG_CHANGED_PARTRACK_INDEX;
-        sParTrackTransOff.pos[0] = oldPos[0] - c->pos[0];
-        sParTrackTransOff.pos[1] = oldPos[1] - c->pos[1];
-        sParTrackTransOff.pos[2] = oldPos[2] - c->pos[2];
-    }
-    // Slowly transition to the next path
-    approach_f32_asymptotic_bool(&sParTrackTransOff.pos[0], 0.f, 0.025f);
-    approach_f32_asymptotic_bool(&sParTrackTransOff.pos[1], 0.f, 0.025f);
-    approach_f32_asymptotic_bool(&sParTrackTransOff.pos[2], 0.f, 0.025f);
-    vec3f_add(c->pos, sParTrackTransOff.pos);
-
-    // Check if the camera should go to the next path
-    if (sParTrackPath[sParTrackIndex + 1].startOfPath != 0) {
-        // get Mario's distance to the next path
-        calculate_angles(sParTrackPath[sParTrackIndex + 1].pos, sParTrackPath[sParTrackIndex + 2].pos, &nextPitch, &nextYaw);
-        vec3f_set_dist_and_angle(sParTrackPath[sParTrackIndex + 1].pos, nextPathPos, 400.f, nextPitch, nextYaw);
-        distToPrev = calc_abs_dist_squared(marioPos, nextPathPos);
-
-        // get Mario's distance to the previous path
-        calculate_angles(sParTrackPath[sParTrackIndex + 1].pos, sParTrackPath[sParTrackIndex].pos, &prevPitch, &prevYaw);
-        vec3f_set_dist_and_angle(sParTrackPath[sParTrackIndex + 1].pos, prevPathPos, 400.f, prevPitch, prevYaw);
-        distToNext = calc_abs_dist_squared(marioPos, prevPathPos);
-        if (distToPrev < distToNext) {
-            sParTrackIndex++;
-            sStatusFlags |= CAM_FLAG_CHANGED_PARTRACK_INDEX;
-        }
-    }
-
-    // Check if the camera should go to the previous path
-    if (sParTrackIndex != 0) {
-        // get Mario's distance to the next path
-        calculate_angles((*(sParTrackPath + sParTrackIndex)).pos, (*(sParTrackPath + sParTrackIndex + 1)).pos, &nextPitch, &nextYaw);
-        vec3f_set_dist_and_angle(sParTrackPath[sParTrackIndex].pos, nextPathPos, 700.f, nextPitch, nextYaw);
-        distToPrev = calc_abs_dist_squared(marioPos, nextPathPos);
-
-        // get Mario's distance to the previous path
-        calculate_angles((*(sParTrackPath + sParTrackIndex)).pos, (*(sParTrackPath + sParTrackIndex - 1)).pos, &prevPitch, &prevYaw);
-        vec3f_set_dist_and_angle(sParTrackPath[sParTrackIndex].pos, prevPathPos, 700.f, prevPitch, prevYaw);
-        distToNext = calc_abs_dist_squared(marioPos, prevPathPos);
-        if (distToPrev > distToNext) {
-            sParTrackIndex--;
-            sStatusFlags |= CAM_FLAG_CHANGED_PARTRACK_INDEX;
-        }
-    }
-
-    // Update the camera focus and return the camera's yaw
-    vec3f_copy(focus, marioPos);
-    vec3f_get_dist_and_angle(focus, pos, &camParDist, &pathPitch, &pathYaw);
-    return pathYaw;
-}
-
-/**
- * Updates the camera during fixed mode.
- */
-s32 update_fixed_camera(struct Camera *c, Vec3f focus, UNUSED Vec3f pos) {
-    f32 focusFloorOff;
-    f32 goalHeight;
-    f32 ceilHeight;
-    f32 heightOffset;
-    f32 distCamToFocus;
-    f32 scaleToMario = 0.5f;
-    s16 pitch;
-    s16 yaw;
-    Vec3s faceAngle;
-    struct Surface *ceiling;
-    Vec3f basePos;
-
-    play_camera_buzz_if_c_sideways();
-
-    // Don't move closer to Mario in these areas
-    switch (gCurrLevelArea) {
-        case AREA_RR:
-            scaleToMario = 0.f;
-            heightOffset = 0.f;
-            break;
-
-        case AREA_CASTLE_LOBBY:
-            scaleToMario = 0.3f;
-            heightOffset = 0.f;
-            break;
-
-        case AREA_BBH:
-            scaleToMario = 0.f;
-            heightOffset = 0.f;
-            break;
-    }
-
-    handle_c_button_movement(c);
-    play_camera_buzz_if_cdown();
-
-    calc_y_to_curr_floor(&focusFloorOff, 1.f, 200.f, &focusFloorOff, 0.9f, 200.f);
-    vec3f_copy(focus, sMarioCamState->pos);
-    focus[1] += focusFloorOff + 125.f;
-    vec3f_get_dist_and_angle(focus, c->pos, &distCamToFocus, &faceAngle[0], &faceAngle[1]);
-    faceAngle[2] = 0;
-
-    vec3f_copy(basePos, sFixedModeBasePosition);
-    vec3f_add(basePos, sCastleEntranceOffset);
-
-    if (sMarioGeometry.currFloorType != SURFACE_DEATH_PLANE
-        && sMarioGeometry.currFloorHeight != FLOOR_LOWER_LIMIT) {
-        goalHeight = sMarioGeometry.currFloorHeight + basePos[1] + heightOffset;
-    } else {
-        goalHeight = gLakituState.goalPos[1];
-    }
-
-    if (300 > distCamToFocus) {
-        goalHeight += 300 - distCamToFocus;
-    }
-
-    ceilHeight = find_ceil(c->pos[0], goalHeight - 100.f, c->pos[2], &ceiling);
-    if (ceilHeight != CELL_HEIGHT_LIMIT) {
-        if (goalHeight > (ceilHeight -= 125.f)) {
-            goalHeight = ceilHeight;
-        }
-    }
-
-    if (sStatusFlags & CAM_FLAG_SMOOTH_MOVEMENT) {
-        camera_approach_f32_symmetric_bool(&c->pos[1], goalHeight, 15.f);
-    } else {
-        if (goalHeight < sMarioCamState->pos[1] - 500.f) {
-            goalHeight = sMarioCamState->pos[1] - 500.f;
-        }
-        c->pos[1] = goalHeight;
-    }
-
-    c->pos[0] = basePos[0] + (sMarioCamState->pos[0] - basePos[0]) * scaleToMario;
-    c->pos[2] = basePos[2] + (sMarioCamState->pos[2] - basePos[2]) * scaleToMario;
-
-    if (scaleToMario != 0.f) {
-        vec3f_get_dist_and_angle(c->focus, c->pos, &distCamToFocus, &pitch, &yaw);
-        if (distCamToFocus > 1000.f) {
-            distCamToFocus = 1000.f;
-            vec3f_set_dist_and_angle(c->focus, c->pos, distCamToFocus, pitch, yaw);
-        }
-    }
-
-    return faceAngle[1];
-}
-
-/**
- * Updates the camera during a boss fight
- */
-s32 update_boss_fight_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
-    struct Object *obj;
-    f32 focusDistance;
-    // Floor normal values
-    f32 nx;
-    f32 ny;
-    f32 nz;
-    /// Floor originOffset
-    f32 oo;
-    s16 yaw;
-    s16 heldState;
-    struct Surface *floor;
-    Vec3f secondFocus;
-    Vec3f holdFocOffset = { 0.f, -150.f, -125.f };
-
-    handle_c_button_movement(c);
-
-    // Start camera shakes if bowser jumps or gets thrown.
-    if (sMarioCamState->cameraEvent == CAM_EVENT_BOWSER_JUMP) {
-        set_environmental_camera_shake(SHAKE_ENV_BOWSER_JUMP);
-        sMarioCamState->cameraEvent = CAM_EVENT_NONE;
-    }
-    if (sMarioCamState->cameraEvent == CAM_EVENT_BOWSER_THROW_BOUNCE) {
-        set_environmental_camera_shake(SHAKE_ENV_BOWSER_THROW_BOUNCE);
-        sMarioCamState->cameraEvent = CAM_EVENT_NONE;
-    }
-
-    yaw = sModeOffsetYaw + DEGREES(45);
-    // Get boss's position and whether Mario is holding it.
-    if ((obj = gSecondCameraFocus) != NULL) {
-        vec3f_copy(secondFocus, &obj->oPosVec);
-        heldState = obj->oHeldState;
-    } else {
-    // If no boss is there, just rotate around the area's center point.
-        secondFocus[0] = c->areaCenX;
-        secondFocus[1] = sMarioCamState->pos[1];
-        secondFocus[2] = c->areaCenZ;
-        heldState = 0;
-    }
-
-    focusDistance = calc_abs_dist(sMarioCamState->pos, secondFocus) * 1.6f;
-    if (focusDistance < 800.f) {
-        focusDistance = 800.f;
-    }
-    if (focusDistance > 5000.f) {
-        focusDistance = 5000.f;
-    }
-
-    // If holding the boss, add a slight offset to secondFocus so that the spinning is more pronounced.
-    if (heldState == HELD_HELD) {
-        offset_rotated(secondFocus, sMarioCamState->pos, holdFocOffset, sMarioCamState->faceAngle);
-    }
-
-    // Set the camera focus to the average of Mario and secondFocus
-    focus[0] = (sMarioCamState->pos[0] + secondFocus[0]) / 2.f;
-    focus[1] = (sMarioCamState->pos[1] + secondFocus[1]) / 2.f + 125.f;
-    focus[2] = (sMarioCamState->pos[2] + secondFocus[2]) / 2.f;
-
-    // Calculate the camera's position as an offset from the focus
-    // When C-Down is not active, this
-    vec3f_set_dist_and_angle(focus, pos, focusDistance, 0x1000, yaw);
-    // Find the floor of the arena
-    pos[1] = find_floor(c->areaCenX, CELL_HEIGHT_LIMIT, c->areaCenZ, &floor);
-    if (floor != NULL) {
-        nx = floor->normal.x;
-        ny = floor->normal.y;
-        nz = floor->normal.z;
-        oo = floor->originOffset;
-        pos[1] = 300.f - (nx * pos[0] + nz * pos[2] + oo) / ny;
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-        switch (gCurrLevelArea) {
-            case AREA_BOB:
-                pos[1] += 125.f;
-                //! fall through, makes the BoB boss fight camera move up twice as high as it should
-                FALL_THROUGH;
-            case AREA_WF:
-                pos[1] += 125.f;
-        }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    }
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    // Prevent the camera from going to the ground in the outside boss fight
-    if (gCurrLevelNum == LEVEL_BBH) {
-        pos[1] = 2047.f;
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    // Rotate from C-Button input
-    if (sCSideButtonYaw < 0) {
-        sModeOffsetYaw += 0x200;
-        if ((sCSideButtonYaw += 0x100) > 0) {
-            sCSideButtonYaw = 0;
-        }
-    }
-    if (sCSideButtonYaw > 0) {
-        sModeOffsetYaw -= 0x200;
-        if ((sCSideButtonYaw -= 0x100) < 0) {
-            sCSideButtonYaw = 0;
-        }
-    }
-
-    focus[1] = (sMarioCamState->pos[1] + secondFocus[1]) / 2.f + 100.f;
-    if (heldState == 1) {
-        focus[1] += 300.f * sins((gMarioStates[0].angleVel[1] > 0.f) ?  gMarioStates[0].angleVel[1]
-                                                                     : -gMarioStates[0].angleVel[1]);
-    }
-
-    //! Unnecessary conditional, focusDistance is already bounded to 800
-    // if (focusDistance < 400.f) {
-    //     focusDistance = 400.f;
-    // }
-
-    // Set C-Down distance and pitch.
-    // C-Down will essentially double the distance from the center.
-    // sLakituPitch approaches 33.75 degrees.
-    lakitu_zoom(focusDistance, 0x1800);
-
-    // Move the camera position back as sLakituDist and sLakituPitch increase.
-    // This doesn't zoom out of bounds because pos is set above each frame.
-    // The constant 0x1000 doubles the pitch from the center when sLakituPitch is 0
-    // When Lakitu is fully zoomed out, the pitch comes to 0x3800, or 78.75 degrees, up from the focus.
-    vec3f_set_dist_and_angle(pos, pos, sLakituDist, sLakituPitch + 0x1000, yaw);
-
-    return yaw;
-}
-
-/**
- * Maps cutscene to numbers in [0,4]. Used in determine_dance_cutscene() with sDanceCutsceneIndexTable.
- *
- * Only the first 5 entries are used. Perhaps the last 5 were bools used to indicate whether the star
- * type exits the course or not.
- */
-u8 sDanceCutsceneTable[] = {
-    CUTSCENE_DANCE_FLY_AWAY, CUTSCENE_DANCE_ROTATE, CUTSCENE_DANCE_CLOSEUP, CUTSCENE_KEY_DANCE, CUTSCENE_DANCE_DEFAULT,
-    CUTSCENE_NONE,           CUTSCENE_NONE,         CUTSCENE_NONE,          CUTSCENE_NONE,      CUTSCENE_NONE,
-};
-
-/**
- * Table that dictates camera movement in bookend room.
- * Due to only the X being varied in the table, this only moves along the X axis linearly.
- * Third entry is seemingly unused.
- */
-struct ParallelTrackingPoint sBBHLibraryParTrackPath[] = {
-    { 1, { -929.0f, 1619.0f, -1490.0f }, 50.0f, 0.0f },
-    { 0, { -2118.0f, 1619.0f, -1490.0f }, 50.0f, 0.0f },
-    { 0, { 0.0f, 0.0f, 0.0f }, 0.0f, 0.0f },
-};
-
-s32 unused_update_mode_5_camera(UNUSED struct Camera *c, UNUSED Vec3f focus, UNUSED Vec3f pos) {
-   return 0;
-}
-
-void mode_boss_fight_camera(struct Camera *c) {
-    c->nextYaw = update_boss_fight_camera(c, c->focus, c->pos);
-}
-
-/**
- * Parallel tracking mode, the camera faces perpendicular to a line defined by sParTrackPath
- *
- * @see update_parallel_tracking_camera
- */
-void mode_parallel_tracking_camera(struct Camera *c) {
-    radial_camera_input(c);
-    set_fov_function(CAM_FOV_DEFAULT);
-    c->nextYaw = update_parallel_tracking_camera(c, c->focus, c->pos);
-}
-
-/**
- * Fixed camera mode, the camera rotates around a point and looks and zooms toward Mario.
- */
-void mode_fixed_camera(struct Camera *c) {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelNum == LEVEL_BBH) {
-        set_fov_function(CAM_FOV_BBH);
-    } else {
-        set_fov_function(CAM_FOV_APP_45);
-    }
-#else // ENABLE_VANILLA_CAM_PROCESSING
-    set_fov_function(CAM_FOV_APP_45);
-#endif
-    c->nextYaw = update_fixed_camera(c, c->focus, c->pos);
-    c->yaw = c->nextYaw;
-    pan_ahead_of_player(c);
-    vec3_zero(sCastleEntranceOffset);
-}
-
-/**
  * Updates the camera in BEHIND_MARIO mode.
  *
  * The C-Buttons rotate the camera 90 degrees left/right and 67.5 degrees up/down.
  */
-s32 update_behind_mario_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
+static void mode_behind_mario_camera(struct Camera *c) {
     f32 dist;
     s16 absPitch;
     s16 pitch;
     s16 yaw;
-    s16 goalPitch = -sMarioCamState->faceAngle[0];
-    s16 marioYaw = sMarioCamState->faceAngle[1] + DEGREES(180);
+    s16 goalPitch, marioYaw;
+    Vec3f forward;
+    vec3f_set_dist_and_angle(gVec3fZero, forward, 1.f, gMarioState->faceAngle[0], gMarioState->faceAngle[1]);
+    obj_local_to_world(gMarioObject, forward, forward);
+    camera_orbit_angles(c, gVec3fZero, forward, &dist, &goalPitch, &marioYaw);
+    goalPitch = -goalPitch;
+    marioYaw += 0x8000;
     s16 goalYawOff = 0;
     s16 yawSpeed;
     s16 pitchInc = 32;
@@ -1692,9 +585,8 @@ s32 update_behind_mario_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
     }
 
     // Focus on Mario
-    vec3f_copy(focus, sMarioCamState->pos);
-    c->focus[1] += focYOff;
-    vec3f_get_dist_and_angle(focus, pos, &dist, &pitch, &yaw);
+    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, focYOff);
+    camera_orbit_angles(c, c->focus, c->pos, &dist, &pitch, &yaw);
     if (dist > maxDist) {
         dist = maxDist;
     }
@@ -1791,629 +683,161 @@ s32 update_behind_mario_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
     if (dist < 300.f) {
         dist = 300.f;
     }
-    vec3f_set_dist_and_angle(focus, pos, dist, pitch, yaw);
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelArea == AREA_WDW && !wdw_is_downtown(sMarioCamState->pos)) {
-        yaw = clamp_positions_and_find_yaw(pos, focus, 4508.f, -3739.f, 4508.f, -3739.f);
-    }
-    if (gCurrLevelArea == AREA_THI_HUGE) {
-        yaw = clamp_positions_and_find_yaw(pos, focus, 8192.f, -8192.f, 8192.f, -8192.f);
-    }
-    if (gCurrLevelArea == AREA_THI_TINY) {
-        yaw = clamp_positions_and_find_yaw(pos, focus, 2458.f, -2458.f, 2458.f, -2458.f);
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-
-    return yaw;
-}
-
-/**
- * "Behind Mario" mode: used when Mario is flying, on the water's surface, or shot from a cannon
- */
-s32 mode_behind_mario(struct Camera *c) {
-    struct MarioState *marioState = &gMarioStates[0];
-    Vec3f newPos;
-    f32 waterHeight;
-    f32 floorHeight;
-    f32 distCamToFocus;
-    s16 camPitch;
-    s16 camYaw;
-    s16 yaw;
-
+    camera_orbit(c, c->pos, c->focus, dist, pitch, yaw);
+    c->nextYaw = yaw;
     gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
-    vec3f_copy(newPos, c->pos);
-    yaw = update_behind_mario_camera(c, c->focus, newPos);
-    c->pos[0] = newPos[0];
-    c->pos[2] = newPos[2];
+    if (c->mode == CAMERA_MODE_WATER_SURFACE) {
+        Vec3f probe, down, normal;
+        camera_offset_up(c, probe, c->pos, 800.f);
+        vec3_scale_dest(down, c->frame[1], -1.f);
+        f32 depth = raycast_water_surface(probe, down, 1600.f, normal);
+        if (depth >= 0.f) camera_offset_up(c, c->pos, probe, 120.f - depth);
+    }
+}
 
-    // Keep the camera above the water surface if swimming
-    if (c->mode == WATER_SURFACE_CAMERA_MODE) {
-        floorHeight = find_floor_height(c->pos[0], c->pos[1], c->pos[2]);
-        newPos[1] = marioState->waterLevel + 120;
-        if (newPos[1] < (floorHeight += 120.f)) {
-            newPos[1] = floorHeight;
+// The tower's axis and horizon can be tilted independently. Keep the last bearing
+// within Mario's radius of the axis, where small steps could swing the view by 180 degrees.
+static void tower_camera_angles(struct Camera *c, const Vec3f focus, s16 *pitch, s16 *yaw) {
+    const struct ZoneCamera *zone = c->zone;
+    Vec3f radial, axis;
+    vec3_diff(radial, focus, zone->towerPoint);
+    linear_mtxf_transpose_mul_vec3f(c->frame, radial, radial);
+    vec3_copy(axis, zone->towerAxis);
+    f32 axisSq = vec3_sumsq(axis);
+    if (axisSq > 0.f) {
+        f32 along = vec3_dot(radial, axis) / axisSq;
+        for (s32 i = 0; i < 3; i++) radial[i] -= along * axis[i];
+    } else {
+        radial[1] = 0.f;
+    }
+    f32 flatSq = sqr(radial[0]) + sqr(radial[2]);
+    if (flatSq > sqr(40.f)) sTowerBearing = atan2s(radial[2], radial[0]);
+    s32 elevation = zone->pitch;
+    if (vec3_sumsq(radial) > sqr(40.f)) elevation += atan2s(sqrtf(flatSq), radial[1]);
+    *pitch = CLAMP(elevation, -DEGREES(80), DEGREES(80));
+    *yaw = sTowerBearing + s8DirYaw;
+}
+
+static s16 update_mario_follow(const struct Camera *c, s16 facing, s16 pitch, f32 *distance, s32 zoomChanged) {
+    s16 yaw = c->nextYaw;
+    s16 turnSpeed = 0;
+    if (gMarioState->forwardVel == 0.f) {
+        turnSpeed = gPlayer1Controller->stickMag != 0.f ? 0x20 : 0x100;
+    }
+    if (!sZoneBlend.left) {
+        // Mario's travel changes the bearing to the previous eye, even during a skid.
+        Vec3f back;
+        vec3_diff(back, c->pos, c->focus);
+        f32 x = vec3_dot(back, c->frame[0]), z = vec3_dot(back, c->frame[2]);
+        f32 radiusSq = sqr(x) + sqr(z);
+        if (radiusSq > NEAR_ZERO) yaw = atan2s(z, x);
+
+        // Let Mario approach the eye. Turn it out of his path when he gets close.
+        f32 cosPitch = coss(pitch), targetRadius = *distance * cosPitch;
+        if (!zoomChanged && radiusSq < sqr(targetRadius)) {
+            f32 radius = sqrtf(radiusSq);
+            f32 clearance = MIN(250.f, targetRadius * 0.75f);
+            if (radius < clearance) {
+                radius = clearance;
+                turnSpeed = 0x1000;
+            }
+            *distance = lerpf(radius / cosPitch, *distance, 0.05f);
         }
     }
-    approach_camera_height(c, newPos[1], 50.f);
-    waterHeight = find_water_level(c->pos[0], c->pos[1], c->pos[2]) + 100.f;
-    if (c->pos[1] <= waterHeight) {
-        gCameraMovementFlags |= CAM_MOVE_SUBMERGED;
-    } else {
-        gCameraMovementFlags &= ~CAM_MOVE_SUBMERGED;
+    if (turnSpeed && !sCSideButtonYaw && get_dialog_id() == DIALOG_NONE) {
+        yaw = approach_s16_symmetric(yaw, facing + 0x8000, turnSpeed);
     }
-
-    resolve_geometry_collisions(c->pos);
-    // Prevent camera getting too far away
-    vec3f_get_dist_and_angle(c->focus, c->pos, &distCamToFocus, &camPitch, &camYaw);
-    if (distCamToFocus > 800.f) {
-        distCamToFocus = 800.f;
-        vec3f_set_dist_and_angle(c->focus, c->pos, distCamToFocus, camPitch, camYaw);
-    }
-    pan_ahead_of_player(c);
-
     return yaw;
 }
 
-/**
- * Update the camera in slide and hoot mode.
- *
- * In slide mode, keep the camera 800 units from Mario
- */
-s16 update_slide_camera(struct Camera *c) {
-    f32 floorHeight;
-    Vec3f pos;
-    f32 distCamToFocus;
-    f32 maxCamDist;
-    f32 pitchScale;
-    s16 camPitch;
-    s16 camYaw;
-    s16 goalPitch = 0x1555;
-    s16 goalYaw = sMarioCamState->faceAngle[1] + DEGREES(180);
-
-    // Zoom in when inside the CCM shortcut
-    if (sStatusFlags & CAM_FLAG_CCM_SLIDE_SHORTCUT) {
-        sLakituDist = approach_f32(sLakituDist, -600.f, 20.f, 20.f);
-    } else {
-        sLakituDist = approach_f32(sLakituDist, 0.f, 20.f, 20.f);
-    }
-
-    // No C-Button input in this mode, notify the player with a buzzer
-    play_camera_buzz_if_cbutton();
-
-    // Focus on Mario
-    vec3f_copy(c->focus, sMarioCamState->pos);
-    c->focus[1] += 50.f;
-
-    vec3f_get_dist_and_angle(c->focus, c->pos, &distCamToFocus, &camPitch, &camYaw);
-    maxCamDist = 800.f;
-
-    // In hoot mode, zoom further out and rotate faster
-    if (sMarioCamState->action == ACT_RIDING_HOOT) {
-        maxCamDist = 1000.f;
-        goalPitch = 0x2800;
-        camera_approach_s16_symmetric_bool(&camYaw, goalYaw, 0x100);
-    } else {
-        camera_approach_s16_symmetric_bool(&camYaw, goalYaw, 0x80);
-    }
-    camera_approach_s16_symmetric_bool(&camPitch, goalPitch, 0x100);
-
-    // Hoot mode
-    if (sMarioCamState->action != ACT_RIDING_HOOT && sMarioGeometry.currFloorType == SURFACE_DEATH_PLANE) {
-        vec3f_set_dist_and_angle(c->focus, pos, maxCamDist + sLakituDist, camPitch, camYaw);
-        c->pos[0] = pos[0];
-        c->pos[2] = pos[2];
-        camera_approach_f32_symmetric_bool(&c->pos[1], c->focus[1], 30.f);
-        vec3f_get_dist_and_angle(c->pos, c->focus, &distCamToFocus, &camPitch, &camYaw);
-        pitchScale = (distCamToFocus - maxCamDist + sLakituDist) / 10000.f;
-        if (pitchScale > 1.f) {
-            pitchScale = 1.f;
-        }
-        camPitch += 0x1000 * pitchScale;
-        vec3f_set_dist_and_angle(c->pos, c->focus, distCamToFocus, camPitch, camYaw);
-
-    // Slide mode
-    } else {
-        vec3f_set_dist_and_angle(c->focus, c->pos, maxCamDist + sLakituDist, camPitch, camYaw);
-        sStatusFlags |= CAM_FLAG_BLOCK_SMOOTH_MOVEMENT;
-
-        // Stay above the slide floor
-        floorHeight = find_floor_height(c->pos[0], c->pos[1] + 200.f, c->pos[2]) + 125.f;
-        if (c->pos[1] < floorHeight) {
-            c->pos[1] = floorHeight;
-        }
-        // Stay closer than maxCamDist
-        vec3f_get_dist_and_angle(c->focus, c->pos, &distCamToFocus, &camPitch, &camYaw);
-        if (distCamToFocus > maxCamDist + sLakituDist) {
-            distCamToFocus = maxCamDist + sLakituDist;
-            vec3f_set_dist_and_angle(c->focus, c->pos, distCamToFocus, camPitch, camYaw);
-        }
-    }
-
-    camYaw = calculate_yaw(c->focus, c->pos);
-    return camYaw;
-}
-
-void mode_behind_mario_camera(struct Camera *c) {
-    c->nextYaw = mode_behind_mario(c);
-}
-
-s32 nop_update_water_camera(UNUSED struct Camera *c, UNUSED Vec3f focus, UNUSED Vec3f pos) {
-   return 0;
-}
-
-/**
- * Exactly the same as BEHIND_MARIO
- */
-void mode_water_surface_camera(struct Camera *c) {
-    c->nextYaw = mode_behind_mario(c);
-}
-
-/**
- * Used in sModeTransitions for CLOSE and FREE_ROAM mode
- */
-s32 update_mario_camera(UNUSED struct Camera *c, Vec3f focus, Vec3f pos) {
-    s16 yaw = sMarioCamState->faceAngle[1] + sModeOffsetYaw + DEGREES(180);
-    focus_on_mario(focus, pos, 125.f, 125.f, gCameraZoomDist, 0x05B0, yaw);
-
-    return sMarioCamState->faceAngle[1];
-}
-
-/**
- * Update the camera in default, close, and free roam mode
- *
- * The camera moves behind Mario, and can rotate all the way around
- */
-s16 update_default_camera(struct Camera *c) {
-    Vec3f tempPos;
-    Vec3f cPos;
-    struct Surface *marioFloor;
-    struct Surface *tempFloor;
-    struct Surface *ceil;
-    f32 camFloorHeight;
-    f32 tempFloorHeight;
-    f32 marioFloorHeight;
-    f32 dist;
-    f32 zoomDist;
-    f32 waterHeight;
-    f32 gasHeight;
-    s16 avoidYaw;
-    s16 pitch;
-    s16 yaw;
-    s16 yawGoal = sMarioCamState->faceAngle[1] + DEGREES(180);
-    f32 posHeight;
-    f32 focHeight;
-    f32 distFromWater;
-    s16 tempPitch;
-    s16 tempYaw;
-    f32 xzDist;
-    s16 nextYawVel;
-    s16 yawVel = 0;
-    f32 scale;
-    s32 avoidStatus = 0;
-    s32 closeToMario = FALSE;
-    f32 ceilHeight = find_ceil(gLakituState.goalPos[0],
-                               gLakituState.goalPos[1],
-                               gLakituState.goalPos[2], &ceil);
-    s16 yawDir;
-
+static void update_zone_camera(struct Camera *c) {
+    const struct ZoneCamera *zone = c->zone;
+    s32 marioView = sSelectionFlags & CAM_MODE_MARIO_ACTIVE;
+    s32 marioFollow = marioView && zone->type == CAM_TYPE_FOLLOW;
+    s32 wasWide = gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT;
+    s16 facing = mario_yaw_in_camera(c);
+    gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
     handle_c_button_movement(c);
-    vec3f_get_dist_and_angle(sMarioCamState->pos, c->pos, &dist, &pitch, &yaw);
 
-    // If C-Down is active, determine what distance the camera should be from Mario
-    if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-        //! In Mario mode, the camera is zoomed out further than in Lakitu mode (1400 vs 1200)
-        if (set_cam_angle(0) == CAM_ANGLE_MARIO) {
-            zoomDist = gCameraZoomDist + 1050;
-        } else {
-            zoomDist = gCameraZoomDist + 400;
+#ifdef PARALLEL_LAKITU_CAM
+    if (!marioView
+#ifdef PUPPYPRINT_DEBUG
+        && !sDebugMenu
+#endif
+    ) {
+#ifndef ENABLE_DEBUG_FREE_MOVE
+        if (gPlayer1Controller->buttonPressed & U_JPAD) s8DirYaw = zone->type == CAM_TYPE_TOWER ? 0 : facing + 0x8000;
+#endif
+        if (gPlayer1Controller->buttonPressed & D_JPAD) s8DirYaw = snap_to_45_degrees(s8DirYaw);
+        s32 turn = ((gPlayer1Controller->buttonDown & R_JPAD) != 0) - ((gPlayer1Controller->buttonDown & L_JPAD) != 0);
+        s8DirYaw += turn * DEGREES(2);
+        if (zone->type == CAM_TYPE_TOWER) s8DirYaw = CLAMP(s8DirYaw, -0x4000, 0x4000);
+    }
+#endif
+    s32 wide = gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT;
+    f32 far = zone->farDistance ? zone->farDistance : MARIO_CAMERA_ZOOMED_OUT_DISTANCE;
+    f32 near = zone->nearDistance ? zone->nearDistance : (marioView ? 350.f : 1000.f);
+    f32 distance = wide ? far : near;
+    s16 pitch = wide ? (marioView ? DEGREES(25) : DEGREES(16)) : DEGREES(10);
+    s16 yaw = c->nextYaw;
+
+    // Absorb small jumps in the orbit frame while keeping the target at Mario's physical head.
+    Vec3f probe, down;
+    camera_offset_up(c, probe, sMarioCamState->pos, 20.f);
+    vec3_scale_dest(down, c->frame[1], -1.f);
+    f32 ground = collision_raycast(probe, down, 200.f, 0.f, COLLISION_FLAG_CAMERA, NULL);
+    f32 drop = ground < 0.f ? 180.f : CLAMP(ground - 20.f, 0.f, 180.f);
+    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
+    camera_offset_up(c, c->focus, c->focus, -drop);
+
+    if (zone->type == CAM_TYPE_TOWER) {
+        tower_camera_angles(c, c->focus, &pitch, &yaw);
+        if (!sZoneBlend.left && !(sStatusFlags & CAM_FLAG_FRAME_AFTER_CAM_INIT)) {
+            yaw = approach_s16_symmetric(c->nextYaw, yaw, 0x600);
         }
     } else {
-        zoomDist = gCameraZoomDist;
-    }
-
-    if (sMarioCamState->action & ACT_FLAG_HANGING ||
-        sMarioCamState->action == ACT_RIDING_HOOT) {
-        zoomDist *= 0.8f;
-        set_handheld_shake(HAND_CAM_SHAKE_HANG_OWL);
-    }
-
-    // If not zooming out, only allow dist to decrease
-    if (sZoomAmount == 0.f) {
-        if (dist > zoomDist) {
-            if ((dist -= 50.f) < zoomDist) {
-                dist = zoomDist;
+        if (zone->type == CAM_TYPE_WONDER_PLANET) {
+            // Let Mario roam relative to the previous world-space eye within the zoom range.
+            camera_orbit_angles(c, c->focus, c->pos, &distance, &pitch, &yaw);
+            near = zone->nearDistance ? zone->nearDistance : 500.f;
+            if (!wide) distance = near;
+            else if (!marioView || !wasWide) distance = far;
+            else distance = CLAMP(distance, near, far);
+            s16 minPitch = zone->pitch ? zone->pitch : DEGREES(45);
+            if (sZoneBlend.left && sZoneBlend.alignHorizon) {
+                yaw = facing + 0x8000;
+                pitch = minPitch;
+            } else if (pitch < minPitch) {
+                approach_s16_asymptotic_bool(&pitch, minPitch, 10);
             }
+            pitch = CLAMP(pitch, -DEGREES(80), DEGREES(80));
+        } else if (marioFollow) {
+            yaw = update_mario_follow(c, facing, pitch, &distance, wide != wasWide);
         }
-    } else {
-        if ((sZoomAmount -= 30.f) < 0.f) {
-            sZoomAmount = 0.f;
-        }
-        if (dist > zoomDist) {
-            if ((dist -= 30.f) < zoomDist) {
-                dist = zoomDist;
-            }
-        }
-        if (dist < zoomDist) {
-            if ((dist += 30.f) > zoomDist) {
-                dist = zoomDist;
-            }
+        if (!marioView) {
+            yaw = s8DirYaw;
+        } else if (sCSideButtonYaw) {
+            s16 next = approach_s16_symmetric(sCSideButtonYaw, 0, 0x200);
+            yaw += next - sCSideButtonYaw;
+            sCSideButtonYaw = next;
         }
     }
 
-    // Determine how fast to rotate the camera
-    if (sCSideButtonYaw == 0) {
-        if (c->mode == CAMERA_MODE_FREE_ROAM) {
-            nextYawVel = 0xC0;
-        } else {
-            nextYawVel = 0x100;
-        }
-        if ((gPlayer1Controller->stickX != 0.f || gPlayer1Controller->stickY != 0.f) != 0) {
-            nextYawVel = 0x20;
-        }
-    } else {
-        if (sCSideButtonYaw < 0) {
-            yaw += 0x200;
-        }
-        if (sCSideButtonYaw > 0) {
-            yaw -= 0x200;
-        }
-        camera_approach_s16_symmetric_bool(&sCSideButtonYaw, 0, 0x100);
-        nextYawVel = 0;
+    camera_orbit(c, c->pos, c->focus, distance, pitch, yaw);
+    f32 lookAhead = 0.f;
+    if (zone->type == CAM_TYPE_FOLLOW && !(sStatusFlags & CAM_FLAG_SLEEPING)) {
+        lookAhead = distance * (marioView ? sins(0xC00) : 0.15f) * sins(facing - yaw);
     }
-    sYawSpeed = 0x400;
-    xzDist = calc_hor_dist(sMarioCamState->pos, c->pos);
-
-    if (sStatusFlags & CAM_FLAG_BEHIND_MARIO_POST_DOOR) {
-        if (xzDist >= 250) {
-            sStatusFlags &= ~CAM_FLAG_BEHIND_MARIO_POST_DOOR;
-        }
-        if (abss((sMarioCamState->faceAngle[1] - yaw) / 2) < 0x1800) {
-            sStatusFlags &= ~CAM_FLAG_BEHIND_MARIO_POST_DOOR;
-            yaw = sCameraYawAfterDoorCutscene + DEGREES(180);
-            dist = 800.f;
-            sStatusFlags |= CAM_FLAG_BLOCK_SMOOTH_MOVEMENT;
-        }
-    } else if (xzDist < 250) {
-        // Turn rapidly if very close to Mario
-        c->pos[0] += (250 - xzDist) * sins(yaw);
-        c->pos[2] += (250 - xzDist) * coss(yaw);
-        if (sCSideButtonYaw == 0) {
-            nextYawVel = 0x1000;
-            sYawSpeed = 0;
-            vec3f_get_dist_and_angle(sMarioCamState->pos, c->pos, &dist, &pitch, &yaw);
-        }
-        closeToMario |= 1;
-    }
-
-    if (-16 < gPlayer1Controller->stickY) {
-        c->yaw = yaw;
-    }
-
-    calc_y_to_curr_floor(&posHeight, 1, 200, &focHeight, 0.9f, 200);
-    vec3f_copy(cPos, c->pos);
-    avoidStatus = rotate_camera_around_walls(c, cPos, &avoidYaw, 0x600);
-    // If a wall is blocking the view of Mario, then rotate in the calculated direction
-    if (avoidStatus == AVOID_STATUS_WALL_COVERING_MARIO) {
-        sAvoidYawVel = yaw;
-        sStatusFlags |= CAM_FLAG_COLLIDED_WITH_WALL;
-        // Rotate to avoid the wall
-        approach_s16_asymptotic_bool(&yaw, avoidYaw, 10);
-        sAvoidYawVel = (sAvoidYawVel - yaw) / 0x100;
-    } else {
-        if (gMarioStates[0].forwardVel == 0.f) {
-            if (sStatusFlags & CAM_FLAG_COLLIDED_WITH_WALL) {
-                if ((yawGoal - yaw) / 0x100 >= 0) {
-                    yawDir = -1;
-                } else {
-                    yawDir = 1;
-                }
-                if ((sAvoidYawVel > 0 && yawDir > 0) || (sAvoidYawVel < 0 && yawDir < 0)) {
-                    yawVel = nextYawVel;
-                }
-            } else {
-                yawVel = nextYawVel;
-            }
-        } else {
-            if (nextYawVel == 0x1000) {
-                yawVel = nextYawVel;
-            }
-            sStatusFlags &= ~CAM_FLAG_COLLIDED_WITH_WALL;
-        }
-
-        // If a wall is near the camera, turn twice as fast
-        if (avoidStatus != AVOID_STATUS_NONE) {
-            yawVel += yawVel;
-        }
-        // ...Unless the camera already rotated from being close to Mario
-        if ((closeToMario & 1) && avoidStatus != AVOID_STATUS_NONE) {
-            yawVel = 0;
-        }
-        if (yawVel != 0 && get_dialog_id() == DIALOG_NONE) {
-            camera_approach_s16_symmetric_bool(&yaw, yawGoal, yawVel);
-        }
-    }
-
-    // Only zoom out if not obstructed by walls and Lakitu hasn't collided with any
-    if (avoidStatus == AVOID_STATUS_NONE && !(sStatusFlags & CAM_FLAG_COLLIDED_WITH_WALL)) {
-        approach_f32_asymptotic_bool(&dist, zoomDist - 100.f, 0.05f);
-    }
-    vec3f_set_dist_and_angle(sMarioCamState->pos, cPos, dist, pitch, yaw);
-    cPos[1] += posHeight + 125.f;
-
-    // Move the camera away from walls and set the collision flag
-    if (collide_with_walls(cPos, 10.f, 80.f) != 0) {
-        sStatusFlags |= CAM_FLAG_COLLIDED_WITH_WALL;
-    }
-
-    c->focus[0] = sMarioCamState->pos[0];
-    c->focus[1] = sMarioCamState->pos[1] + 125.f + focHeight;
-    c->focus[2] = sMarioCamState->pos[2];
-
-    marioFloorHeight = 125.f + sMarioGeometry.currFloorHeight;
-    marioFloor = sMarioGeometry.currFloor;
-    camFloorHeight = find_floor(cPos[0], cPos[1] + 50.f, cPos[2], &tempFloor) + 125.f;
-    if (tempFloor == NULL && marioFloor == NULL) camFloorHeight = sMarioCamState->pos[1] + 125.f;
-    for (scale = 0.1f; scale < 1.f; scale += 0.2f) {
-        scale_along_line(tempPos, cPos, sMarioCamState->pos, scale);
-        tempFloorHeight = find_floor(tempPos[0], tempPos[1], tempPos[2], &tempFloor) + 125.f;
-        if (tempFloor != NULL && tempFloorHeight > marioFloorHeight) {
-            marioFloorHeight = tempFloorHeight;
-            marioFloor = tempFloor;
-        }
-    }
-
-    // Lower the camera in Mario mode
-    if (sSelectionFlags & CAM_MODE_MARIO_ACTIVE) {
-        marioFloorHeight -= 35.f;
-        camFloorHeight -= 35.f;
-        c->focus[1] -= 25.f;
-    }
-
-    // If there's water below the camera, decide whether to keep the camera above the water surface
-    waterHeight = find_water_level(cPos[0], cPos[1], cPos[2]);
-    if (waterHeight != FLOOR_LOWER_LIMIT) {
-        waterHeight += 125.f;
-        distFromWater = waterHeight - marioFloorHeight;
-        if (!(gCameraMovementFlags & CAM_MOVE_METAL_BELOW_WATER)) {
-            if (distFromWater > 800.f && (sMarioCamState->action & ACT_FLAG_METAL_WATER)) {
-                gCameraMovementFlags |= CAM_MOVE_METAL_BELOW_WATER;
-            }
-        } else {
-            if (distFromWater < 400.f || !(sMarioCamState->action & ACT_FLAG_METAL_WATER)) {
-                gCameraMovementFlags &= ~CAM_MOVE_METAL_BELOW_WATER;
-            }
-        }
-        // If not wearing the metal cap, always stay above
-        if (!(gCameraMovementFlags & CAM_MOVE_METAL_BELOW_WATER) && camFloorHeight < waterHeight) {
-            camFloorHeight = waterHeight;
-        }
-    } else {
-        gCameraMovementFlags &= ~CAM_MOVE_METAL_BELOW_WATER;
-    }
-
-    cPos[1] = camFloorHeight;
-    vec3f_copy(tempPos, cPos);
-    tempPos[1] -= 125.f;
-    if (marioFloor != NULL && camFloorHeight <= marioFloorHeight) {
-        avoidStatus = is_range_behind_surface(c->focus, tempPos, marioFloor, 0, SURFACE_NULL);
-        if (avoidStatus != AVOID_STATUS_WALL_NEAR_CAMERA && ceilHeight > marioFloorHeight) {
-            camFloorHeight = marioFloorHeight;
-        }
-    }
-
-    posHeight = 0.f;
-    if (c->mode == CAMERA_MODE_FREE_ROAM) {
-        if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-            posHeight = 375.f;
-            if (gCurrLevelArea == AREA_SSL_PYRAMID) {
-                posHeight /= 2;
-            }
-        } else {
-            posHeight = 100.f;
-        }
-    }
-    if ((gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) && (sSelectionFlags & CAM_MODE_MARIO_ACTIVE)) {
-        posHeight = 610.f;
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-        if (gCurrLevelArea == AREA_SSL_PYRAMID || gCurrLevelNum == LEVEL_CASTLE) {
-            posHeight /= 2;
-        }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    }
-
-    // Make Lakitu fly above the gas
-    gasHeight = find_poison_gas_level(cPos[0], cPos[2]);
-    if (gasHeight != FLOOR_LOWER_LIMIT) {
-        if ((gasHeight += 130.f) > c->pos[1]) {
-            c->pos[1] = gasHeight;
-        }
-    }
-
-    if (sMarioCamState->action & ACT_FLAG_HANGING || sMarioCamState->action == ACT_RIDING_HOOT) {
-        camFloorHeight = sMarioCamState->pos[1] + 400.f;
-        if (c->mode == CAMERA_MODE_FREE_ROAM) {
-            camFloorHeight -= 100.f;
-        }
-        ceilHeight = CELL_HEIGHT_LIMIT;
-        vec3f_copy(c->focus, sMarioCamState->pos);
-    }
-
-    if (sMarioCamState->action & ACT_FLAG_ON_POLE) {
-        camFloorHeight = gMarioStates[0].usedObj->oPosY + 125.f;
-        if (sMarioCamState->pos[1] - 100.f > camFloorHeight) {
-            camFloorHeight = sMarioCamState->pos[1] - 100.f;
-        }
-        ceilHeight = CELL_HEIGHT_LIMIT;
-        vec3f_copy(c->focus, sMarioCamState->pos);
-    }
-    if (camFloorHeight != FLOOR_LOWER_LIMIT) {
-        camFloorHeight += posHeight;
-        approach_camera_height(c, camFloorHeight, 20.f);
-    }
-    c->pos[0] = cPos[0];
-    c->pos[2] = cPos[2];
-    cPos[0] = gLakituState.goalPos[0];
-    cPos[1] = c->pos[1];
-    cPos[2] = gLakituState.goalPos[2];
-    vec3f_get_dist_and_angle(cPos, c->pos, &dist, &tempPitch, &tempYaw);
-    // Prevent the camera from lagging behind too much
-    if (dist > 50.f) {
-        dist = 50.f;
-        vec3f_set_dist_and_angle(cPos, c->pos, dist, tempPitch, tempYaw);
-    }
-    if (sMarioGeometry.currFloorType != SURFACE_DEATH_PLANE) {
-        vec3f_get_dist_and_angle(c->focus, c->pos, &dist, &tempPitch, &tempYaw);
-        if (dist > zoomDist) {
-            dist = zoomDist;
-            vec3f_set_dist_and_angle(c->focus, c->pos, dist, tempPitch, tempYaw);
-        }
-    }
-    if (ceilHeight != CELL_HEIGHT_LIMIT) {
-        if (c->pos[1] > (ceilHeight -= 150.f)
-            && (avoidStatus = is_range_behind_surface(c->pos, sMarioCamState->pos, ceil, 0, -1)) == 1) {
-            c->pos[1] = ceilHeight;
-        }
-    }
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelArea == AREA_WDW && wdw_is_downtown(sMarioCamState->pos)) {
-        yaw = clamp_positions_and_find_yaw(c->pos, c->focus, 2254.f, -3789.f, 3790.f, -2253.f);
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    return yaw;
-}
-
-/**
- * The default camera mode
- * Used by close and free roam modes
- */
-void mode_default_camera(struct Camera *c) {
+    approach_f32_asymptotic_bool(&sPanDistance, lookAhead, marioFollow ? 0.025f : 0.05f);
+    f32 x = coss(yaw) * sPanDistance, z = -sins(yaw) * sPanDistance;
+    for (s32 i = 0; i < 3; i++) c->focus[i] += x * c->frame[0][i] + z * c->frame[2][i];
+    c->nextYaw = yaw;
     set_fov_function(CAM_FOV_DEFAULT);
-    c->nextYaw = update_default_camera(c);
-    pan_ahead_of_player(c);
-}
-
-/**
- * The mode used by close and free roam
- */
-void mode_lakitu_camera(struct Camera *c) {
-    gCameraZoomDist = 800.f;
-    mode_default_camera(c);
-}
-
-/**
- * When no other mode is active and the current R button mode is Mario
- */
-void mode_mario_camera(struct Camera *c) {
-    gCameraZoomDist = 350.f;
-    mode_default_camera(c);
-}
-
-/**
- * Rotates the camera around the spiral staircase.
- */
-s32 update_spiral_stairs_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
-    /// The returned yaw
-    s16 camYaw;
-    /// The focus (Mario)'s yaw around the stairs
-    s16 focYaw;
-    /// The camera's yaw around the stairs
-    s16 posYaw;
-    Vec3f cPos;
-    Vec3f checkPos;
-    f32 focusHeight;
-    f32 floorHeight;
-    f32 focY;
-
-    handle_c_button_movement(c);
-    // Set base pos to the center of the staircase
-    vec3f_set(sFixedModeBasePosition, -1280.f, 614.f, 1740.f);
-
-    // Focus on Mario, and move the focus up the staircase with him
-    calc_y_to_curr_floor(&focusHeight, 1.f, 200.f, &focusHeight, 0.9f, 200.f);
-    focus[0] = sMarioCamState->pos[0];
-    focY = sMarioCamState->pos[1] + 125.f + focusHeight;
-    focus[2] = sMarioCamState->pos[2];
-
-    vec3f_copy(cPos, pos);
-    vec3f_get_yaw(sFixedModeBasePosition, focus, &focYaw);
-    vec3f_get_yaw(sFixedModeBasePosition, cPos,  &posYaw);
-
-    sSpiralStairsYawOffset = posYaw - focYaw;
-    // posYaw will change if Mario is more than 90 degrees around the stairs, relative to the camera
-    if (sSpiralStairsYawOffset < DEGREES(-90)) {
-        sSpiralStairsYawOffset = DEGREES(-90);
-    }
-    if (sSpiralStairsYawOffset > DEGREES(90)) {
-        sSpiralStairsYawOffset = DEGREES(90);
-    }
-    focYaw += sSpiralStairsYawOffset;
-    posYaw = focYaw;
-
-    vec3f_set_dist_and_angle(sFixedModeBasePosition, cPos, 300.f, 0, posYaw);
-
-    // Move the camera's y coord up/down the staircase
-    checkPos[0] = focus[0] + (cPos[0] - focus[0]) * 0.7f;
-    checkPos[1] = focus[1] + (cPos[1] - focus[1]) * 0.7f + 300.f;
-    checkPos[2] = focus[2] + (cPos[2] - focus[2]) * 0.7f;
-    floorHeight = find_floor_height(checkPos[0], checkPos[1] + 50.f, checkPos[2]);
-
-    if (floorHeight != FLOOR_LOWER_LIMIT) {
-        if (floorHeight < sMarioGeometry.currFloorHeight) {
-            floorHeight = sMarioGeometry.currFloorHeight;
-        }
-        pos[1] = approach_f32(pos[1], (floorHeight += 125.f), 30.f, 30.f);
-    }
-
-    camera_approach_f32_symmetric_bool(&focus[1], focY, 30.f);
-    pos[0] = cPos[0];
-    pos[2] = cPos[2];
-    camYaw = calculate_yaw(focus, pos);
-
-    return camYaw;
-}
-
-/**
- * The mode used in the spiral staircase in the castle
- */
-void mode_spiral_stairs_camera(struct Camera *c) {
-    c->nextYaw = update_spiral_stairs_camera(c, c->focus, c->pos);
-}
-
-s32 update_slide_or_0f_camera(UNUSED struct Camera *c, Vec3f focus, Vec3f pos) {
-    s16 yaw = sMarioCamState->faceAngle[1] + sModeOffsetYaw + DEGREES(180);
-
-    focus_on_mario(focus, pos, 125.f, 125.f, 800.f, DEGREES(30), yaw);
-    return sMarioCamState->faceAngle[1];
-}
-
-static UNUSED void unused_mode_0f_camera(struct Camera *c) {
-    if (gPlayer1Controller->buttonPressed & U_CBUTTONS) {
-        gCameraMovementFlags |= CAM_MOVE_C_UP_MODE;
-    }
-    c->nextYaw = update_slide_camera(c);
-}
-
-/**
- * Slide/hoot mode.
- * In this mode, the camera is always at the back of Mario, because Mario generally only moves forward.
- */
-void mode_slide_camera(struct Camera *c) {
-    if (sMarioGeometry.currFloorType == SURFACE_CLOSE_CAMERA ||
-        sMarioGeometry.currFloorType == SURFACE_NO_CAM_COL_SLIPPERY) {
-        mode_lakitu_camera(c);
-    } else {
-        if (gPlayer1Controller->buttonPressed & U_CBUTTONS) {
-            gCameraMovementFlags |= CAM_MOVE_C_UP_MODE;
-        }
-        c->nextYaw = update_slide_camera(c);
-    }
 }
 
 void store_lakitu_cam_info_for_c_up(struct Camera *c) {
-    vec3f_copy(sCameraStoreCUp.pos, c->pos);
-    vec3f_sub(sCameraStoreCUp.pos, sMarioCamState->pos);
-    // Only store the y value, and as an offset from Mario, for some reason
-    vec3f_set(sCameraStoreCUp.focus, 0.f, c->focus[1] - sMarioCamState->pos[1], 0.f);
+    vec3_diff(sCameraStoreCUp.pos, c->pos, sMarioCamState->pos);
+    vec3_diff(sCameraStoreCUp.focus, c->focus, sMarioCamState->pos);
 }
 
 /**
@@ -2429,120 +853,31 @@ void set_mode_c_up(struct Camera *c) {
     }
 }
 
-/**
- * Zoom the camera out of C-Up mode, avoiding moving into a wall, if possible, by searching for an open
- * direction.
- */
-void exit_c_up(struct Camera *c) {
-    struct Surface *surface;
-    Vec3f checkFoc;
-    Vec3f curPos;
-    // Variables for searching for an open direction
-    s32 searching = FALSE;
-    /// The current sector of the circle that we are checking
-    s32 sector;
-    f32 ceilHeight;
-    f32 floorHeight;
-    f32 curDist;
-    f32 d;
-    s16 curPitch;
-    s16 curYaw;
-    s16 checkYaw = 0;
-
-    if ((gCameraMovementFlags & CAM_MOVE_C_UP_MODE) && !(gCameraMovementFlags & CAM_MOVE_STARTED_EXITING_C_UP)) {
-        vec3f_copy(checkFoc, c->focus);
-        checkFoc[0] = sMarioCamState->pos[0];
-        checkFoc[2] = sMarioCamState->pos[2];
-        vec3f_get_dist_and_angle(checkFoc, c->pos, &curDist, &curPitch, &curYaw);
-        vec3f_copy(curPos, c->pos);
-        curDist = 80.f;
-
-        // Search for an open direction to zoom out in, if the camera is changing to close, free roam,
-        // or spiral-stairs mode
-        if (sModeInfo.lastMode == CAMERA_MODE_SPIRAL_STAIRS || sModeInfo.lastMode == CAMERA_MODE_CLOSE
-            || sModeInfo.lastMode == CAMERA_MODE_FREE_ROAM) {
-            searching = TRUE;
-            // Check the whole circle around Mario for an open direction to zoom out to
-            for (sector = 0; sector < 16 && searching == 1; sector++) {
-                vec3f_set_dist_and_angle(checkFoc, curPos, curDist, 0, curYaw + checkYaw);
-
-                // If there are no walls this way,
-                if (f32_find_wall_collision(&curPos[0], &curPos[1], &curPos[2], 20.f, 50.f) == 0) {
-
-                    // Start close to Mario, check for walls, floors, and ceilings all the way to the
-                    // zoomed out distance
-                    for (d = curDist; d < gCameraZoomDist; d += 20.f) {
-                        vec3f_set_dist_and_angle(checkFoc, curPos, d, 0, curYaw + checkYaw);
-
-                        // Check if we're zooming out into a floor or ceiling
-                        ceilHeight = find_ceil(curPos[0], curPos[1] - 150.f, curPos[2], &surface) + -10.f;
-                        if (surface != NULL && ceilHeight < curPos[1]) {
-                            break;
-                        }
-                        floorHeight = find_floor(curPos[0], curPos[1] + 150.f, curPos[2], &surface) + 10.f;
-                        if (surface != NULL && floorHeight > curPos[1]) {
-                            break;
-                        }
-
-                        // Stop checking this direction if there is a wall blocking the way
-                        if (f32_find_wall_collision(&curPos[0], &curPos[1], &curPos[2], 20.f, 50.f) == 1) {
-                            break;
-                        }
-                    }
-
-                    // If there was no collision found all the way to the max distance, it's an opening
-                    if (d >= gCameraZoomDist) {
-                        searching = FALSE;
-                    }
-                }
-
-                // Alternate left and right, checking each 1/16th (22.5 degrees) of the circle
-                if (searching == 1) {
-                    checkYaw = -checkYaw;
-                    if (checkYaw < 0) {
-                        checkYaw -= 0x1000;
-                    } else {
-                        checkYaw += 0x1000;
-                    }
-                }
-            }
-
-            // Update the stored focus and pos to the direction found in the search
-            if (!searching) {
-                vec3f_set_dist_and_angle(checkFoc, sCameraStoreCUp.pos, gCameraZoomDist, 0, curYaw + checkYaw);
-                vec3f_copy(sCameraStoreCUp.focus, checkFoc);
-                vec3f_sub(sCameraStoreCUp.pos, sMarioCamState->pos);
-                vec3f_sub(sCameraStoreCUp.focus, sMarioCamState->pos);
-            }
-
-            gCameraMovementFlags |= CAM_MOVE_STARTED_EXITING_C_UP;
-            transition_next_state(c, 15);
-        } else {
-            // Let the next camera mode handle it
-            gCameraMovementFlags &= ~(CAM_MOVE_STARTED_EXITING_C_UP | CAM_MOVE_C_UP_MODE);
-            vec3f_set_dist_and_angle(checkFoc, c->pos, curDist, curPitch, curYaw + checkYaw);
-        }
-        play_sound_cbutton_down();
-    }
-}
-
-/**
- * The mode used when C-Up is pressed.
- */
-s32 update_c_up(UNUSED struct Camera *c, Vec3f focus, Vec3f pos) {
-    s16 pitch = sCUpCameraPitch;
-    s16 yaw = sMarioCamState->faceAngle[1] + sModeOffsetYaw + DEGREES(180);
-
-    focus_on_mario(focus, pos, 125.f, 125.f, 250.f, pitch, yaw);
-    return sMarioCamState->faceAngle[1];
+static void update_c_up(struct Camera *c, Vec3f focus, Vec3f pos) {
+    s16 yaw = mario_yaw_in_camera(c) + sModeOffsetYaw + 0x8000;
+    obj_offset_up(gMarioObject, focus, sMarioCamState->pos, 125.f);
+    camera_orbit(c, pos, focus, 250.f, sCUpCameraPitch, yaw);
 }
 
 /**
  * Make Mario's head move in C-Up mode.
  */
-void move_mario_head_c_up(UNUSED struct Camera *c) {
-    sCUpCameraPitch += (s16)(gPlayer1Controller->stickY * 10.f);
-    sModeOffsetYaw -= (s16)(gPlayer1Controller->stickX * 10.f);
+void move_mario_head_c_up(struct Camera *c) {
+    f32 yaw = -gPlayer1Controller->stickX, pitch = gPlayer1Controller->stickY;
+    if ((yaw || pitch) && (c->zone->type == CAM_TYPE_WONDER_PLANET || sZoneBlend.left)) {
+        // Express screen-relative stick input in the orbit frame when the horizon is banked.
+        Vec3f back, orbitUp, right, screenUp;
+        camera_back(back, gLakituState.pos, gLakituState.focus);
+        camera_screen_up(orbitUp, back, c->frame[1]);
+        vec3_cross(right, orbitUp, back);
+        camera_screen_up(screenUp, back, c->viewUp);
+        f32 co = vec3_dot(screenUp, orbitUp), si = vec3_dot(screenUp, right);
+        f32 x = yaw;
+        yaw = x * co + pitch * si;
+        pitch = pitch * co - x * si;
+    }
+    sCUpCameraPitch += (s16)(pitch * 10.f);
+    sModeOffsetYaw += (s16)(yaw * 10.f);
 
     // Bound looking up to nearly 80 degrees.
     if (sCUpCameraPitch > 0x38E3) {
@@ -2588,13 +923,13 @@ void move_into_c_up(struct Camera *c) {
     c->focus[2] = start->focus[2] + (end->focus[2] - start->focus[2]) * sModeInfo.frame / sModeInfo.max;
 
     vec3f_add(c->focus, sMarioCamState->pos);
-    vec3f_set_dist_and_angle(c->focus, c->pos, dist, pitch, yaw);
+    camera_orbit(c, c->pos, c->focus, dist, pitch, yaw);
 
     sMarioCamState->headRotation[0] = 0;
     sMarioCamState->headRotation[1] = 0;
 
     // Finished zooming in
-    if (++sModeInfo.frame == sModeInfo.max) {
+    if (++sModeInfo.frame >= sModeInfo.max) {
         gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
     }
 }
@@ -2616,41 +951,19 @@ void mode_c_up_camera(struct Camera *c) {
         return;
     }
 
-    if (!(gCameraMovementFlags & CAM_MOVE_STARTED_EXITING_C_UP)) {
-        // Normal update
-        move_mario_head_c_up(c);
-        update_c_up(c, c->focus, c->pos);
-    } else {
-        // Exiting C-Up
-        if (sStatusFlags & CAM_FLAG_TRANSITION_OUT_OF_C_UP) {
-            // Retrieve the previous position and focus
-            vec3f_copy(c->pos, sCameraStoreCUp.pos);
-            vec3f_add(c->pos, sMarioCamState->pos);
-            vec3f_copy(c->focus, sCameraStoreCUp.focus);
-            vec3f_add(c->focus, sMarioCamState->pos);
-            // Make Mario look forward
-            camera_approach_s16_symmetric_bool(&sMarioCamState->headRotation[0], 0, 1024);
-            camera_approach_s16_symmetric_bool(&sMarioCamState->headRotation[1], 0, 1024);
-        } else {
-            // Finished exiting C-Up
-            gCameraMovementFlags &= ~(CAM_MOVE_STARTED_EXITING_C_UP | CAM_MOVE_C_UP_MODE);
-        }
-    }
+    move_mario_head_c_up(c);
+    update_c_up(c, c->focus, c->pos);
     sPanDistance = 0.f;
-
-    // Exit C-Up mode
     if (gPlayer1Controller->buttonPressed & (A_BUTTON | B_BUTTON | D_CBUTTONS | L_CBUTTONS | R_CBUTTONS)) {
-        exit_c_up(c);
+        gCameraMovementFlags &= ~CAM_MOVE_C_UP_MODE;
+        vec3_sum(c->pos, sCameraStoreCUp.pos, sMarioCamState->pos);
+        vec3_sum(c->focus, sCameraStoreCUp.focus, sMarioCamState->pos);
+        f32 dist;
+        s16 pitch;
+        camera_orbit_angles(c, c->focus, c->pos, &dist, &pitch, &c->nextYaw);
+        transition_next_state(c, 12);
+        play_sound_cbutton_down();
     }
-}
-
-/**
- * Used when Mario is in a cannon.
- */
-s32 update_in_cannon(UNUSED struct Camera *c, Vec3f focus, Vec3f pos) {
-    focus_on_mario(pos, focus, 125.f + sCannonYOffset, 125.f, 800.f,
-                                    sMarioCamState->faceAngle[0], sMarioCamState->faceAngle[1]);
-    return sMarioCamState->faceAngle[1];
 }
 
 /**
@@ -2658,9 +971,14 @@ s32 update_in_cannon(UNUSED struct Camera *c, Vec3f focus, Vec3f pos) {
  * sCannonYOffset is used to make the camera rotate down when Mario has just entered the cannon
  */
 void mode_cannon_camera(struct Camera *c) {
-    sLakituPitch = 0;
     gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
-    c->nextYaw = update_in_cannon(c, c->focus, c->pos);
+    Vec3f aim;
+    vec3f_set_dist_and_angle(gVec3fZero, aim, 800.f, gMarioState->faceAngle[0], gMarioState->faceAngle[1]);
+    obj_local_to_world(gMarioObject, aim, aim);
+    obj_offset_up(gMarioObject, c->pos, sMarioCamState->pos, 125.f);
+    vec3_sum(c->focus, c->pos, aim);
+    camera_offset_up(c, c->pos, c->pos, sCannonYOffset);
+    c->nextYaw = mario_yaw_in_camera(c) + 0x8000;
     if (gPlayer1Controller->buttonPressed & A_BUTTON) {
         set_camera_mode(c, CAMERA_MODE_BEHIND_MARIO, 1);
         sPanDistance = 0.f;
@@ -2682,124 +1000,113 @@ void mode_cannon_camera(struct Camera *c) {
  */
 void transition_next_state(UNUSED struct Camera *c, s16 frames) {
     if (!(sStatusFlags & CAM_FLAG_FRAME_AFTER_CAM_INIT)) {
-        sStatusFlags |= (CAM_FLAG_START_TRANSITION | CAM_FLAG_TRANSITION_OUT_OF_C_UP);
+        sStatusFlags |= CAM_FLAG_START_TRANSITION;
         sModeTransition.framesLeft = frames;
     }
 }
 
-/**
- * Sets the camera mode to `newMode` and initializes sModeTransition with `numFrames` frames
- *
- * Used to change the camera mode to 'level-oriented' modes
- *      namely: RADIAL/OUTWARD_RADIAL, 8_DIRECTIONS, FREE_ROAM, CLOSE, SPIRAL_STAIRS, and SLIDE_HOOT
- */
-void transition_to_camera_mode(struct Camera *c, s16 newMode, s16 numFrames) {
-    if (c->mode != newMode) {
-        sModeInfo.newMode = (newMode != -1) ? newMode : sModeInfo.lastMode;
-        sModeInfo.lastMode = c->mode;
-        c->mode = sModeInfo.newMode;
+void set_camera_mode(struct Camera *c, s16 mode, s16 frames) {
+    if (mode == -1) mode = sModeInfo.lastMode;
+    if (mode == CAMERA_MODE_NONE) mode = c->defMode;
+    if (mode == CAMERA_MODE_8_DIRECTIONS && c->mode != CAMERA_MODE_C_UP
+        && (!c->zone || c->zone->type != CAM_TYPE_TOWER)) s8DirYaw = snap_to_45_degrees(c->yaw);
+    sModeInfo.lastMode = c->mode;
+    c->mode = gLakituState.mode = mode;
+    gCameraMovementFlags |= CAM_MOVING_INTO_MODE;
+    sCUpCameraPitch = 0;
+    sModeOffsetYaw = 0;
+    sCSideButtonYaw = 0;
+    if (mode != CAMERA_MODE_C_UP) return;
 
-        // Clear movement flags that would affect the transition
-        gCameraMovementFlags &= (u16)~(CAM_MOVE_RESTRICT | CAM_MOVE_ROTATE);
-        if (!(sStatusFlags & CAM_FLAG_FRAME_AFTER_CAM_INIT)) {
-            transition_next_state(c, numFrames);
-            sCUpCameraPitch = 0;
-            sModeOffsetYaw = 0;
-            sLakituDist = 0;
-            sLakituPitch = 0;
-            sAreaYawChange = 0;
-            sPanDistance = 0.f;
-            sCannonYOffset = 0.f;
-        }
+    struct LinearTransitionPoint *start = &sModeInfo.transitionStart;
+    struct LinearTransitionPoint *end = &sModeInfo.transitionEnd;
+    sModeInfo.frame = 1;
+    sModeInfo.max = MAX(frames, 1);
+    update_c_up(c, end->focus, end->pos);
+    vec3_sub(end->focus, sMarioCamState->pos);
+    vec3_sub(end->pos, sMarioCamState->pos);
+    vec3_diff(start->focus, gLakituState.curFocus, sMarioCamState->pos);
+    vec3_diff(start->pos, gLakituState.curPos, sMarioCamState->pos);
+    camera_orbit_angles(c, start->focus, start->pos, &start->dist, &start->pitch, &start->yaw);
+    camera_orbit_angles(c, end->focus, end->pos, &end->dist, &end->pitch, &end->yaw);
+}
+
+// Fit screen right and screen up to the actor's walking plane, even if its gravity
+// differs from the zone's up. Stick yaw zero points toward the camera.
+s16 camera_yaw_for_object(const struct Object *obj, s16 stickYaw) {
+    const struct Camera *c = gCamera;
+    Vec3f view, right, top;
+    vec3_diff(view, gLakituState.pos, gLakituState.focus);
+    if (c->viewUp[1] == 1.f && !(obj->header.gfx.transformFlags & GRAPH_OBJ_GRAVITY_FRAME)
+        && sqr(view[0]) + sqr(view[2]) > NEAR_ZERO) {
+        return atan2s(view[2], view[0]) + stickYaw;
+    }
+    vec3_normalize(view);
+    vec3_cross(right, c->viewUp, view);
+    if (vec3_sumsq(right) < NEAR_ZERO) {
+        Vec3f tangent = { coss(c->yaw), 0.f, -sins(c->yaw) };
+        linear_mtxf_mul_vec3f(c->frame, right, tangent);
+    } else {
+        vec3_normalize(right);
+    }
+    vec3_cross(top, view, right);
+    obj_world_to_local(obj, right, right);
+    obj_world_to_local(obj, top, top);
+    s32 mirrored = right[0] * top[2] > right[2] * top[0];
+    f32 sign = mirrored ? 1.f : -1.f;
+    s16 rightYaw = atan2s(right[2] - sign * top[0], right[0] + sign * top[2]);
+    s16 offset = stickYaw - 0x4000;
+    return rightYaw + (mirrored ? -offset : offset);
+}
+
+static void approach_camera_point(const struct Camera *c, Vec3f dst, const Vec3f goal, f32 lateral, f32 vertical) {
+    if (!(sStatusFlags & CAM_FLAG_SMOOTH_MOVEMENT)) {
+        vec3_copy(dst, goal);
+    } else {
+        Vec3f delta;
+        vec3_diff(delta, goal, dst);
+        f32 lift = vec3_dot(delta, c->frame[1]) * (vertical - lateral);
+        for (s32 i = 0; i < 3; i++) dst[i] += delta[i] * lateral + c->frame[1][i] * lift;
     }
 }
 
-/**
- * Used to change the camera mode between its default/previous and certain Mario-oriented modes,
- *      namely: C_UP, WATER_SURFACE, CLOSE, and BEHIND_MARIO
- *
- * Stores the current pos and focus in sModeInfo->transitionStart, and
- * stores the next pos and focus into sModeInfo->transitionEnd. These two fields are used in
- * move_into_c_up().
- *
- * @param mode the mode to change to, or -1 to switch to the previous mode
- * @param frames number of frames the transition should last, only used when entering C_UP
- */
-void set_camera_mode(struct Camera *c, s16 mode, s16 frames) {
-    struct LinearTransitionPoint *start = &sModeInfo.transitionStart;
-    struct LinearTransitionPoint *end = &sModeInfo.transitionEnd;
+// Pull the rendered view in front of the first obstruction without changing the orbit.
+static void clip_camera_to_mario(Vec3f pos, Vec3f focus) {
+    Vec3f eye, dir;
+    obj_offset_up(gMarioObject, eye, sMarioCamState->pos, 125.f);
+    vec3_diff(dir, pos, eye);
+    f32 distance = vec3_mag(dir);
+    if (distance < 1.f) return;
 
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (mode == CAMERA_MODE_WATER_SURFACE && gCurrLevelArea == AREA_TTM_OUTSIDE) {
-    } else {
-#endif
-        // Clear movement flags that would affect the transition
-        gCameraMovementFlags &= (u16)~(CAM_MOVE_RESTRICT | CAM_MOVE_ROTATE);
-        gCameraMovementFlags |= CAM_MOVING_INTO_MODE;
-        if (mode == CAMERA_MODE_NONE) {
-            mode = CAMERA_MODE_CLOSE;
-        }
-        sCUpCameraPitch = 0;
-        sModeOffsetYaw = 0;
-        sLakituDist = 0;
-        sLakituPitch = 0;
-        sAreaYawChange = 0;
-
-        sModeInfo.newMode = (mode != -1) ? mode : sModeInfo.lastMode;
-        sModeInfo.lastMode = c->mode;
-        sModeInfo.max = frames;
-        sModeInfo.frame = 1;
-
-        c->mode = sModeInfo.newMode;
-        gLakituState.mode = c->mode;
-
-        vec3f_copy(end->focus, c->focus);
-        vec3f_sub(end->focus, sMarioCamState->pos);
-
-        vec3f_copy(end->pos, c->pos);
-        vec3f_sub(end->pos, sMarioCamState->pos);
-
-#ifndef ENABLE_VANILLA_CAM_PROCESSING
-        if (mode == CAMERA_MODE_8_DIRECTIONS) {
-            // Helps transition from any camera mode to 8dir
-            s8DirModeYawOffset = snap_to_45_degrees(c->yaw);
-        }
-#endif
-
-        sAreaYaw = sModeTransitions[sModeInfo.newMode](c, end->focus, end->pos);
-
-        // End was updated by sModeTransitions
-        vec3f_sub(end->focus, sMarioCamState->pos);
-        vec3f_sub(end->pos, sMarioCamState->pos);
-
-        vec3f_copy(start->focus, gLakituState.curFocus);
-        vec3f_sub(start->focus, sMarioCamState->pos);
-
-        vec3f_copy(start->pos, gLakituState.curPos);
-        vec3f_sub(start->pos, sMarioCamState->pos);
-
-        vec3f_get_dist_and_angle(start->focus, start->pos, &start->dist, &start->pitch, &start->yaw);
-        vec3f_get_dist_and_angle(end->focus, end->pos, &end->dist, &end->pitch, &end->yaw);
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
+    f32 invDistance = 1.f / distance;
+    vec3_scale(dir, invDistance);
+    f32 hit = collision_raycast(eye, dir, distance, 0.f, COLLISION_FLAG_CAMERA, NULL);
+    if (hit >= 0.f) {
+        f32 scale = MAX(hit - 20.f, 1.f) * invDistance;
+        scale_along_line(pos, eye, pos, scale);
+        scale_along_line(focus, eye, focus, scale);
+        // Resume normal tracking from the obstruction when the line of sight clears.
+        scale_along_line(gLakituState.curPos, eye, gLakituState.curPos, scale);
+        scale_along_line(gLakituState.curFocus, eye, gLakituState.curFocus, scale);
     }
-#endif
 }
 
 /**
  * Updates Lakitu's position/focus and applies camera shakes.
  */
 void update_lakitu(struct Camera *c) {
-    struct Surface *floor = NULL;
     Vec3f newPos;
     Vec3f newFoc;
-    f32 distToFloor;
     s16 newYaw;
+    Vec3f oldBack;
+    s32 carryHorizon = c->zone->type == CAM_TYPE_WONDER_PLANET && !sZoneBlend.left
+                    && !(gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN);
+    if (carryHorizon) camera_back(oldBack, gLakituState.pos, gLakituState.focus);
 
     if (!(gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN)) {
         newYaw = next_lakitu_state(newPos, newFoc, c->pos, c->focus, sOldPosition, sOldFocus,
                                    c->nextYaw);
         set_or_approach_s16_symmetric(&c->yaw, newYaw, sYawSpeed);
-        sStatusFlags &= ~CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
 
         // Update old state
         vec3f_copy(sOldPosition, newPos);
@@ -2810,13 +1117,15 @@ void update_lakitu(struct Camera *c) {
         vec3f_copy(gLakituState.goalPos, c->pos);
         vec3f_copy(gLakituState.goalFocus, c->focus);
 
+        if (sZoneBlend.left) {
+            blend_zone_view(c, newPos, newFoc);
+        } else if (!carryHorizon) {
+            vec3_copy(c->viewUp, c->frame[1]);
+        }
+
         // Simulate Lakitu flying to the new position and turning towards the new focus
-        set_or_approach_vec3f_asymptotic(gLakituState.curPos, newPos,
-                                         gLakituState.posHSpeed, gLakituState.posVSpeed,
-                                         gLakituState.posHSpeed);
-        set_or_approach_vec3f_asymptotic(gLakituState.curFocus, newFoc,
-                                         gLakituState.focHSpeed, gLakituState.focVSpeed,
-                                         gLakituState.focHSpeed);
+        approach_camera_point(c, gLakituState.curPos, newPos, gLakituState.posHSpeed, gLakituState.posVSpeed);
+        approach_camera_point(c, gLakituState.curFocus, newFoc, gLakituState.focHSpeed, gLakituState.focVSpeed);
         // Adjust Lakitu's speed back to normal
         set_or_approach_f32_asymptotic(&gLakituState.focHSpeed, 0.8f, 0.05f);
         set_or_approach_f32_asymptotic(&gLakituState.focVSpeed, 0.3f, 0.05f);
@@ -2838,72 +1147,111 @@ void update_lakitu(struct Camera *c) {
             vec3_zero(sPlayer2FocusOffset);
         }
 
-        vec3f_get_dist_and_angle(gLakituState.pos, gLakituState.focus, &gLakituState.focusDistance,
-                                 &gLakituState.oldPitch, &gLakituState.oldYaw);
-
         gLakituState.roll = 0;
-
-        // Apply camera shakes
         shake_camera_pitch(gLakituState.pos, gLakituState.focus);
         shake_camera_yaw(gLakituState.pos, gLakituState.focus);
         shake_camera_roll(&gLakituState.roll);
         shake_camera_handheld(gLakituState.pos, gLakituState.focus);
-
         if (sMarioCamState->action == ACT_DIVE && gLakituState.lastFrameAction != ACT_DIVE) {
             set_camera_shake_from_hit(SHAKE_HIT_FROM_BELOW);
         }
+        gLakituState.roll += sHandheldShakeRoll + gLakituState.keyDanceRoll;
 
-        gLakituState.roll += sHandheldShakeRoll;
-        gLakituState.roll += gLakituState.keyDanceRoll;
-
-        if (c->mode != CAMERA_MODE_C_UP && c->cutscene == CUTSCENE_NONE) {
-            gCollisionFlags |= COLLISION_FLAG_CAMERA;
-            distToFloor = find_floor(gLakituState.pos[0],
-                                     gLakituState.pos[1] + 20.0f,
-                                     gLakituState.pos[2], &floor);
-            if (distToFloor != FLOOR_LOWER_LIMIT) {
-                if (gLakituState.pos[1] < (distToFloor += 100.0f)) {
-                    gLakituState.pos[1] = distToFloor;
-                } else {
-                    gCollisionFlags &= ~COLLISION_FLAG_CAMERA;
+        switch (c->cutscene) {
+            case CUTSCENE_NONE:
+                if (c->mode != CAMERA_MODE_INSIDE_CANNON && !(sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE)) {
+                    if (c->mode != CAMERA_MODE_C_UP) {
+                        Vec3f probe, down;
+                        camera_offset_up(c, probe, gLakituState.pos, 20.f);
+                        vec3_scale_dest(down, c->frame[1], -1.f);
+                        f32 ground = collision_raycast(probe, down, 120.f, 0.f, COLLISION_FLAG_CAMERA, NULL);
+                        if (ground >= 0.f) camera_offset_up(c, gLakituState.pos, gLakituState.pos, 120.f - ground);
+                    }
+                    clip_camera_to_mario(gLakituState.pos, gLakituState.focus);
                 }
-            }
+                break;
+            case CUTSCENE_EXIT_PAINTING_SUCC:
+            case CUTSCENE_DEATH_EXIT:
+            case CUTSCENE_EXIT_SPECIAL_SUCC:
+            case CUTSCENE_NONPAINTING_DEATH:
+            case CUTSCENE_EXIT_BOWSER_SUCC:
+                clip_camera_to_mario(gLakituState.pos, gLakituState.focus);
+                break;
         }
-
         vec3f_copy(sModeTransition.marioPos, sMarioCamState->pos);
     }
     clamp_pitch(gLakituState.pos, gLakituState.focus, 0x3E00, -0x3E00);
+    if (carryHorizon) {
+        // Transport the horizon along the rendered sightline as Mario walks around a planet.
+        Vec3f back, up;
+        Quat turn;
+        camera_back(back, gLakituState.pos, gLakituState.focus);
+        camera_screen_up(up, oldBack, c->viewUp);
+        quat_from_to(&turn, oldBack, back, up);
+        quat_rotate_vec3f(c->viewUp, &turn, up);
+    }
     gLakituState.mode = c->mode;
-    gLakituState.defMode = c->defMode;
 }
 
-/**
- * The main camera update function.
- * Gets controller input, checks for cutscenes, handles mode changes, and moves the camera
- */
+static void handle_fixed_camera(struct Camera *c) {
+    s32 fixed = c->cutscene == CUTSCENE_NONE && (gPlayer1Controller->buttonDown & R_TRIG)
+             && cam_select_alt_mode(CAM_SELECTION_NONE) == CAM_SELECTION_FIXED;
+    if (fixed != !!(sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE)) {
+        play_sound_rbutton_changed();
+        sCameraSoundFlags ^= CAM_SOUND_FIXED_ACTIVE;
+    }
+    if (fixed || sMarioCamState->action == ACT_GETTING_BLOWN) {
+        gLakituState.posHSpeed = 0.f;
+        gLakituState.posVSpeed = 0.f;
+        f32 dist;
+        s16 pitch;
+        camera_orbit_angles(c, gLakituState.focus, gLakituState.pos, &dist, &pitch, &c->nextYaw);
+        c->yaw = c->nextYaw;
+    }
+}
+
+static void update_lakitu_goal(struct Camera *c) {
+    vec3f_copy(c->pos, gLakituState.goalPos);
+    vec3f_copy(c->focus, gLakituState.goalFocus);
+    c->yaw = gLakituState.yaw;
+    c->nextYaw = gLakituState.nextYaw;
+    c->mode = gLakituState.mode;
+    sCButtonsPressed = find_c_buttons_pressed(sCButtonsPressed, gPlayer1Controller->buttonPressed,
+                                              gPlayer1Controller->buttonDown);
+
+    if (c->cutscene != CUTSCENE_NONE) {
+        sYawSpeed = 0;
+        play_cutscene(c);
+        if (c->cutscene != CUTSCENE_NONE) return;
+        f32 distance;
+        s16 pitch;
+        camera_orbit_angles(c, c->focus, c->pos, &distance, &pitch, &c->nextYaw);
+    }
+
+    sYawSpeed = 0x400;
+    switch (c->mode) {
+        case CAMERA_MODE_BEHIND_MARIO:
+        case CAMERA_MODE_WATER_SURFACE: mode_behind_mario_camera(c); return;
+        case CAMERA_MODE_C_UP:          mode_c_up_camera(c);        return;
+        case CAMERA_MODE_INSIDE_CANNON: mode_cannon_camera(c);      return;
+    }
+    update_zone_camera(c);
+}
+
 void update_camera(struct Camera *c) {
     PROFILER_GET_SNAPSHOT_TYPE(PROFILER_DELTA_COLLISION);
     gCamera = c;
-    update_camera_hud_status(c);
-    if (c->cutscene == CUTSCENE_NONE
-#ifdef PUPPYCAM
-        && !gPuppyCam.enabled
-#endif
-        && gCurrentArea->camera->mode != CAMERA_MODE_INSIDE_CANNON) {
-        // Only process R_TRIG if 'fixed' is not selected in the menu
-        if (cam_select_alt_mode(CAM_SELECTION_NONE) == CAM_SELECTION_MARIO) {
-            if (gPlayer1Controller->buttonPressed & R_TRIG) {
-                if (set_cam_angle(0) == CAM_ANGLE_LAKITU) {
-                    set_cam_angle(CAM_ANGLE_MARIO);
-                } else {
-                    set_cam_angle(CAM_ANGLE_LAKITU);
-                }
-            }
+    s32 recenter = FALSE;
+    if (c->cutscene == CUTSCENE_NONE && c->mode != CAMERA_MODE_INSIDE_CANNON) {
+        if ((gPlayer1Controller->buttonPressed & R_TRIG)
+            && cam_select_alt_mode(CAM_SELECTION_NONE) == CAM_SELECTION_MARIO) {
+            recenter = !(sSelectionFlags & CAM_MODE_MARIO_ACTIVE);
+            set_cam_angle(recenter ? CAM_ANGLE_MARIO : CAM_ANGLE_LAKITU);
         }
         play_sound_if_cam_switched_to_lakitu_or_mario();
     }
 
-    // Initialize the camera
+    update_camera_zone(c, recenter);
     sStatusFlags &= ~CAM_FLAG_FRAME_AFTER_CAM_INIT;
     if (gCameraMovementFlags & CAM_MOVE_INIT_CAMERA) {
         init_camera(c);
@@ -2911,215 +1259,19 @@ void update_camera(struct Camera *c) {
         sStatusFlags |= CAM_FLAG_FRAME_AFTER_CAM_INIT;
     }
 
-#ifdef PUPPYCAM
-    if (!gPuppyCam.enabled || c->cutscene != CUTSCENE_NONE || gCurrentArea->camera->mode == CAMERA_MODE_INSIDE_CANNON) {
-#endif
-    // Store previous geometry information
-    sMarioGeometry.prevFloorHeight = sMarioGeometry.currFloorHeight;
-    sMarioGeometry.prevCeilHeight = sMarioGeometry.currCeilHeight;
-    sMarioGeometry.prevFloorType = sMarioGeometry.currFloorType;
-    sMarioGeometry.prevCeilType = sMarioGeometry.currCeilType;
-
-    find_mario_floor_and_ceil(&sMarioGeometry);
-    gCollisionFlags |= COLLISION_FLAG_CAMERA;
-    vec3f_copy(c->pos, gLakituState.goalPos);
-    vec3f_copy(c->focus, gLakituState.goalFocus);
-
-    c->yaw = gLakituState.yaw;
-    c->nextYaw = gLakituState.nextYaw;
-    c->mode = gLakituState.mode;
-    c->defMode = gLakituState.defMode;
-
-    camera_course_processing(c);
-
-    sCButtonsPressed = find_c_buttons_pressed(sCButtonsPressed, gPlayer1Controller->buttonPressed, gPlayer1Controller->buttonDown);
-
     if (c->cutscene != CUTSCENE_NONE) {
-        sYawSpeed = 0;
-        play_cutscene(c);
         sFramesSinceCutsceneEnded = 0;
-    } else {
-        // Clear the recent cutscene after 8 frames
-        if (gRecentCutscene != CUTSCENE_NONE && sFramesSinceCutsceneEnded < 8) {
-            sFramesSinceCutsceneEnded++;
-            if (sFramesSinceCutsceneEnded >= 8) {
-                gRecentCutscene = CUTSCENE_NONE;
-                sFramesSinceCutsceneEnded = 0;
-            }
-        }
+    } else if (gRecentCutscene != CUTSCENE_NONE && ++sFramesSinceCutsceneEnded >= 8) {
+        gRecentCutscene = CUTSCENE_NONE;
+        sFramesSinceCutsceneEnded = 0;
     }
-    // If not in a cutscene, do mode processing
-    if (c->cutscene == CUTSCENE_NONE) {
-        sYawSpeed = 0x400;
-
-        if (sSelectionFlags & CAM_MODE_MARIO_ACTIVE) {
-            switch (c->mode) {
-                case CAMERA_MODE_BEHIND_MARIO:
-                    mode_behind_mario_camera(c);
-                    break;
-
-                case CAMERA_MODE_C_UP:
-                    mode_c_up_camera(c);
-                    break;
-
-                case CAMERA_MODE_WATER_SURFACE:
-                    mode_water_surface_camera(c);
-                    break;
-
-                case CAMERA_MODE_INSIDE_CANNON:
-                    mode_cannon_camera(c);
-                    break;
-
-                default:
-                    mode_mario_camera(c);
-            }
-        } else {
-            switch (c->mode) {
-                case CAMERA_MODE_BEHIND_MARIO:
-                    mode_behind_mario_camera(c);
-                    break;
-
-                case CAMERA_MODE_C_UP:
-                    mode_c_up_camera(c);
-                    break;
-
-                case CAMERA_MODE_WATER_SURFACE:
-                    mode_water_surface_camera(c);
-                    break;
-
-                case CAMERA_MODE_INSIDE_CANNON:
-                    mode_cannon_camera(c);
-                    break;
-
-                case CAMERA_MODE_8_DIRECTIONS:
-                    mode_8_directions_camera(c);
-                    break;
-
-                case CAMERA_MODE_RADIAL:
-                    mode_radial_camera(c);
-                    break;
-
-                case CAMERA_MODE_OUTWARD_RADIAL:
-                    mode_outward_radial_camera(c);
-                    break;
-
-                case CAMERA_MODE_CLOSE:
-                    mode_lakitu_camera(c);
-                    break;
-
-                case CAMERA_MODE_FREE_ROAM:
-                    mode_lakitu_camera(c);
-                    break;
-
-                case CAMERA_MODE_BOSS_FIGHT:
-                    mode_boss_fight_camera(c);
-                    break;
-
-                case CAMERA_MODE_PARALLEL_TRACKING:
-                    mode_parallel_tracking_camera(c);
-                    break;
-
-                case CAMERA_MODE_SLIDE_HOOT:
-                    mode_slide_camera(c);
-                    break;
-
-                case CAMERA_MODE_FIXED:
-                    mode_fixed_camera(c);
-                    break;
-
-                case CAMERA_MODE_SPIRAL_STAIRS:
-                    mode_spiral_stairs_camera(c);
-                    break;
-            }
-        }
-    }
-#ifdef PUPPYCAM
-    }
-#endif
-    // Start any Mario-related cutscenes
-    start_cutscene(c, get_cutscene_from_mario_status(c));
+    gCollisionFlags |= COLLISION_FLAG_CAMERA;
+    update_lakitu_goal(c);
     gCollisionFlags &= ~COLLISION_FLAG_CAMERA;
-#ifdef PUPPYCAM
-    if (!gPuppyCam.enabled || c->cutscene != 0 || gCurrentArea->camera->mode == CAMERA_MODE_INSIDE_CANNON) {
-#endif
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelNum != LEVEL_CASTLE) {
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-        // If fixed camera is selected as the alternate mode, then fix the camera as long as the right
-        // trigger is held
-        if ((c->cutscene == CUTSCENE_NONE &&
-            (gPlayer1Controller->buttonDown & R_TRIG) && cam_select_alt_mode(0) == CAM_SELECTION_FIXED)
-            || (gCameraMovementFlags & CAM_MOVE_FIX_IN_PLACE)
-            || (sMarioCamState->action) == ACT_GETTING_BLOWN) {
-
-            // If this is the first frame that R_TRIG is held, play the "click" sound
-            if (c->cutscene == CUTSCENE_NONE && (gPlayer1Controller->buttonPressed & R_TRIG)
-                && cam_select_alt_mode(0) == CAM_SELECTION_FIXED) {
-                sCameraSoundFlags |= CAM_SOUND_FIXED_ACTIVE;
-                play_sound_rbutton_changed();
-            }
-
-            // Fixed mode only prevents Lakitu from moving. The camera pos still updates, so
-            // Lakitu will fly to his next position as normal whenever R_TRIG is released.
-            gLakituState.posHSpeed = 0.f;
-            gLakituState.posVSpeed = 0.f;
-
-            vec3f_get_yaw(gLakituState.focus, gLakituState.pos, &c->nextYaw);
-            c->yaw = c->nextYaw;
-            gCameraMovementFlags &= ~CAM_MOVE_FIX_IN_PLACE;
-        } else {
-            // Play the "click" sound when fixed mode is released
-            if (sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE) {
-                play_sound_rbutton_changed();
-                sCameraSoundFlags &= ~CAM_SOUND_FIXED_ACTIVE;
-            }
-        }
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    } else {
-        if ((gPlayer1Controller->buttonPressed & R_TRIG) && (cam_select_alt_mode(0) == CAM_SELECTION_FIXED)) {
-            play_sound_button_change_blocked();
-        }
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-
+    start_cutscene(c, get_cutscene_from_mario_status(c));
+    handle_fixed_camera(c);
     update_lakitu(c);
-#ifdef PUPPYCAM
-    }
-    // Just a cute little bit that syncs puppycamera up to vanilla when playing a vanilla cutscene :3
-    if (c->cutscene != CUTSCENE_NONE) {
-        gPuppyCam.yawTarget = gCamera->yaw;
-        gPuppyCam.yaw = gCamera->yaw;
-        if (gMarioState->action == ACT_ENTERING_STAR_DOOR) { // god this is stupid and the fact I have to continue doing this is testament to the idiocy of the star door cutscene >:(
-            gPuppyCam.yawTarget = sMarioCamState->faceAngle[1] + 0x8000;
-            gPuppyCam.yaw = gPuppyCam.yawTarget;
-        }
-    }
-    if (c->cutscene == CUTSCENE_NONE
-        && gPuppyCam.enabled
-        && gCurrentArea->camera->mode != CAMERA_MODE_INSIDE_CANNON) {
-        // Clear the recent cutscene after 8 frames
-        if (gRecentCutscene != CUTSCENE_NONE && sFramesSinceCutsceneEnded < 8) {
-            sFramesSinceCutsceneEnded++;
-            if (sFramesSinceCutsceneEnded >= 8) {
-                gRecentCutscene = CUTSCENE_NONE;
-                sFramesSinceCutsceneEnded = 0;
-            }
-        }
-        puppycam_loop();
-        // Apply camera shakes
-        shake_camera_pitch(gLakituState.pos, gLakituState.focus);
-        shake_camera_yaw(gLakituState.pos, gLakituState.focus);
-        shake_camera_roll(&gLakituState.roll);
-        shake_camera_handheld(gLakituState.pos, gLakituState.focus);
-
-        if ((sMarioCamState->action == ACT_DIVE)
-         && (gLakituState.lastFrameAction != ACT_DIVE)) {
-            set_camera_shake_from_hit(SHAKE_HIT_FROM_BELOW);
-        }
-        gLakituState.roll += sHandheldShakeRoll;
-        gLakituState.roll += gLakituState.keyDanceRoll;
-    }
-#endif
+    update_camera_hud_status(c);
     gLakituState.lastFrameAction = sMarioCamState->action;
     profiler_update(PROFILER_TIME_CAMERA, profiler_get_delta(PROFILER_DELTA_COLLISION) - first);
 }
@@ -3129,8 +1281,7 @@ void update_camera(struct Camera *c) {
  */
 void reset_camera(struct Camera *c) {
     gCamera = c;
-    s2ndRotateFlags = 0;
-    sStatusFlags = 0;
+    c->mode = c->defMode;
     gCutsceneTimer = 0;
     sCutsceneShot = 0;
     gCutsceneObjSpawn = CUTSCENE_OBJ_NONE;
@@ -3140,25 +1291,18 @@ void reset_camera(struct Camera *c) {
     sCButtonsPressed = 0;
     vec3f_copy(sModeTransition.marioPos, sMarioCamState->pos);
     sModeTransition.framesLeft = 0;
-    gCameraMovementFlags = CAM_MOVE_INIT_CAMERA;
+    gCameraMovementFlags = CAM_MOVE_INIT_CAMERA | CAM_MOVE_ZOOMED_OUT;
+    if (sSelectionFlags & CAM_MODE_MARIO_SELECTED) {
+        sSelectionFlags |= CAM_MODE_MARIO_ACTIVE | CAM_MODE_LAKITU_WAS_ZOOMED_OUT;
+    }
     sStatusFlags = 0;
     sCameraSoundFlags = 0;
     sCUpCameraPitch = 0;
     sModeOffsetYaw = 0;
-    sSpiralStairsYawOffset = 0;
-    sLakituDist = 0;
-    sLakituPitch = 0;
-    sAreaYaw = 0;
-    sAreaYawChange = 0.f;
     sPanDistance = 0.f;
     sCannonYOffset = 0.f;
-    sZoomAmount = 0.f;
-    sZeroZoomDist = 0.f;
     sBehindMarioSoundTimer = 0;
     sCSideButtonYaw = 0;
-    s8DirModeBaseYaw = 0;
-    s8DirModeYawOffset = 0;
-    c->doorStatus = DOOR_DEFAULT;
     sMarioCamState->headRotation[0] = 0;
     sMarioCamState->headRotation[1] = 0;
     // sLuigiCamState->headRotation[0] = 0;
@@ -3168,17 +1312,10 @@ void reset_camera(struct Camera *c) {
     gLakituState.shakeMagnitude[0] = 0;
     gLakituState.shakeMagnitude[1] = 0;
     gLakituState.shakeMagnitude[2] = 0;
-    gLakituState.unusedVec2[0] = 0;
-    gLakituState.unusedVec2[1] = 0;
-    gLakituState.unusedVec2[2] = 0;
-    gLakituState.unusedVec1[0] = 0.f;
-    gLakituState.unusedVec1[1] = 0.f;
-    gLakituState.unusedVec1[2] = 0.f;
     gLakituState.lastFrameAction = 0;
     set_fov_function(CAM_FOV_DEFAULT);
     sFOVState.fov = 45.f;
     sFOVState.fovOffset = 0.f;
-    sFOVState.unusedIsSleeping = 0;
     sFOVState.shakeAmplitude = 0.f;
     sFOVState.shakePhase = 0;
     sObjectCutscene = CUTSCENE_NONE;
@@ -3186,37 +1323,19 @@ void reset_camera(struct Camera *c) {
 }
 
 void init_camera(struct Camera *c) {
-    struct Surface *floor = NULL;
-    Vec3f marioOffset;
     s32 i;
 
     sCreditsPlayer2Pitch = 0;
     sCreditsPlayer2Yaw = 0;
-    gPrevLevel = gCurrLevelArea >> 8;
-    gCurrLevelArea = LEVEL_AREA_INDEX(gCurrLevelNum, gCurrentArea->index);
-    sSelectionFlags &= CAM_MODE_MARIO_SELECTED;
-    sFramesPaused = 0;
     gLakituState.mode = c->mode;
-    gLakituState.defMode = c->defMode;
     gLakituState.posHSpeed = 0.3f;
     gLakituState.posVSpeed = 0.3f;
     gLakituState.focHSpeed = 0.8f;
     gLakituState.focVSpeed = 0.3f;
     gLakituState.roll = 0;
     gLakituState.keyDanceRoll = 0;
-    gLakituState.unused = 0;
     sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-    vec3_zero(sCastleEntranceOffset);
     vec3_zero(sPlayer2FocusOffset);
-    find_mario_floor_and_ceil(&sMarioGeometry);
-    sMarioGeometry.prevFloorHeight = sMarioGeometry.currFloorHeight;
-    sMarioGeometry.prevCeilHeight = sMarioGeometry.currCeilHeight;
-    sMarioGeometry.prevFloorType = sMarioGeometry.currFloorType;
-    sMarioGeometry.prevCeilType = sMarioGeometry.currCeilType;
-    for (i = 0; i < 32; i++) {
-        sCurCreditsSplinePos[i].index = -1;
-        sCurCreditsSplineFocus[i].index = -1;
-    }
     sCutsceneSplineSegment = 0;
     sCutsceneSplineSegmentProgress = 0.f;
     sHandheldShakeInc = 0.f;
@@ -3229,156 +1348,31 @@ void init_camera(struct Camera *c) {
     sHandheldShakeYaw = 0;
     sHandheldShakeRoll = 0;
     c->cutscene = CUTSCENE_NONE;
-    marioOffset[0] = 0.f;
-    marioOffset[1] = 125.f;
-    marioOffset[2] = 400.f;
 
-    // Set the camera's starting position or start a cutscene for certain levels
-    switch (gCurrLevelNum) {
-        // Calls the initial cutscene when you enter Bowser battle levels
-        // Note: This replaced an "old" way to call these cutscenes using
-        // a camEvent value: CAM_EVENT_BOWSER_INIT
-        case LEVEL_BOWSER_1:
-            // Since Bowser 1 has a demo entry, check for it
-            // If it is, then set CamAct to the end to directly activate Bowser
-            // If it isn't, then start cutscene
-            if (gCurrDemoInput == NULL) {
-                start_cutscene(c, CUTSCENE_ENTER_BOWSER_ARENA);
-            } else if (gSecondCameraFocus != NULL) {
-                gSecondCameraFocus->oBowserCamAct = BOWSER_CAM_ACT_END;
-            }
-            break;
-        case LEVEL_BOWSER_2:
-            start_cutscene(c, CUTSCENE_ENTER_BOWSER_ARENA);
-            break;
-        case LEVEL_BOWSER_3:
-            start_cutscene(c, CUTSCENE_ENTER_BOWSER_ARENA);
-            break;
-
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-        //! Hardcoded position checks determine which cutscene to play when Mario enters castle grounds.
-        case LEVEL_CASTLE_GROUNDS:
-            if (is_within_100_units_of_mario(-1328.f, 260.f, 4664.f) != 1) {
-                marioOffset[0] = -400.f;
-                marioOffset[2] = -800.f;
-            }
-            if (is_within_100_units_of_mario(-6901.f, 2376.f, -6509.f) == 1) {
-                start_cutscene(c, CUTSCENE_EXIT_WATERFALL);
-            }
-            if (is_within_100_units_of_mario(5408.f, 4500.f, 3637.f) == 1) {
-                start_cutscene(c, CUTSCENE_EXIT_FALL_WMOTR);
-            }
-            gLakituState.mode = CAMERA_MODE_FREE_ROAM;
-            break;
-        case LEVEL_SA:
-            marioOffset[2] = 200.f;
-            break;
-        case LEVEL_CASTLE_COURTYARD:
-            marioOffset[2] = -300.f;
-            break;
-        case LEVEL_LLL:
-            gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
-            break;
-        case LEVEL_CASTLE:
-            marioOffset[2] = 150.f;
-            break;
-        case LEVEL_RR:
-            vec3f_set(sFixedModeBasePosition, -2985.f, 478.f, -5568.f);
-            break;
-#endif
+    s16 yaw = mario_yaw_in_camera(c) + 0x8000;
+    s16 pitch = DEGREES(25);
+    f32 distance = c->zone->farDistance ? c->zone->farDistance : MARIO_CAMERA_ZOOMED_OUT_DISTANCE;
+    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
+    s8DirYaw = snap_to_45_degrees(yaw);
+    if (c->zone->type == CAM_TYPE_TOWER) {
+        s8DirYaw = 0;
+        sTowerBearing = yaw;
+        tower_camera_angles(c, c->focus, &pitch, &yaw);
+    } else if (c->zone->type == CAM_TYPE_WONDER_PLANET) {
+        pitch = c->zone->pitch ? c->zone->pitch : DEGREES(45);
     }
-    if (c->mode == CAMERA_MODE_8_DIRECTIONS) {
-        gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
-    }
-    switch (gCurrLevelArea) {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-        case AREA_CCM_SLIDE:
-            marioOffset[2] = -300.f;
-            break;
-        case AREA_THI_WIGGLER:
-            marioOffset[2] = -300.f;
-            break;
-        case AREA_SL_IGLOO:
-            marioOffset[2] = -300.f;
-            break;
-        case AREA_SL_OUTSIDE:
-            if (is_within_100_units_of_mario(257.f, 2150.f, 1399.f) == 1) {
-                marioOffset[2] = -300.f;
-            }
-            break;
-        case AREA_CCM_OUTSIDE:
-            gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
-            break;
-        case AREA_TTM_OUTSIDE:
-            gLakituState.mode = CAMERA_MODE_RADIAL;
-            break;
-#endif
-    }
-
-    // Set the camera pos to marioOffset (relative to Mario), added to Mario's position
-    offset_rotated(c->pos, sMarioCamState->pos, marioOffset, sMarioCamState->faceAngle);
-    if (c->mode != CAMERA_MODE_BEHIND_MARIO) {
-        f32 height = find_floor(sMarioCamState->pos[0], sMarioCamState->pos[1] + 100.f, sMarioCamState->pos[2], &floor);
-        if (floor != NULL) c->pos[1] = height + 125.f;
-    }
-    vec3f_copy(c->focus, sMarioCamState->pos);
+    camera_orbit(c, c->pos, c->focus, distance, pitch, yaw);
     vec3f_copy(gLakituState.curPos, c->pos);
     vec3f_copy(gLakituState.curFocus, c->focus);
     vec3f_copy(gLakituState.goalPos, c->pos);
     vec3f_copy(gLakituState.goalFocus, c->focus);
     vec3f_copy(gLakituState.pos, c->pos);
     vec3f_copy(gLakituState.focus, c->focus);
-    if (c->mode == CAMERA_MODE_FIXED) {
-        set_fixed_cam_axis_sa_lobby(c->mode);
-    }
     store_lakitu_cam_info_for_c_up(c);
-    gLakituState.yaw = calculate_yaw(c->focus, c->pos);
+    gLakituState.yaw = yaw;
     gLakituState.nextYaw = gLakituState.yaw;
     c->yaw = gLakituState.yaw;
     c->nextYaw = gLakituState.yaw;
-#ifdef PUPPYCAM
-    puppycam_init();
-#endif
-}
-
-/**
- * Zooms out the camera if paused and the level is 'outside', as determined by sZoomOutAreaMasks.
- */
-void zoom_out_if_paused_and_outside(struct GraphNodeCamera *camera) {
-    s16 yaw;
-    s32 areaMaskIndex = gCurrLevelNum / 2;
-    s32 areaBit = gCurrAreaIndex >= 1 && gCurrAreaIndex <= 4
-                ? 1 << ((gCurrLevelNum & 1) * 4 + gCurrAreaIndex - 1) : 0;
-
-    if (areaMaskIndex >= LEVEL_MAX / 2) {
-        areaMaskIndex = 0;
-        areaBit = 0;
-    }
-    if (gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN) {
-        if (sFramesPaused >= 2) {
-            if (sZoomOutAreaMasks[areaMaskIndex] & areaBit) {
-
-                camera->focus[0] = gCamera->areaCenX;
-                camera->focus[1] = (sMarioCamState->pos[1] + gCamera->areaCenY) / 2;
-                camera->focus[2] = gCamera->areaCenZ;
-                vec3f_get_yaw(camera->focus, sMarioCamState->pos, &yaw);
-                vec3f_set_dist_and_angle(sMarioCamState->pos, camera->pos, 6000.f, 0x1000, yaw);
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-                if (gCurrLevelNum != LEVEL_THI) {
-                    find_in_bounds_yaw_wdw_bob_thi(camera->pos, camera->focus, 0);
-                }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-            }
-        } else {
-            sFramesPaused++;
-        }
-    } else {
-        sFramesPaused = 0;
-    }
-}
-
-void select_mario_cam_mode(void) {
-    sSelectionFlags = CAM_MODE_MARIO_SELECTED;
 }
 
 /**
@@ -3395,11 +1389,12 @@ void create_camera(struct GraphNodeCamera *gc, struct AllocOnlyPool *pool) {
     c->mode = mode;
     c->defMode = mode;
     c->cutscene = CUTSCENE_NONE;
-    c->doorStatus = DOOR_DEFAULT;
-    c->areaCenX = gc->focus[0];
-    c->areaCenY = gc->focus[1];
-    c->areaCenZ = gc->focus[2];
-    c->yaw = 0;
+    vec3f_copy(c->areaCenter, gc->focus);
+    c->yaw = c->nextYaw = 0;
+    c->zone = c->zones = NULL;
+    c->zoneCount = 0;
+    mtxf_identity(c->frame);
+    vec3_copy(c->viewUp, gVec3fY);
     vec3f_copy(c->pos, gc->pos);
     vec3f_copy(c->focus, gc->focus);
 }
@@ -3408,10 +1403,10 @@ void create_camera(struct GraphNodeCamera *gc, struct AllocOnlyPool *pool) {
  * Copy Lakitu's pos and foc into `gc`
  */
 void update_graph_node_camera(struct GraphNodeCamera *gc) {
+    gc->up = gc->config.camera->viewUp;
     gc->rollScreen = gLakituState.roll;
     vec3f_copy(gc->pos, gLakituState.pos);
     vec3f_copy(gc->focus, gLakituState.focus);
-    zoom_out_if_paused_and_outside(gc);
 }
 
 Gfx *geo_camera_main(s32 callContext, struct GraphNode *g, void *context) {
@@ -3446,22 +1441,30 @@ void vec3f_to_object_pos(struct Object *obj, Vec3f src) {
  *
  * The spline is described at www2.cs.uregina.ca/~anima/408/Notes/Interpolation/UniformBSpline.htm
  */
-void evaluate_cubic_spline(f32 u, Vec3f Q, Vec3f spline1, Vec3f spline2, Vec3f spline3, Vec3f spline4) {
-    f32 B[4];
-    if (u > 1.0f) u = 1.0f;
+static void cubic_spline_weights(f32 u, f32 weights[4]) {
+    u = MIN(u, 1.f);
+    f32 v = 1.f - u;
+    f32 u2 = u * u;
+    f32 halfCube = u2 * u * 0.5f;
 
-    register f32 nu = 1.0f - u;
-    register f32 su = sqr(u);
-    register f32 hcu = (su * u) / 2.0f;
+    weights[0] = v * v * v / 6.f;
+    weights[1] = halfCube - u2 + 2.f / 3.f;
+    weights[2] = -halfCube + u2 * 0.5f + u * 0.5f + 1.f / 6.f;
+    weights[3] = halfCube / 3.f;
+}
 
-    B[0] = (nu * nu * nu) / 6.0f;
-    B[1] = hcu - su + (2.0f / 3.0f);
-    B[2] = -hcu + (su / 2.0f) + (u / 2.0f) + (1.0f / 6.0f);
-    B[3] =  hcu / 3.0f;
+void evaluate_cubic_spline(f32 u, Vec3f dest, Vec3f a, Vec3f b, Vec3f c, Vec3f d) {
+    f32 weights[4];
+    cubic_spline_weights(u, weights);
+    for (s32 i = 0; i < 3; i++) {
+        dest[i] = weights[0] * a[i] + weights[1] * b[i] + weights[2] * c[i] + weights[3] * d[i];
+    }
+}
 
-    Q[0] = (B[0] * spline1[0]) + (B[1] * spline2[0]) + (B[2] * spline3[0]) + (B[3] * spline4[0]);
-    Q[1] = (B[0] * spline1[1]) + (B[1] * spline2[1]) + (B[2] * spline3[1]) + (B[3] * spline4[1]);
-    Q[2] = (B[0] * spline1[2]) + (B[1] * spline2[2]) + (B[2] * spline3[2]) + (B[3] * spline4[2]);
+static f32 spline_progress_step(f32 progress, u8 frames, u8 nextFrames) {
+    f32 speed = frames != 0 ? 1.f / frames : 0.f;
+    f32 nextSpeed = nextFrames != 0 ? 1.f / nextFrames : 0.f;
+    return speed + (nextSpeed - speed) * progress;
 }
 
 /**
@@ -3490,14 +1493,11 @@ s32 move_point_along_spline(Vec3f p, struct CutsceneSplinePoint spline[], s16 *s
     Vec3f controlPoints[4];
     s32 i = 0;
     f32 u = *progress;
-    f32 progressChange;
-    f32 firstSpeed = 0;
-    f32 secondSpeed = 0;
     s32 segment = *splineSegment;
 
-    if (*splineSegment < 0) {
-        segment = 0;
-        u = 0;
+    if (segment < 0) {
+        *splineSegment = segment = 0;
+        *progress = u = 0.f;
     }
     if (spline[segment].index == -1 || spline[segment + 1].index == -1 || spline[segment + 2].index == -1) {
         return 1;
@@ -3510,15 +1510,8 @@ s32 move_point_along_spline(Vec3f p, struct CutsceneSplinePoint spline[], s16 *s
     }
     evaluate_cubic_spline(u, p, controlPoints[0], controlPoints[1], controlPoints[2], controlPoints[3]);
 
-    if (spline[*splineSegment + 1].speed != 0) {
-        firstSpeed = 1.0f / spline[*splineSegment + 1].speed;
-    }
-    if (spline[*splineSegment + 2].speed != 0) {
-        secondSpeed = 1.0f / spline[*splineSegment + 2].speed;
-    }
-    progressChange = (secondSpeed - firstSpeed) * *progress + firstSpeed;
-
-    if (1 <= (*progress += progressChange)) {
+    *progress += spline_progress_step(u, spline[segment + 1].speed, spline[segment + 2].speed);
+    if (*progress >= 1.f) {
         (*splineSegment)++;
         if (spline[*splineSegment + 3].index == -1) {
             *splineSegment = 0;
@@ -3537,27 +1530,13 @@ s32 move_point_along_spline(Vec3f p, struct CutsceneSplinePoint spline[], s16 *s
  * @return the current selection
  */
 s32 cam_select_alt_mode(s32 selection) {
-    s32 mode = CAM_SELECTION_FIXED;
-
     if (selection == CAM_SELECTION_MARIO) {
-        if (!(sSelectionFlags & CAM_MODE_MARIO_SELECTED)) {
-            sSelectionFlags |= CAM_MODE_MARIO_SELECTED;
-        }
-        sCameraSoundFlags |= CAM_SOUND_UNUSED_SELECT_MARIO;
-    }
-
-    // The alternate mode is up-close, but the player just selected fixed in the pause menu
-    if (selection == CAM_SELECTION_FIXED && (sSelectionFlags & CAM_MODE_MARIO_SELECTED)) {
-        // So change to normal mode in case the user paused in up-close mode
+        sSelectionFlags |= CAM_MODE_MARIO_SELECTED;
+    } else if (selection == CAM_SELECTION_FIXED) {
         set_cam_angle(CAM_ANGLE_LAKITU);
         sSelectionFlags &= ~CAM_MODE_MARIO_SELECTED;
-        sCameraSoundFlags |= CAM_SOUND_UNUSED_SELECT_FIXED;
     }
-
-    if (sSelectionFlags & CAM_MODE_MARIO_SELECTED) {
-        mode = CAM_SELECTION_MARIO;
-    }
-    return mode;
+    return (sSelectionFlags & CAM_MODE_MARIO_SELECTED) ? CAM_SELECTION_MARIO : CAM_SELECTION_FIXED;
 }
 
 /**
@@ -3625,10 +1604,6 @@ void set_handheld_shake(u8 mode) {
             sHandheldShakeMag = 0x600;
             sHandheldShakeInc = 0.07f;
             break;
-        case HAND_CAM_SHAKE_STAR_DANCE: // Slightly steadier than HANG_OWL and UNUSED
-            sHandheldShakeMag = 0x400;
-            sHandheldShakeInc = 0.07f;
-            break;
         default:
             sHandheldShakeMag = 0x0;
             sHandheldShakeInc = 0.f;
@@ -3681,10 +1656,10 @@ void shake_camera_handheld(Vec3f pos, Vec3f focus) {
     approach_s16_asymptotic_bool(&sHandheldShakeRoll, shakeOffset[2], 0x08);
 
     if (sHandheldShakePitch | sHandheldShakeYaw) {
-        vec3f_get_dist_and_angle(pos, focus, &dist, &pitch, &yaw);
+        camera_orbit_angles(gCamera, pos, focus, &dist, &pitch, &yaw);
         pitch += sHandheldShakePitch;
         yaw += sHandheldShakeYaw;
-        vec3f_set_dist_and_angle(pos, focus, dist, pitch, yaw);
+        camera_orbit(gCamera, focus, pos, dist, pitch, yaw);
     }
 
     // Unless called every frame, the effect will stop after the first time.
@@ -3740,8 +1715,7 @@ s32 find_c_buttons_pressed(u16 currentState, u16 buttonsPressed, u16 buttonsDown
 s32 update_camera_hud_status(struct Camera *c) {
     s16 status = CAM_STATUS_NONE;
 
-    if (c->cutscene != CUTSCENE_NONE
-        || ((gPlayer1Controller->buttonDown & R_TRIG) && cam_select_alt_mode(0) == CAM_SELECTION_FIXED)) {
+    if (c->cutscene != CUTSCENE_NONE || (sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE)) {
         status |= CAM_STATUS_FIXED;
     } else if (set_cam_angle(0) == CAM_ANGLE_MARIO) {
         status |= CAM_STATUS_MARIO;
@@ -3758,39 +1732,13 @@ s32 update_camera_hud_status(struct Camera *c) {
     return status;
 }
 
-/**
- * Check `pos` for collisions within `radius`, and update `pos`
- *
- * @return the number of collisions found
- */
-s32 collide_with_walls(Vec3f pos, f32 offsetY, f32 radius) {
-    return resolve_wall_sphere(pos, gVec3fY, offsetY, radius, 1.0f, NULL);
-}
-
-/**
- * Compare a vector to a position, return TRUE if they match.
- */
-s32 vec3f_compare(Vec3f pos, f32 posX, f32 posY, f32 posZ) {
-    return pos[0] == posX
-        && pos[1] == posY
-        && pos[2] == posZ;
-}
-
 void clamp_pitch(Vec3f from, Vec3f to, s16 maxPitch, s16 minPitch) {
     s16 pitch;
     s16 yaw;
     f32 dist;
 
-    vec3f_get_dist_and_angle(from, to, &dist, &pitch, &yaw);
-    pitch = CLAMP(pitch, minPitch, maxPitch);
-    vec3f_set_dist_and_angle(from, to, dist, pitch, yaw);
-}
-
-s32 is_within_100_units_of_mario(f32 posX, f32 posY, f32 posZ) {
-    Vec3f pos;
-    vec3f_set(pos, posX, posY, posZ);
-
-    return calc_abs_dist_squared(sMarioCamState->pos, pos) < sqr(100.f);
+    camera_orbit_angles(gCamera, from, to, &dist, &pitch, &yaw);
+    if (pitch < minPitch || pitch > maxPitch) camera_orbit(gCamera, to, from, dist, CLAMP(pitch, minPitch, maxPitch), yaw);
 }
 
 s32 set_or_approach_f32_asymptotic(f32 *dst, f32 goal, f32 scale) {
@@ -3814,16 +1762,6 @@ void approach_vec3f_asymptotic(Vec3f current, Vec3f target, f32 xMul, f32 yMul, 
     approach_f32_asymptotic_bool(&current[0], target[0], xMul);
     approach_f32_asymptotic_bool(&current[1], target[1], yMul);
     approach_f32_asymptotic_bool(&current[2], target[2], zMul);
-}
-
-/**
- * Applies the set_or_approach_f32_asymptotic_bool function to each of the X, Y, & Z components of the
- * given vector.
- */
-void set_or_approach_vec3f_asymptotic(Vec3f dst, Vec3f goal, f32 xMul, f32 yMul, f32 zMul) {
-    set_or_approach_f32_asymptotic(&dst[0], goal[0], xMul);
-    set_or_approach_f32_asymptotic(&dst[1], goal[1], yMul);
-    set_or_approach_f32_asymptotic(&dst[2], goal[2], zMul);
 }
 
 /**
@@ -4029,171 +1967,6 @@ s16 reduce_by_dist_from_camera(s16 value, f32 maxDist, f32 posX, f32 posY, f32 p
     return result;
 }
 
-s32 clamp_positions_and_find_yaw(Vec3f pos, Vec3f origin, f32 xMax, f32 xMin, f32 zMax, f32 zMin) {
-    s16 yaw = gCamera->nextYaw;
-
-    if (pos[0] >= xMax) {
-        pos[0] = xMax;
-    }
-    if (pos[0] <= xMin) {
-        pos[0] = xMin;
-    }
-    if (pos[2] >= zMax) {
-        pos[2] = zMax;
-    }
-    if (pos[2] <= zMin) {
-        pos[2] = zMin;
-    }
-    yaw = calculate_yaw(origin, pos);
-    return yaw;
-}
-
-/**
- * The yaw passed here is the yaw of the direction FROM Mario TO Lakitu.
- *
- * wallYaw always has 90 degrees added to it before this is called -- it's parallel to the wall.
- *
- * @return the new yaw from Mario to rotate towards.
- *
- * @warning this is jank. It actually returns the yaw that will rotate further INTO the wall. So, the
- *          developers just add 180 degrees to the result.
- */
-s32 calc_avoid_yaw(s16 yawFromMario, s16 wallYaw) {
-    s16 yawDiff;
-    yawDiff = wallYaw - yawFromMario + DEGREES(90);
-
-    if (yawDiff < 0) {
-        // Deflect to the right
-        yawFromMario = wallYaw;
-    } else {
-        // Note: this favors the left side if the wall is exactly perpendicular to the camera.
-        // Deflect to the left
-        yawFromMario = wallYaw + DEGREES(180);
-    }
-    return yawFromMario;
-}
-
-/**
- * Checks if `surf` is within the rect prism defined by xMax, yMax, and zMax
- *
- * @param surf surface to check
- * @param xMax absolute-value max size in x, set to -1 to ignore
- * @param yMax absolute-value max size in y, set to -1 to ignore
- * @param zMax absolute-value max size in z, set to -1 to ignore
- */
-s32 is_surf_within_bounding_box(struct Surface *surf, f32 xMax, f32 yMax, f32 zMax) {
-    // Surface vertex coordinates
-    Vec3s sx, sy, sz;
-    // Max delta between x, y, and z
-    s16 dxMax = 0;
-    s16 dyMax = 0;
-    s16 dzMax = 0;
-    // Current deltas between x, y, and z
-    f32 dx, dy, dz;
-    s32 i, j;
-    // result
-    s32 smaller = FALSE;
-
-    sx[0] = surf->vertex1[0];
-    sx[1] = surf->vertex2[0];
-    sx[2] = surf->vertex3[0];
-    sy[0] = surf->vertex1[1];
-    sy[1] = surf->vertex2[1];
-    sy[2] = surf->vertex3[1];
-    sz[0] = surf->vertex1[2];
-    sz[1] = surf->vertex2[2];
-    sz[2] = surf->vertex3[2];
-
-    for (i = 0; i < 3; i++) {
-        j = i + 1;
-        if (j >= 3) {
-            j = 0;
-        }
-        dx = abss(sx[i] - sx[j]);
-        if (dx > dxMax) {
-            dxMax = dx;
-        }
-        dy = abss(sy[i] - sy[j]);
-        if (dy > dyMax) {
-            dyMax = dy;
-        }
-        dz = abss(sz[i] - sz[j]);
-        if (dz > dzMax) {
-            dzMax = dz;
-        }
-    }
-    if (yMax != -1.f) {
-        if (dyMax < yMax) {
-            smaller = TRUE;
-        }
-    }
-    if (xMax != -1.f && zMax != -1.f) {
-        if (dxMax < xMax && dzMax < zMax) {
-            smaller = TRUE;
-        }
-    }
-    return smaller;
-}
-
-/**
- * Checks if `pos` is behind the surface, using the dot product.
- *
- * Because the function only uses `surf`s first vertex, some surfaces can shadow others.
- */
-s32 is_behind_surface(Vec3f pos, struct Surface *surf) {
-    s32 behindSurface = 0;
-    // Surface normal
-    f32 normX = (surf->vertex2[1] - surf->vertex1[1]) * (surf->vertex3[2] - surf->vertex2[2]) -
-                (surf->vertex3[1] - surf->vertex2[1]) * (surf->vertex2[2] - surf->vertex1[2]);
-    f32 normY = (surf->vertex2[2] - surf->vertex1[2]) * (surf->vertex3[0] - surf->vertex2[0]) -
-                (surf->vertex3[2] - surf->vertex2[2]) * (surf->vertex2[0] - surf->vertex1[0]);
-    f32 normZ = (surf->vertex2[0] - surf->vertex1[0]) * (surf->vertex3[1] - surf->vertex2[1]) -
-                (surf->vertex3[0] - surf->vertex2[0]) * (surf->vertex2[1] - surf->vertex1[1]);
-    f32 dirX = surf->vertex1[0] - pos[0];
-    f32 dirY = surf->vertex1[1] - pos[1];
-    f32 dirZ = surf->vertex1[2] - pos[2];
-
-    if (dirX * normX + dirY * normY + dirZ * normZ < 0) {
-        behindSurface = 1;
-    }
-    return behindSurface;
-}
-
-/**
- * Checks if the whole circular sector is behind the surface.
- */
-s32 is_range_behind_surface(Vec3f from, Vec3f to, struct Surface *surf, s16 range, s16 surfType) {
-    s32 behindSurface = TRUE;
-    s32 leftBehind = 0;
-    s32 rightBehind = 0;
-    f32 checkDist;
-    s16 checkPitch;
-    s16 checkYaw;
-    Vec3f checkPos;
-
-    if (surf != NULL) {
-        if (surfType == SURFACE_NULL || surf->type != surfType) {
-            if (range == 0) {
-                behindSurface = is_behind_surface(to, surf);
-            } else {
-                vec3f_get_dist_and_angle(from, to, &checkDist, &checkPitch, &checkYaw);
-                vec3f_set_dist_and_angle(from, checkPos, checkDist, checkPitch, checkYaw + range);
-                leftBehind = is_behind_surface(checkPos, surf);
-                vec3f_set_dist_and_angle(from, checkPos, checkDist, checkPitch, checkYaw - range);
-                rightBehind = is_behind_surface(checkPos, surf);
-                behindSurface = leftBehind * rightBehind;
-            }
-        }
-    }
-    return behindSurface;
-}
-
-s32 is_mario_behind_surface(UNUSED struct Camera *c, struct Surface *surf) {
-    s32 behindSurface = is_behind_surface(sMarioCamState->pos, surf);
-
-    return behindSurface;
-}
-
 /**
  * Calculates the distance between two points and sets a vector to a point
  * scaled along a line between them. Typically, somewhere in the middle.
@@ -4202,20 +1975,6 @@ void scale_along_line(Vec3f dst, Vec3f from, Vec3f to, f32 scale) {
     dst[0] = (to[0] - from[0]) * scale + from[0];
     dst[1] = (to[1] - from[1]) * scale + from[1];
     dst[2] = (to[2] - from[2]) * scale + from[2];
-}
-/**
- * Effectively created a rectangular prism defined by a vector starting at the center
- * and extending to the corners. If the position is in this box, the function returns true.
- */
-s32 is_pos_in_bounds(Vec3f pos, Vec3f center, Vec3f bounds, s16 boundsYaw) {
-    Vec3f rel;
-    vec3_diff(rel, center, pos);
-
-    rotate_in_xz(rel, rel, boundsYaw);
-
-    return (-bounds[0] < rel[0] && rel[0] < bounds[0] &&
-            -bounds[1] < rel[1] && rel[1] < bounds[1] &&
-            -bounds[2] < rel[2] && rel[2] < bounds[2]);
 }
 
 s16 calculate_pitch(Vec3f from, Vec3f to) {
@@ -4264,16 +2023,6 @@ f32 calc_abs_dist_squared(Vec3f a, Vec3f b) {
     register f32 distZ = b[2] - a[2];
 
     return (sqr(distX) + sqr(distY) + sqr(distZ));
-}
-
-/**
- * Finds the horizontal distance between two vectors.
- */
-f32 calc_hor_dist(Vec3f a, Vec3f b) {
-    register f32 distX = b[0] - a[0];
-    register f32 distZ = b[2] - a[2];
-
-    return sqrtf(sqr(distX) + sqr(distZ));
 }
 
 /**
@@ -4374,9 +2123,9 @@ void shake_camera_pitch(Vec3f pos, Vec3f focus) {
     s16 pitch, yaw;
 
     if (gLakituState.shakeMagnitude[0] | gLakituState.shakeMagnitude[1]) {
-        vec3f_get_dist_and_angle(pos, focus, &dist, &pitch, &yaw);
+        camera_orbit_angles(gCamera, pos, focus, &dist, &pitch, &yaw);
         pitch += gLakituState.shakeMagnitude[0] * sins(gLakituState.shakePitchPhase);
-        vec3f_set_dist_and_angle(pos, focus, dist, pitch, yaw);
+        camera_orbit(gCamera, focus, pos, dist, pitch, yaw);
         increment_shake_offset(&gLakituState.shakePitchPhase, gLakituState.shakePitchVel);
         if (camera_approach_s16_symmetric_bool(&gLakituState.shakeMagnitude[0], 0,
                                                gLakituState.shakePitchDecay) == 0) {
@@ -4393,9 +2142,9 @@ void shake_camera_yaw(Vec3f pos, Vec3f focus) {
     s16 pitch, yaw;
 
     if (gLakituState.shakeMagnitude[1] != 0) {
-        vec3f_get_dist_and_angle(pos, focus, &dist, &pitch, &yaw);
+        camera_orbit_angles(gCamera, pos, focus, &dist, &pitch, &yaw);
         yaw += gLakituState.shakeMagnitude[1] * sins(gLakituState.shakeYawPhase);
-        vec3f_set_dist_and_angle(pos, focus, dist, pitch, yaw);
+        camera_orbit(gCamera, focus, pos, dist, pitch, yaw);
         increment_shake_offset(&gLakituState.shakeYawPhase, gLakituState.shakeYawVel);
         if (camera_approach_s16_symmetric_bool(&gLakituState.shakeMagnitude[1], 0,
                                                gLakituState.shakeYawDecay) == 0) {
@@ -4419,59 +2168,6 @@ void shake_camera_roll(s16 *roll) {
 }
 
 /**
- * Add an offset to the camera's yaw, used in levels that are inside a rectangular building, like the
- * pyramid or TTC.
- */
-s32 offset_yaw_outward_radial(struct Camera *c, s16 areaYaw) {
-    s16 yawGoal = DEGREES(60);
-    s16 yaw = sModeOffsetYaw;
-    Vec3f areaCenter;
-    s16 dYaw;
-    switch (gCurrLevelArea) {
-        case AREA_TTC:
-            areaCenter[0] = c->areaCenX;
-            areaCenter[1] = sMarioCamState->pos[1];
-            areaCenter[2] = c->areaCenZ;
-            if (sqr(800.f) > calc_abs_dist_squared(areaCenter, sMarioCamState->pos)) {
-                yawGoal = 0x3800;
-            }
-            break;
-        case AREA_SSL_PYRAMID:
-            // This mask splits the 360 degrees of yaw into 4 corners. It adds 45 degrees so that the yaw
-            // offset at the corner will be 0, but the yaw offset near the center will face more towards
-            // the direction Mario is running in.
-            yawGoal = (areaYaw & 0xC000) - areaYaw + DEGREES(45);
-            if (yawGoal < 0) {
-                yawGoal = -yawGoal;
-            }
-            yawGoal = yawGoal / 32 * 48;
-            break;
-        case AREA_LLL_OUTSIDE:
-            yawGoal = 0;
-            break;
-    }
-    dYaw = gMarioStates[0].forwardVel / 32.f * 128.f;
-
-    if (sAreaYawChange < 0) {
-        camera_approach_s16_symmetric_bool(&yaw, -yawGoal, dYaw);
-    }
-    if (sAreaYawChange > 0) {
-        camera_approach_s16_symmetric_bool(&yaw, yawGoal, dYaw);
-    }
-    // When the final yaw is out of [-60,60] degrees, approach yawGoal faster than dYaw will ever be,
-    // making the camera lock in one direction until yawGoal drops below 60 (or Mario presses a C button)
-    if (yaw < -DEGREES(60)) {
-        //! Maybe they meant to reverse yawGoal's sign?
-        camera_approach_s16_symmetric_bool(&yaw, -yawGoal, 0x200);
-    }
-    if (yaw > DEGREES(60)) {
-        //! Maybe they meant to reverse yawGoal's sign?
-        camera_approach_s16_symmetric_bool(&yaw, yawGoal, 0x200);
-    }
-    return yaw;
-}
-
-/**
  * Plays the background music that starts while peach reads the intro message.
  */
 void cutscene_intro_peach_play_message_music(void) {
@@ -4483,24 +2179,6 @@ void cutscene_intro_peach_play_message_music(void) {
  */
 void cutscene_intro_peach_play_lakitu_flying_music(void) {
     play_music(SEQ_PLAYER_LEVEL, SEQUENCE_ARGS(15, SEQ_EVENT_CUTSCENE_INTRO), 0);
-}
-
-void play_camera_buzz_if_cdown(void) {
-    if (gPlayer1Controller->buttonPressed & D_CBUTTONS) {
-        play_sound_button_change_blocked();
-    }
-}
-
-void play_camera_buzz_if_cbutton(void) {
-    if (gPlayer1Controller->buttonPressed & CBUTTON_MASK) {
-        play_sound_button_change_blocked();
-    }
-}
-
-void play_camera_buzz_if_c_sideways(void) {
-    if (gPlayer1Controller->buttonPressed & (L_CBUTTONS | R_CBUTTONS)) {
-        play_sound_button_change_blocked();
-    }
 }
 
 void play_sound_cbutton_up(void) {
@@ -4534,105 +2212,6 @@ void play_sound_if_cam_switched_to_lakitu_or_mario(void) {
 }
 
 /**
- * Handles input for radial, outwards radial, parallel tracking, and 8 direction mode.
- */
-void radial_camera_input(struct Camera *c) {
-    if ((gCameraMovementFlags & CAM_MOVE_ENTERED_ROTATE_SURFACE) || !(gCameraMovementFlags & CAM_MOVE_ROTATE)) {
-
-        // If C-L or C-R are pressed, the camera is rotating
-        if (gPlayer1Controller->buttonPressed & (L_CBUTTONS | R_CBUTTONS)) {
-            gCameraMovementFlags &= ~CAM_MOVE_ENTERED_ROTATE_SURFACE;
-            //  @bug this does not clear the rotation flags set by the surface. It's possible to set
-            //       both ROTATE_LEFT and ROTATE_RIGHT, locking the camera.
-            //       Ex: If a surface set CAM_MOVE_ROTATE_RIGHT and the user presses C-R, it locks the
-            //       camera until a different mode is activated
-        }
-
-        // Rotate Right and left
-        if (gPlayer1Controller->buttonPressed & R_CBUTTONS) {
-            if (sModeOffsetYaw > -0x800) {
-                // The camera is now rotating right
-                if (!(gCameraMovementFlags & CAM_MOVE_ROTATE_RIGHT)) {
-                    gCameraMovementFlags |= CAM_MOVE_ROTATE_RIGHT;
-                }
-
-                if (c->mode == CAMERA_MODE_RADIAL) {
-                    // if > ~48 degrees, we're rotating for the second time.
-                    if (sModeOffsetYaw > 0x22AA) {
-                        s2ndRotateFlags |= CAM_MOVE_ROTATE_RIGHT;
-                    }
-
-                    if (sModeOffsetYaw == DEGREES(105)) {
-                        play_sound_button_change_blocked();
-                    } else {
-                        play_sound_cbutton_side();
-                    }
-                } else {
-                    if (sModeOffsetYaw == DEGREES(60)) {
-                        play_sound_button_change_blocked();
-                    } else {
-                        play_sound_cbutton_side();
-                    }
-                }
-            } else {
-                gCameraMovementFlags |= CAM_MOVE_RETURN_TO_MIDDLE;
-                play_sound_cbutton_up();
-            }
-        }
-        if (gPlayer1Controller->buttonPressed & L_CBUTTONS) {
-            if (sModeOffsetYaw < 0x800) {
-                if (!(gCameraMovementFlags & CAM_MOVE_ROTATE_LEFT)) {
-                    gCameraMovementFlags |= CAM_MOVE_ROTATE_LEFT;
-                }
-
-                if (c->mode == CAMERA_MODE_RADIAL) {
-                    // if < ~48 degrees, we're rotating for the second time.
-                    if (sModeOffsetYaw < -0x22AA) {
-                        s2ndRotateFlags |= CAM_MOVE_ROTATE_LEFT;
-                    }
-
-                    if (sModeOffsetYaw == DEGREES(-105)) {
-                        play_sound_button_change_blocked();
-                    } else {
-                        play_sound_cbutton_side();
-                    }
-                } else {
-                    if (sModeOffsetYaw == DEGREES(-60)) {
-                        play_sound_button_change_blocked();
-                    } else {
-                        play_sound_cbutton_side();
-                    }
-                }
-            } else {
-                gCameraMovementFlags |= CAM_MOVE_RETURN_TO_MIDDLE;
-                play_sound_cbutton_up();
-            }
-        }
-    }
-
-    // Zoom in / enter C-Up
-    if (gPlayer1Controller->buttonPressed & U_CBUTTONS) {
-        if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-            gCameraMovementFlags &= ~CAM_MOVE_ZOOMED_OUT;
-            play_sound_cbutton_up();
-        } else {
-            set_mode_c_up(c);
-        }
-    }
-
-    // Zoom out
-    if (gPlayer1Controller->buttonPressed & D_CBUTTONS) {
-        if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-            gCameraMovementFlags |= CAM_MOVE_ALREADY_ZOOMED_OUT;
-            play_camera_buzz_if_cdown();
-        } else {
-            gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
-            play_sound_cbutton_down();
-        }
-    }
-}
-
-/**
  * Starts a cutscene dialog. Only has an effect when `trigger` is 1
  */
 void trigger_cutscene_dialog(s32 trigger) {
@@ -4643,75 +2222,39 @@ void trigger_cutscene_dialog(s32 trigger) {
  * Updates the camera based on which C buttons are pressed this frame
  */
 void handle_c_button_movement(struct Camera *c) {
-    s16 cSideYaw;
-
-    // Zoom in
-    if (gPlayer1Controller->buttonPressed & U_CBUTTONS) {
-        if (c->mode != CAMERA_MODE_FIXED && (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT)) {
+    u16 buttons = gPlayer1Controller->buttonPressed;
+    if (buttons & U_CBUTTONS) {
+        if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
             gCameraMovementFlags &= ~CAM_MOVE_ZOOMED_OUT;
             play_sound_cbutton_up();
         } else {
             set_mode_c_up(c);
-            if (sZeroZoomDist > gCameraZoomDist) {
-                sZoomAmount = -gCameraZoomDist;
-            } else {
-                sZoomAmount = gCameraZoomDist;
-            }
         }
     }
-    if (c->mode != CAMERA_MODE_FIXED) {
-        // Zoom out
-        if (gPlayer1Controller->buttonPressed & D_CBUTTONS) {
-            if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-                gCameraMovementFlags |= CAM_MOVE_ALREADY_ZOOMED_OUT;
-                sZoomAmount = gCameraZoomDist + 400.f;
-                play_camera_buzz_if_cdown();
-            } else {
-                gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
-                sZoomAmount = gCameraZoomDist + 400.f;
-                play_sound_cbutton_down();
-            }
-        }
-
-        // Rotate left or right
-        cSideYaw = 0x1000;
-        if (gPlayer1Controller->buttonPressed & R_CBUTTONS) {
-            if (gCameraMovementFlags & CAM_MOVE_ROTATE_LEFT) {
-                gCameraMovementFlags &= ~CAM_MOVE_ROTATE_LEFT;
-            } else {
-                gCameraMovementFlags |= CAM_MOVE_ROTATE_RIGHT;
-                if (sCSideButtonYaw == 0) {
-                    play_sound_cbutton_side();
-                }
-                sCSideButtonYaw = -cSideYaw;
-            }
-        }
-        if (gPlayer1Controller->buttonPressed & L_CBUTTONS) {
-            if (gCameraMovementFlags & CAM_MOVE_ROTATE_RIGHT) {
-                gCameraMovementFlags &= ~CAM_MOVE_ROTATE_RIGHT;
-            } else {
-                gCameraMovementFlags |= CAM_MOVE_ROTATE_LEFT;
-                if (sCSideButtonYaw == 0) {
-                    play_sound_cbutton_side();
-                }
-                sCSideButtonYaw = cSideYaw;
-            }
+    if (buttons & D_CBUTTONS) {
+        if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
+            play_sound_button_change_blocked();
+        } else {
+            gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
+            play_sound_cbutton_down();
         }
     }
-}
-
-/**
- * Zero the 10 cvars.
- */
-void clear_cutscene_vars(UNUSED struct Camera *c) {
-    s32 i;
-
-    for (i = 0; i < 10; i++) {
-        sCutsceneVars[i].unused1 = 0;
-        vec3_zero(sCutsceneVars[i].point);
-        vec3_zero(sCutsceneVars[i].unusedPoint);
-        vec3_zero(sCutsceneVars[i].angle);
-        sCutsceneVars[i].unused2 = 0;
+    s16 turn = ((buttons & R_CBUTTONS) != 0) - ((buttons & L_CBUTTONS) != 0);
+    if (turn) {
+        if (vec3_dot(c->viewUp, c->frame[1]) < 0.f) turn = -turn;
+        if (c->zone->type == CAM_TYPE_TOWER) {
+            s16 next = CLAMP(s8DirYaw + turn * DEGREES(45), -0x4000, 0x4000);
+            if (next == s8DirYaw) {
+                play_sound_button_change_blocked();
+                return;
+            }
+            s8DirYaw = next;
+        } else if (sSelectionFlags & CAM_MODE_MARIO_ACTIVE) {
+            sCSideButtonYaw = -turn * DEGREES(45);
+        } else {
+            s8DirYaw += turn * DEGREES(45);
+        }
+        play_sound_cbutton_side();
     }
 }
 
@@ -4721,59 +2264,8 @@ void clear_cutscene_vars(UNUSED struct Camera *c) {
 void start_cutscene(struct Camera *c, u8 cutscene) {
     if (c->cutscene != cutscene) {
         c->cutscene = cutscene;
-        clear_cutscene_vars(c);
+        bzero(sCutsceneVars, sizeof(sCutsceneVars));
     }
-}
-
-/**
- * Look up the victory dance cutscene in sDanceCutsceneTable
- *
- * First the index entry is determined based on the course and the star that was just picked up
- * Like the entries in sZoomOutAreaMasks, each entry represents two stars
- * The current courses's 4 bits of the index entry are used as the actual index into sDanceCutsceneTable
- *
- * @return the victory cutscene to use
- */
-s32 determine_dance_cutscene(UNUSED struct Camera *c) {
-#ifdef NON_STOP_STARS
-    return CUTSCENE_DANCE_DEFAULT;
-#else
-    u8 cutscene = CUTSCENE_NONE;
-    u8 cutsceneIndex = 0;
-    u8 starIndex = (gLastCompletedStarNum - 1) / 2;
-    u8 courseNum = gCurrCourseNum;
-
-    if (starIndex > 3) {
-        starIndex = 0;
-    }
-    if (courseNum > COURSE_MAX) {
-        courseNum = COURSE_NONE;
-    }
-    cutsceneIndex = sDanceCutsceneIndexTable[courseNum][starIndex];
-
-    if (gLastCompletedStarNum & 1) {
-        // Odd stars take the lower four bytes
-        cutsceneIndex &= 0xF;
-    } else {
-        // Even stars use the upper four bytes
-        cutsceneIndex = cutsceneIndex >> 4;
-    }
-    cutscene = sDanceCutsceneTable[cutsceneIndex];
-    return cutscene;
-#endif
-}
-
-/**
- * @return `pullResult` or `pushResult` depending on Mario's door action
- */
-u8 open_door_cutscene(u8 pullResult, u8 pushResult) {
-    if (sMarioCamState->action == ACT_PULLING_DOOR) {
-        return pullResult;
-    }
-    if (sMarioCamState->action == ACT_PUSHING_DOOR) {
-        return pushResult;
-    }
-    return CUTSCENE_NONE;
 }
 
 /**
@@ -4790,28 +2282,10 @@ u8 get_cutscene_from_mario_status(struct Camera *c) {
         cutscene = sObjectCutscene;
         sObjectCutscene = CUTSCENE_NONE;
         if (sMarioCamState->cameraEvent == CAM_EVENT_DOOR) {
-            switch (gCurrLevelArea) {
-                case AREA_CASTLE_LOBBY:
-                    //! doorStatus is never DOOR_ENTER_LOBBY when cameraEvent == 6, because
-                    //! doorStatus is only used for the star door in the lobby, which uses
-                    //! ACT_ENTERING_STAR_DOOR
-                    if (c->mode == CAMERA_MODE_SPIRAL_STAIRS || c->mode == CAMERA_MODE_CLOSE || c->doorStatus == DOOR_ENTER_LOBBY) {
-                        cutscene = open_door_cutscene(CUTSCENE_DOOR_PULL_MODE, CUTSCENE_DOOR_PUSH_MODE);
-                    } else {
-                        cutscene = open_door_cutscene(CUTSCENE_DOOR_PULL, CUTSCENE_DOOR_PUSH);
-                    }
-                    break;
-                case AREA_BBH:
-                    //! Castle Lobby uses 0 to mean 'no special modes', but BBH uses 1...
-                    if (c->doorStatus == DOOR_LEAVING_SPECIAL) {
-                        cutscene = open_door_cutscene(CUTSCENE_DOOR_PULL, CUTSCENE_DOOR_PUSH);
-                    } else {
-                        cutscene = open_door_cutscene(CUTSCENE_DOOR_PULL_MODE, CUTSCENE_DOOR_PUSH_MODE);
-                    }
-                    break;
-                default:
-                    cutscene = open_door_cutscene(CUTSCENE_DOOR_PULL, CUTSCENE_DOOR_PUSH);
-                    break;
+            if (sMarioCamState->action == ACT_PULLING_DOOR) {
+                cutscene = CUTSCENE_DOOR_PULL;
+            } else if (sMarioCamState->action == ACT_PUSHING_DOOR) {
+                cutscene = CUTSCENE_DOOR_PUSH;
             }
         }
         if (sMarioCamState->cameraEvent == CAM_EVENT_DOOR_WARP) {
@@ -4820,7 +2294,7 @@ u8 get_cutscene_from_mario_status(struct Camera *c) {
         if (sMarioCamState->cameraEvent == CAM_EVENT_CANNON) {
             cutscene = CUTSCENE_ENTER_CANNON;
         }
-        if (SURFACE_IS_PAINTING_WARP(sMarioGeometry.currFloorType)) {
+        if (SURFACE_IS_PAINTING_WARP(gMarioState->floorType)) {
             cutscene = CUTSCENE_ENTER_PAINTING;
         }
         switch (sMarioCamState->action) {
@@ -4831,27 +2305,13 @@ u8 get_cutscene_from_mario_status(struct Camera *c) {
                 cutscene = CUTSCENE_EXIT_PAINTING_SUCC;
                 break;
             case ACT_SPECIAL_EXIT_AIRBORNE:
-                if (gPrevLevel == LEVEL_BOWSER_1 || gPrevLevel == LEVEL_BOWSER_2
-                    || gPrevLevel == LEVEL_BOWSER_3) {
-                    cutscene = CUTSCENE_EXIT_BOWSER_SUCC;
-                } else {
-                    cutscene = CUTSCENE_EXIT_SPECIAL_SUCC;
-                }
+                cutscene = gStarModelLastCollected == MODEL_BOWSER_KEY ? CUTSCENE_EXIT_BOWSER_SUCC : CUTSCENE_EXIT_SPECIAL_SUCC;
                 break;
             case ACT_SPECIAL_DEATH_EXIT:
-                if (gPrevLevel == LEVEL_BOWSER_1 || gPrevLevel == LEVEL_BOWSER_2
-                    || gPrevLevel == LEVEL_BOWSER_3) {
-                    cutscene = CUTSCENE_EXIT_BOWSER_DEATH;
-                } else {
-                    cutscene = CUTSCENE_NONPAINTING_DEATH;
-                }
+                cutscene = CUTSCENE_NONPAINTING_DEATH;
                 break;
             case ACT_ENTERING_STAR_DOOR:
-                if (c->doorStatus == DOOR_DEFAULT) {
-                    cutscene = CUTSCENE_SLIDING_DOORS_OPEN;
-                } else {
-                    cutscene = CUTSCENE_DOOR_PULL_MODE;
-                }
+                cutscene = CUTSCENE_SLIDING_DOORS_OPEN;
                 break;
             case ACT_UNLOCKING_KEY_DOOR:
                 cutscene = CUTSCENE_UNLOCK_KEY_DOOR;
@@ -4878,13 +2338,16 @@ u8 get_cutscene_from_mario_status(struct Camera *c) {
                 cutscene = CUTSCENE_STANDING_DEATH;
                 break;
             case ACT_STAR_DANCE_EXIT:
-                cutscene = determine_dance_cutscene(c);
-                break;
-            case ACT_STAR_DANCE_WATER:
-                cutscene = determine_dance_cutscene(c);
-                break;
             case ACT_STAR_DANCE_NO_EXIT:
+            case ACT_STAR_DANCE_WATER:
                 cutscene = CUTSCENE_DANCE_DEFAULT;
+                if (!(gMarioState->actionArg & 1)) {
+                    if (gStarModelLastCollected == MODEL_BOWSER_KEY) {
+                        cutscene = CUTSCENE_KEY_DANCE;
+                    } else if (sMarioCamState->action == ACT_STAR_DANCE_WATER) {
+                        cutscene = CUTSCENE_DANCE_CLOSEUP;
+                    }
+                }
                 break;
         }
         switch (sMarioCamState->cameraEvent) {
@@ -4901,92 +2364,25 @@ u8 get_cutscene_from_mario_status(struct Camera *c) {
                 cutscene = CUTSCENE_END_WAVING;
                 break;
             case CAM_EVENT_START_CREDITS:
-                cutscene = CUTSCENE_CREDITS;
+                if (gCurrCreditsEntry != NULL && gCurrCreditsEntry->cameraPointCount != 0) {
+                    cutscene = CUTSCENE_CREDITS;
+                }
                 break;
         }
     }
-    //! doorStatus is reset every frame. CameraTriggers need to constantly set doorStatus
-    c->doorStatus = DOOR_DEFAULT;
-
     return cutscene;
 }
 
 void offset_camera(Vec3f displacement) {
-    struct LinearTransitionPoint *start = &sModeInfo.transitionStart;
-    struct LinearTransitionPoint *end = &sModeInfo.transitionEnd;
-
-#ifdef PUPPYCAM
-    vec3f_add(gPuppyCam.pos, displacement);
-    vec3f_add(gPuppyCam.focus, displacement);
-    gPuppyCam.targetFloorHeight += displacement[1];
-    gPuppyCam.lastTargetFloorHeight += displacement[1];
-    gPuppyCam.floorY[0] += displacement[1];
-    gPuppyCam.floorY[1] += displacement[1];
-#endif
     vec3f_add(gLakituState.curPos, displacement);
     vec3f_add(gLakituState.curFocus, displacement);
     vec3f_add(gLakituState.goalPos, displacement);
     vec3f_add(gLakituState.goalFocus, displacement);
-
-    vec3f_add(start->focus, displacement);
-    vec3f_add(start->pos, displacement);
-    vec3f_add(end->focus, displacement);
-    vec3f_add(end->pos, displacement);
-}
-
-/**
- * Make the camera's y coordinate approach `goal`,
- * unless smooth movement is off, in which case the y coordinate is simply set to `goal`
- */
-void approach_camera_height(struct Camera *c, f32 goal, f32 inc) {
-    if (sStatusFlags & CAM_FLAG_SMOOTH_MOVEMENT) {
-        if (c->pos[1] < goal) {
-            if ((c->pos[1] += inc) > goal) {
-                c->pos[1] = goal;
-            }
-        } else {
-            if ((c->pos[1] -= inc) < goal) {
-                c->pos[1] = goal;
-            }
-        }
-    } else {
-        c->pos[1] = goal;
-    }
-}
-
-/**
- * Set the camera's focus to Mario's position, and add several relative offsets.
- *
- * @param leftRight offset to Mario's left/right, relative to his faceAngle
- * @param yOff y offset
- * @param forwBack offset to Mario's front/back, relative to his faceAngle
- * @param yawOff offset to Mario's faceAngle, changes the direction of `leftRight` and `forwBack`
- */
-void set_focus_rel_mario(struct Camera *c, f32 leftRight, f32 yOff, f32 forwBack, s16 yawOff) {
-    s16 yaw;
-    f32 focFloorYOff;
-
-    calc_y_to_curr_floor(&focFloorYOff, 1.f, 200.f, &focFloorYOff, 0.9f, 200.f);
-    yaw = sMarioCamState->faceAngle[1] + yawOff;
-    c->focus[2] = sMarioCamState->pos[2] + forwBack * coss(yaw) - leftRight * sins(yaw);
-    c->focus[0] = sMarioCamState->pos[0] + forwBack * sins(yaw) + leftRight * coss(yaw);
-    c->focus[1] = sMarioCamState->pos[1] + yOff + focFloorYOff;
-}
-
-/**
- * Set the camera's position to Mario's position, and add several relative offsets. Unused.
- *
- * @param leftRight offset to Mario's left/right, relative to his faceAngle
- * @param yOff y offset
- * @param forwBack offset to Mario's front/back, relative to his faceAngle
- * @param yawOff offset to Mario's faceAngle, changes the direction of `leftRight` and `forwBack`
- */
-UNUSED static void unused_set_pos_rel_mario(struct Camera *c, f32 leftRight, f32 yOff, f32 forwBack, s16 yawOff) {
-    u16 yaw = sMarioCamState->faceAngle[1] + yawOff;
-
-    c->pos[0] = sMarioCamState->pos[0] + forwBack * sins(yaw) + leftRight * coss(yaw);
-    c->pos[1] = sMarioCamState->pos[1] + yOff;
-    c->pos[2] = sMarioCamState->pos[2] + forwBack * coss(yaw) - leftRight * sins(yaw);
+    vec3f_add(gLakituState.pos, displacement);
+    vec3f_add(gLakituState.focus, displacement);
+    vec3f_add(sOldPosition, displacement);
+    vec3f_add(sOldFocus, displacement);
+    vec3f_add(sModeTransition.marioPos, displacement);
 }
 
 /**
@@ -5061,7 +2457,6 @@ s16 next_lakitu_state(Vec3f newPos, Vec3f newFoc, Vec3f curPos, Vec3f curFoc,
     Vec3f startPos;
     Vec3f startFoc;
     s32 i;
-    f32 floorHeight;
 
     // If not transitioning, just use gCamera's current pos and foc
     vec3f_copy(newPos, curPos);
@@ -5075,28 +2470,27 @@ s16 next_lakitu_state(Vec3f newPos, Vec3f newFoc, Vec3f curPos, Vec3f curFoc,
             startFoc[i] = oldFoc[i] + sMarioCamState->pos[i] - sModeTransition.marioPos[i];
         }
 
-
-        vec3f_get_dist_and_angle(curFoc, startFoc, &sModeTransition.focDist, &sModeTransition.focPitch,
+        camera_orbit_angles(gCamera, curFoc, startFoc, &sModeTransition.focDist, &sModeTransition.focPitch,
                                  &sModeTransition.focYaw);
-        vec3f_get_dist_and_angle(curFoc, startPos, &sModeTransition.posDist, &sModeTransition.posPitch,
+        camera_orbit_angles(gCamera, curFoc, startPos, &sModeTransition.posDist, &sModeTransition.posPitch,
                                  &sModeTransition.posYaw);
         sStatusFlags &= ~CAM_FLAG_START_TRANSITION;
     }
 
     // Transition from the last mode to the current one
     if (sModeTransition.framesLeft > 0) {
-        vec3f_get_dist_and_angle(curFoc, curPos, &goalDist, &goalPitch, &goalYaw);
+        camera_orbit_angles(gCamera, curFoc, curPos, &goalDist, &goalPitch, &goalYaw);
         distVelocity = abss(goalDist - sModeTransition.posDist) / distTimer;
         pitchVelocity = abss(goalPitch - sModeTransition.posPitch) / angleTimer;
-        yawVelocity = abss(goalYaw - sModeTransition.posYaw) / angleTimer;
+        yawVelocity = ABS((s16)(goalYaw - sModeTransition.posYaw)) / angleTimer;
 
         camera_approach_f32_symmetric_bool(&sModeTransition.posDist, goalDist, distVelocity);
         camera_approach_s16_symmetric_bool(&sModeTransition.posYaw, goalYaw, yawVelocity);
         camera_approach_s16_symmetric_bool(&sModeTransition.posPitch, goalPitch, pitchVelocity);
-        vec3f_set_dist_and_angle(curFoc, nextPos, sModeTransition.posDist, sModeTransition.posPitch,
+        camera_orbit(gCamera, nextPos, curFoc, sModeTransition.posDist, sModeTransition.posPitch,
                                  sModeTransition.posYaw);
 
-        vec3f_get_dist_and_angle(curPos, curFoc, &goalDist, &goalPitch, &goalYaw);
+        camera_orbit_angles(gCamera, curPos, curFoc, &goalDist, &goalPitch, &goalYaw);
         pitchVelocity = sModeTransition.focPitch / (s16) sModeTransition.framesLeft;
         yawVelocity = sModeTransition.focYaw / (s16) sModeTransition.framesLeft;
         distVelocity = sModeTransition.focDist / sModeTransition.framesLeft;
@@ -5104,944 +2498,22 @@ s16 next_lakitu_state(Vec3f newPos, Vec3f newFoc, Vec3f curPos, Vec3f curFoc,
         camera_approach_s16_symmetric_bool(&sModeTransition.focPitch, goalPitch, pitchVelocity);
         camera_approach_s16_symmetric_bool(&sModeTransition.focYaw, goalYaw, yawVelocity);
         camera_approach_f32_symmetric_bool(&sModeTransition.focDist, 0, distVelocity);
-        vec3f_set_dist_and_angle(curFoc, nextFoc, sModeTransition.focDist, sModeTransition.focPitch,
+        camera_orbit(gCamera, nextFoc, curFoc, sModeTransition.focDist, sModeTransition.focPitch,
                                  sModeTransition.focYaw);
 
         vec3f_copy(newFoc, nextFoc);
         vec3f_copy(newPos, nextPos);
 
-        if (gCamera->cutscene != 0 || !(gCameraMovementFlags & CAM_MOVE_C_UP_MODE)) {
-            floorHeight = find_floor_height(newPos[0], newPos[1], newPos[2]);
-            if (floorHeight != FLOOR_LOWER_LIMIT) {
-                if ((floorHeight += 125.f) > newPos[1]) {
-                    newPos[1] = floorHeight;
-                }
-            }
-            f32_find_wall_collision(&newPos[0], &newPos[1], &newPos[2], 0.f, 100.f);
-        }
         sModeTransition.framesLeft--;
-        yaw = calculate_yaw(newFoc, newPos);
+        camera_orbit_angles(gCamera, newFoc, newPos, &goalDist, &goalPitch, &yaw);
     } else {
         sModeTransition.posDist = 0.f;
         sModeTransition.posPitch = 0;
         sModeTransition.posYaw = 0;
-        sStatusFlags &= ~CAM_FLAG_TRANSITION_OUT_OF_C_UP;
     }
     vec3f_copy(sModeTransition.marioPos, sMarioCamState->pos);
     return yaw;
 }
-
-static UNUSED void stop_transitional_movement(void) {
-    sStatusFlags &= ~(CAM_FLAG_START_TRANSITION | CAM_FLAG_TRANSITION_OUT_OF_C_UP);
-    sModeTransition.framesLeft = 0;
-}
-
-/**
- * Start fixed camera mode, setting the base position to (`x`, `y`, `z`)
- *
- * @return TRUE if the base pos was updated
- */
-s32 set_camera_mode_fixed(struct Camera *c, s16 x, s16 y, s16 z) {
-    s32 basePosSet = FALSE;
-    f32 posX = x;
-    f32 posY = y;
-    f32 posZ = z;
-
-    if (sFixedModeBasePosition[0] != posX || sFixedModeBasePosition[1] != posY
-        || sFixedModeBasePosition[2] != posZ) {
-        basePosSet = TRUE;
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-    }
-    vec3f_set(sFixedModeBasePosition, posX, posY, posZ);
-    if (c->mode != CAMERA_MODE_FIXED) {
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-        c->mode = CAMERA_MODE_FIXED;
-        vec3f_set(c->pos, sFixedModeBasePosition[0], sMarioCamState->pos[1],
-                  sFixedModeBasePosition[2]);
-    }
-    return basePosSet;
-}
-
-void set_camera_mode_8_directions(struct Camera *c) {
-    if (c->mode != CAMERA_MODE_8_DIRECTIONS) {
-        c->mode = CAMERA_MODE_8_DIRECTIONS;
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-        s8DirModeBaseYaw = 0;
-        s8DirModeYawOffset = 0;
-    }
-}
-
-/**
- * If the camera mode is not already the boss fight camera (camera with two foci)
- * set it to be so.
- */
-void set_camera_mode_boss_fight(struct Camera *c) {
-    if (c->mode != CAMERA_MODE_BOSS_FIGHT) {
-        transition_to_camera_mode(c, CAMERA_MODE_BOSS_FIGHT, 15);
-        sModeOffsetYaw = c->nextYaw - DEGREES(45);
-    }
-}
-
-void set_camera_mode_close_cam(u8 *mode) {
-    if (*mode != CAMERA_MODE_CLOSE) {
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-        *mode = CAMERA_MODE_CLOSE;
-    }
-}
-
-/**
- * Change to radial mode.
- * If the difference in yaw between pos -> Mario and pos > focus is < 90 degrees, transition.
- * Otherwise jump to radial mode.
- */
-void set_camera_mode_radial(struct Camera *c, s16 transitionTime) {
-    Vec3f focus;
-    s16 yaw;
-
-    focus[0] = c->areaCenX;
-    focus[1] = sMarioCamState->pos[1];
-    focus[2] = c->areaCenZ;
-    if (c->mode != CAMERA_MODE_RADIAL) {
-        yaw = calculate_yaw(focus, sMarioCamState->pos) - calculate_yaw(c->focus, c->pos) + DEGREES(90);
-        if (yaw > 0) {
-            transition_to_camera_mode(c, CAMERA_MODE_RADIAL, transitionTime);
-        } else {
-            c->mode = CAMERA_MODE_RADIAL;
-            sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-        }
-        sModeOffsetYaw = 0;
-    }
-}
-
-/**
- * Start parallel tracking mode using the path `path`
- */
-void parallel_tracking_init(struct Camera *c, struct ParallelTrackingPoint *path) {
-    if (c->mode != CAMERA_MODE_PARALLEL_TRACKING) {
-        sParTrackPath = path;
-        sParTrackIndex = 0;
-        sParTrackTransOff.pos[0] = 0.f;
-        sParTrackTransOff.pos[1] = 0.f;
-        sParTrackTransOff.pos[2] = 0.f;
-        // Place the camera in the middle of the path
-        c->pos[0] = (sParTrackPath[0].pos[0] + sParTrackPath[1].pos[0]) / 2;
-        c->pos[1] = (sParTrackPath[0].pos[1] + sParTrackPath[1].pos[1]) / 2;
-        c->pos[2] = (sParTrackPath[0].pos[2] + sParTrackPath[1].pos[2]) / 2;
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-        c->mode = CAMERA_MODE_PARALLEL_TRACKING;
-    }
-}
-
-/**
- * Set the fixed camera base pos depending on the current level area
- */
-void set_fixed_cam_axis_sa_lobby(UNUSED s16 preset) {
-    switch (gCurrLevelArea) {
-        case AREA_SA:
-            vec3f_set(sFixedModeBasePosition, 646.f, 143.f, -1513.f);
-            break;
-
-        case AREA_CASTLE_LOBBY:
-            vec3f_set(sFixedModeBasePosition, -577.f, 143.f, 1443.f);
-            break;
-    }
-}
-
-/**
- * Block area-specific CameraTrigger and special surface modes.
- * Generally, block area mode changes if:
- *      Mario is wearing the metal cap, or at the water's surface, or the camera is in Mario mode
- *
- * However, if the level is WDW, DDD, or COTMC (levels that have metal cap and water):
- *      Only block area mode changes if Mario is in a cannon,
- *      or if the camera is in Mario mode and Mario is not swimming or in water with the metal cap
- */
-void check_blocking_area_processing(const u8 *mode) {
-    if (sMarioCamState->action & ACT_FLAG_METAL_WATER ||
-                        *mode == DEEP_WATER_CAMERA_MODE || *mode == WATER_SURFACE_CAMERA_MODE) {
-        sStatusFlags |= CAM_FLAG_BLOCK_AREA_PROCESSING;
-    }
-    
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelNum == LEVEL_DDD || gCurrLevelNum == LEVEL_WDW || gCurrLevelNum == LEVEL_COTMC) {
-        sStatusFlags &= ~CAM_FLAG_BLOCK_AREA_PROCESSING;
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-
-    if ((*mode == DEEP_WATER_CAMERA_MODE &&
-            !(sMarioCamState->action & (ACT_FLAG_SWIMMING | ACT_FLAG_METAL_WATER))) ||
-         *mode == CAMERA_MODE_INSIDE_CANNON) {
-        sStatusFlags |= CAM_FLAG_BLOCK_AREA_PROCESSING;
-    }
-}
-
-void cam_rr_exit_building_side(struct Camera *c) {
-    set_camera_mode_8_directions(c);
-    s8DirModeBaseYaw = DEGREES(90);
-}
-
-void cam_rr_exit_building_top(struct Camera *c) {
-    set_camera_mode_8_directions(c);
-    if (c->pos[1] < 6343.f) {
-        c->pos[1] = 7543.f;
-        gLakituState.goalPos[1] = c->pos[1];
-        gLakituState.curPos[1] = c->pos[1];
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-    }
-}
-
-void cam_rr_enter_building_window(struct Camera *c) {
-    if (c->mode != CAMERA_MODE_FIXED) {
-        set_camera_mode_fixed(c, -2974, 478, -3975);
-    }
-}
-
-void cam_rr_enter_building(struct Camera *c) {
-    if (c->mode != CAMERA_MODE_FIXED) {
-        set_camera_mode_fixed(c, -2953, 798, -3943);
-    }
-    // Prevent the camera from being above the roof
-    if (c->pos[1] > 6043.f) {
-        c->pos[1] = 6043.f;
-    }
-}
-
-void cam_rr_enter_building_side(struct Camera *c) {
-    if (c->mode != CAMERA_MODE_FIXED) {
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-        c->mode = CAMERA_MODE_FIXED;
-    }
-}
-
-/**
- * Fix the camera in place as Mario gets exits out the MC cave into the waterfall.
- */
-void cam_cotmc_exit_waterfall(UNUSED struct Camera *c) {
-    gCameraMovementFlags |= CAM_MOVE_FIX_IN_PLACE;
-}
-
-/**
- * Sets 8 directional mode and blocks the next trigger from processing.
- * Activated when Mario is walking in front of the snowman's head.
- */
-void cam_sl_snowman_head_8dir(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_BLOCK_AREA_PROCESSING;
-    transition_to_camera_mode(c, CAMERA_MODE_8_DIRECTIONS, 60);
-    s8DirModeBaseYaw = 0x1D27;
-}
-
-/**
- * Sets free roam mode in SL, called by a trigger that covers a large area and surrounds the 8 direction
- * trigger.
- */
-void cam_sl_free_roam(struct Camera *c) {
-    transition_to_camera_mode(c, CAMERA_MODE_FREE_ROAM, 60);
-}
-
-/**
- * Warps the camera underneath the floor, used in HMC to move under the elevator platforms
- */
-void move_camera_through_floor_while_descending(struct Camera *c, f32 height) {
-    if ((sMarioGeometry.currFloorHeight < height - 100.f)
-        && (sMarioGeometry.prevFloorHeight > sMarioGeometry.currFloorHeight)) {
-        c->pos[1] = height - 400.f;
-        gLakituState.curPos[1] = height - 400.f;
-        gLakituState.goalPos[1] = height - 400.f;
-    }
-}
-
-void cam_hmc_enter_maze(struct Camera *c) {
-    s16 pitch, yaw;
-    f32 dist;
-
-    if (c->pos[1] > -102.f) {
-        vec3f_get_dist_and_angle(c->focus, gLakituState.goalPos, &dist, &pitch, &yaw);
-        vec3f_set_dist_and_angle(c->focus, gLakituState.goalPos, 300.f, pitch, yaw);
-        gLakituState.goalPos[1] = -800.f;
-        c->pos[1] = gLakituState.goalPos[1];
-        gLakituState.curPos[1] = gLakituState.goalPos[1];
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-    }
-}
-
-void cam_hmc_elevator_black_hole(struct Camera *c) {
-    move_camera_through_floor_while_descending(c, 1536.f);
-}
-
-void cam_hmc_elevator_maze_emergency_exit(struct Camera *c) {
-    move_camera_through_floor_while_descending(c, 2355.f);
-}
-
-void cam_hmc_elevator_lake(struct Camera *c) {
-    move_camera_through_floor_while_descending(c, 1843.f);
-}
-
-void cam_hmc_elevator_maze(struct Camera *c) {
-    move_camera_through_floor_while_descending(c, 1843.f);
-}
-
-/**
- * Starts the "Enter Pyramid Top" cutscene.
- */
-void cam_ssl_enter_pyramid_top(UNUSED struct Camera *c) {
-    start_object_cutscene_without_focus(CUTSCENE_ENTER_PYRAMID_TOP);
-}
-
-/**
- * Change to close mode in the center of the pyramid. Outside this trigger, the default mode is outwards
- * radial.
- */
-void cam_ssl_pyramid_center(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_BLOCK_AREA_PROCESSING;
-    transition_to_camera_mode(c, CAMERA_MODE_CLOSE, 90);
-}
-
-/**
- * Changes the mode back to outward radial in the boss room inside the pyramid.
- */
-void cam_ssl_boss_room(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_BLOCK_AREA_PROCESSING;
-    transition_to_camera_mode(c, CAMERA_MODE_OUTWARD_RADIAL, 90);
-}
-
-/**
- * Moves the camera to through the tunnel by forcing sModeOffsetYaw
- */
-void cam_thi_move_cam_through_tunnel(UNUSED struct Camera *c) {
-    if (sModeOffsetYaw < DEGREES(60)) {
-        sModeOffsetYaw = DEGREES(60);
-    }
-}
-
-/**
- * Aligns the camera to look through the tunnel
- */
-void cam_thi_look_through_tunnel(UNUSED struct Camera *c) {
-    // ~82.5 degrees
-    if (sModeOffsetYaw > 0x3AAA) {
-        sModeOffsetYaw = 0x3AAA;
-    }
-}
-
-/**
- * Unused. Changes the camera to radial mode when Mario is on the tower.
- *
- * @see sCamBOB for bounds.
- */
-void cam_bob_tower(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_BLOCK_AREA_PROCESSING;
-    transition_to_camera_mode(c, CAMERA_MODE_RADIAL, 90);
-}
-
-/**
- * Unused. Changes the camera to free roam mode when Mario is not climbing the tower.
- *
- * This is the only CameraTrigger event that uses the area == -1 feature:
- * If this was used, it would be called by default in BoB.
- *
- * @see sCamBOB
- */
-void cam_bob_default_free_roam(struct Camera *c) {
-    transition_to_camera_mode(c, CAMERA_MODE_FREE_ROAM, 90);
-}
-
-/**
- * Starts the pool entrance cutscene if Mario is not exiting the pool.
- * Used in both the castle and HMC.
- */
-void cam_castle_hmc_start_pool_cutscene(struct Camera *c) {
-    if ((sMarioCamState->action != ACT_SPECIAL_DEATH_EXIT)
-        && (sMarioCamState->action != ACT_SPECIAL_EXIT_AIRBORNE)) {
-        start_cutscene(c, CUTSCENE_ENTER_POOL);
-    }
-}
-
-/**
- * Sets the fixed mode pos offset so that the camera faces the doorway when Mario is near the entrance
- * to the castle lobby
- */
-void cam_castle_lobby_entrance(UNUSED struct Camera *c) {
-    vec3f_set(sCastleEntranceOffset, -813.f - sFixedModeBasePosition[0],
-              378.f - sFixedModeBasePosition[1], 1103.f - sFixedModeBasePosition[2]);
-}
-
-/**
- * Make the camera look up the stairs from the 2nd to 3rd floor of the castle
- */
-void cam_castle_look_upstairs(struct Camera *c) {
-    f32 floorHeight = find_floor_height(c->pos[0], c->pos[1], c->pos[2]);
-
-    // If Mario is on the first few steps, fix the camera pos, making it look up
-    if ((sMarioGeometry.currFloorHeight > 1229.f) && (floorHeight < 1229.f)
-        && (sCSideButtonYaw == 0)) {
-        vec3f_set(c->pos, -227.f, 1425.f, 1533.f);
-    }
-}
-
-/**
- * Make the camera look down the stairs towards the basement star door
- */
-void cam_castle_basement_look_downstairs(struct Camera *c) {
-    f32 floorHeight = find_floor_height(c->pos[0], c->pos[1], c->pos[2]);
-
-    // Fix the camera pos, making it look downwards. Only active on the top few steps
-    if ((floorHeight > -110.f) && (sCSideButtonYaw == 0)) {
-        vec3f_set(c->pos, -980.f, 249.f, -1398.f);
-    }
-}
-
-/**
- * Enter the fixed-mode castle lobby. A trigger for this is placed in every entrance so that the camera
- * changes to fixed mode.
- */
-void cam_castle_enter_lobby(struct Camera *c) {
-    if (c->mode != CAMERA_MODE_FIXED) {
-        sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-        set_fixed_cam_axis_sa_lobby(c->mode);
-        c->mode = CAMERA_MODE_FIXED;
-    }
-}
-
-/**
- * Starts spiral stairs mode.
- */
-void cam_castle_enter_spiral_stairs(struct Camera *c) {
-    transition_to_camera_mode(c, CAMERA_MODE_SPIRAL_STAIRS, 20);
-}
-
-/**
- * unused, starts close mode if the camera is in spiral stairs mode.
- * This was replaced with cam_castle_close_mode
- */
-static UNUSED void cam_castle_leave_spiral_stairs(struct Camera *c) {
-    if (c->mode == CAMERA_MODE_SPIRAL_STAIRS) {
-        transition_to_camera_mode(c, CAMERA_MODE_CLOSE, 30);
-    } else {
-        set_camera_mode_close_cam(&c->mode);
-    }
-}
-
-/**
- * The default mode when outside of the lobby and spiral staircase. A trigger for this is placed at
- * every door leaving the lobby and spiral staircase.
- */
-void cam_castle_close_mode(struct Camera *c) {
-    set_camera_mode_close_cam(&c->mode);
-}
-
-/**
- * Functions the same as cam_castle_close_mode, but sets doorStatus so that the camera will enter
- * fixed-mode when Mario leaves the room.
- */
-void cam_castle_leave_lobby_sliding_door(struct Camera *c) {
-    cam_castle_close_mode(c);
-    c->doorStatus = DOOR_ENTER_LOBBY;
-}
-
-/**
- * Just calls cam_castle_enter_lobby
- */
-void cam_castle_enter_lobby_sliding_door(struct Camera *c) {
-    cam_castle_enter_lobby(c);
-}
-
-void cam_bbh_room_6(struct Camera *c) {
-    parallel_tracking_init(c, sBBHLibraryParTrackPath);
-}
-
-void cam_bbh_fall_off_roof(struct Camera *c) {
-    set_camera_mode_close_cam(&c->mode);
-}
-
-void cam_bbh_fall_into_pool(struct Camera *c) {
-    Vec3f dir;
-    set_camera_mode_close_cam(&c->mode);
-    vec3f_set(dir, 0.f, 0.f, 300.f);
-    offset_rotated(gLakituState.goalPos, sMarioCamState->pos, dir, sMarioCamState->faceAngle);
-    gLakituState.goalPos[1] = -2300.f;
-    vec3f_copy(c->pos, gLakituState.goalPos);
-    sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-}
-
-void cam_bbh_room_1(struct Camera *c) {
-    set_camera_mode_fixed(c, 956, 440, 1994);
-}
-
-void cam_bbh_leave_front_door(struct Camera *c) {
-    c->doorStatus = DOOR_LEAVING_SPECIAL;
-    cam_bbh_room_1(c);
-}
-
-void cam_bbh_room_2_lower(struct Camera *c) {
-    set_camera_mode_fixed(c, 2591, 400, 1284);
-}
-
-void cam_bbh_room_4(struct Camera *c) {
-    set_camera_mode_fixed(c, 3529, 340, -1384);
-}
-
-void cam_bbh_room_8(struct Camera *c) {
-    set_camera_mode_fixed(c, -500, 740, -1306);
-}
-
-/**
- * In BBH's room 5's library (the first floor room with the vanish cap/boo painting)
- * set the camera mode to fixed and position to (-2172, 200, 675)
- */
-void cam_bbh_room_5_library(struct Camera *c) {
-    set_camera_mode_fixed(c, -2172, 200, 675);
-}
-
-/**
- * In BBH's room 5 (the first floor room with the vanish cap/boo painting)
- * set the camera mode to to the hidden room's position
- * if coming from the library.
- */
-void cam_bbh_room_5_library_to_hidden_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, -2172, 200, 675) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_room_5_hidden_to_library_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, -1542, 320, -307) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_room_5_hidden(struct Camera *c) {
-    c->doorStatus = DOOR_LEAVING_SPECIAL;
-    set_camera_mode_fixed(c, -1542, 320, -307);
-}
-
-void cam_bbh_room_3(struct Camera *c) {
-    set_camera_mode_fixed(c, -1893, 320, 2327);
-}
-
-void cam_bbh_room_7_mr_i(struct Camera *c) {
-    set_camera_mode_fixed(c, 1371, 360, -1302);
-}
-
-void cam_bbh_room_7_mr_i_to_coffins_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, 1371, 360, -1302) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_room_7_coffins_to_mr_i_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, 2115, 260, -772) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_elevator_room_lower(struct Camera *c) {
-    c->doorStatus = DOOR_LEAVING_SPECIAL;
-    set_camera_mode_close_cam(&c->mode);
-}
-
-void cam_bbh_room_0_back_entrance(struct Camera *c) {
-    set_camera_mode_close_cam(&c->mode);
-}
-
-void cam_bbh_elevator(struct Camera *c) {
-    if (c->mode == CAMERA_MODE_FIXED) {
-        set_camera_mode_close_cam(&c->mode);
-        c->pos[1] = -405.f;
-        gLakituState.goalPos[1] = -405.f;
-    }
-}
-
-void cam_bbh_room_12_upper(struct Camera *c) {
-    c->doorStatus = DOOR_LEAVING_SPECIAL;
-    set_camera_mode_fixed(c, -2932, 296, 4429);
-}
-
-void cam_bbh_enter_front_door(struct Camera *c) {
-    set_camera_mode_close_cam(&c->mode);
-}
-
-void cam_bbh_room_2_library(struct Camera *c) {
-    set_camera_mode_fixed(c, 3493, 440, 617);
-}
-
-void cam_bbh_room_2_library_to_trapdoor_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, 3493, 440, 617) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_room_2_trapdoor(struct Camera *c) {
-    set_camera_mode_fixed(c, 3502, 440, 1217);
-}
-
-void cam_bbh_room_2_trapdoor_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, 3502, 440, 1217) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_room_9_attic(struct Camera *c) {
-    set_camera_mode_fixed(c, -670, 460, 372);
-}
-
-void cam_bbh_room_9_attic_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, -670, 460, 372) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_room_9_mr_i_transition(struct Camera *c) {
-    if (set_camera_mode_fixed(c, 131, 380, -263) == 1) {
-        transition_next_state(c, 20);
-    }
-}
-
-void cam_bbh_room_13_balcony(struct Camera *c) {
-    set_camera_mode_fixed(c, 210, 420, 3109);
-}
-
-void cam_bbh_room_0(struct Camera *c) {
-    c->doorStatus = DOOR_LEAVING_SPECIAL;
-    set_camera_mode_fixed(c, -204, 807, 204);
-}
-
-void cam_ccm_enter_slide_shortcut(UNUSED struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_CCM_SLIDE_SHORTCUT;
-}
-
-void cam_ccm_leave_slide_shortcut(UNUSED struct Camera *c) {
-    sStatusFlags &= ~CAM_FLAG_CCM_SLIDE_SHORTCUT;
-}
-
-/**
- * Apply any modes that are triggered by special floor surface types
- */
-u32 surface_type_modes(struct Camera *c) {
-    u32 modeChanged = 0;
-
-    switch (sMarioGeometry.currFloorType) {
-        case SURFACE_CLOSE_CAMERA:
-            transition_to_camera_mode(c, CAMERA_MODE_CLOSE, 90);
-            modeChanged++;
-            break;
-
-        case SURFACE_CAMERA_FREE_ROAM:
-            transition_to_camera_mode(c, CAMERA_MODE_FREE_ROAM, 90);
-            modeChanged++;
-            break;
-
-        case SURFACE_NO_CAM_COL_SLIPPERY:
-            transition_to_camera_mode(c, CAMERA_MODE_CLOSE, 90);
-            modeChanged++;
-            break;
-    }
-    return modeChanged;
-}
-
-/**
- * Set the camera mode to `mode` if Mario is not standing on a special surface
- */
-u32 set_mode_if_not_set_by_surface(struct Camera *c, u8 mode) {
-    u32 modeChanged = surface_type_modes(c);
-
-    if ((modeChanged == 0) && (mode != 0)) {
-        transition_to_camera_mode(c, mode, 90);
-    }
-
-    return modeChanged;
-}
-
-/**
- * Used in THI, check if Mario is standing on any of the special surfaces in that area
- */
-void surface_type_modes_thi(struct Camera *c) {
-    switch (sMarioGeometry.currFloorType) {
-        case SURFACE_CLOSE_CAMERA:
-            if (c->mode != CAMERA_MODE_CLOSE) {
-                transition_to_camera_mode(c, CAMERA_MODE_FREE_ROAM, 90);
-            }
-            break;
-
-        case SURFACE_CAMERA_FREE_ROAM:
-            if (c->mode != CAMERA_MODE_CLOSE) {
-                transition_to_camera_mode(c, CAMERA_MODE_FREE_ROAM, 90);
-            }
-            break;
-
-        case SURFACE_NO_CAM_COL_SLIPPERY:
-            if (c->mode != CAMERA_MODE_CLOSE) {
-                transition_to_camera_mode(c, CAMERA_MODE_FREE_ROAM, 90);
-            }
-            break;
-
-        case SURFACE_CAMERA_8_DIR:
-            transition_to_camera_mode(c, CAMERA_MODE_8_DIRECTIONS, 90);
-            break;
-
-        default:
-            transition_to_camera_mode(c, CAMERA_MODE_RADIAL, 90);
-    }
-}
-
-/**
- * Terminates a list of CameraTriggers.
- */
-#define NULL_TRIGGER                                                                                    \
-    { 0, NULL, 0, 0, 0, 0, 0, 0, 0 }
-
-/**
- * The SL triggers operate camera behavior in front of the snowman who blows air.
- * The first sets a 8 direction mode, while the latter (which encompasses the former)
- * sets free roam mode.
- *
- * This behavior is exploitable, since the ranges assume that Mario must pass through the latter on
- * exit. Using hyperspeed, the earlier area can be directly exited from, keeping the changes it applies.
- */
-struct CameraTrigger sCamSL[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_sl_snowman_head_8dir, 1119, 3584, 1125, 1177, 358, 358, -0x1D27 },
-    // This trigger surrounds the previous one
-    { 1, cam_sl_free_roam, 1119, 3584, 1125, 4096, 4096, 4096, -0x1D27 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The THI triggers are specifically for the tunnel near the start of the Huge Island.
- * The first helps the camera from getting stuck on the starting side, the latter aligns with the
- * tunnel. Both sides achieve their effect by editing the camera yaw.
- */
-struct CameraTrigger sCamTHI[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_thi_move_cam_through_tunnel, -4609, -2969, 6448, 100, 300, 300, 0 },
-    { 1, cam_thi_look_through_tunnel,     -4809, -2969, 6448, 100, 300, 300, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The HMC triggers are mostly for warping the camera below platforms, but the second trigger is used to
- * start the cutscene for entering the CotMC pool.
- */
-struct CameraTrigger sCamHMC[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_hmc_enter_maze, 1996, 102, 0, 205, 100, 205, 0 },
-    { 1, cam_castle_hmc_start_pool_cutscene, 3350, -4689, 4800, 600, 50, 600, 0 },
-    { 1, cam_hmc_elevator_black_hole, -3278, 1236, 1379, 358, 200, 358, 0 },
-    { 1, cam_hmc_elevator_maze_emergency_exit, -2816, 2055, -2560, 358, 200, 358, 0 },
-    { 1, cam_hmc_elevator_lake, -3532, 1543, -7040, 358, 200, 358, 0 },
-    { 1, cam_hmc_elevator_maze, -972, 1543, -7347, 358, 200, 358, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The SSL triggers are for starting the enter pyramid top cutscene,
- * setting close mode in the middle of the pyramid, and setting the boss fight camera mode to outward
- * radial.
- */
-struct CameraTrigger sCamSSL[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_ssl_enter_pyramid_top, -2048, 1080, -1024, 150, 150, 150, 0 },
-    { 2, cam_ssl_pyramid_center, 0, 516, -104, 1248, 916, 2950, 0 },
-    { 2, cam_ssl_pyramid_center, 0, 2500, 256, 515, 5000, 515, 0 },
-    { 2, cam_ssl_boss_room, 0, -1534, -2040, 1000, 800, 1000, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The RR triggers are for changing between fixed and 8 direction mode when entering / leaving the building at
- * the end of the ride.
- */
-struct CameraTrigger sCamRR[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_rr_exit_building_side, -4197, 3819, -3087, 1769, 1490, 342, 0 },
-    { 1, cam_rr_enter_building_side, -4197, 3819, -3771, 769, 490, 342, 0 },
-    { 1, cam_rr_enter_building_window, -5603, 4834, -5209, 300, 600, 591, 0 },
-    { 1, cam_rr_enter_building, -2609, 3730, -5463, 300, 650, 577, 0 },
-    { 1, cam_rr_exit_building_top, -4196, 7343, -5155, 4500, 1000, 4500, 0 },
-    { 1, cam_rr_enter_building, -4196, 6043, -5155, 500, 300, 500, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER,
-};
-
-/**
- * These triggers are unused, but because the first trigger surrounds the BoB tower and activates radial
- * mode (which is called "tower mode" in the patent), it's speculated they belonged to BoB.
- *
- * This table contains the only instance of a CameraTrigger with an area set to -1, and it sets the mode
- * to free_roam when Mario is not walking up the tower.
- */
-struct CameraTrigger sCamBOB[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    {  1, cam_bob_tower, 2468, 2720, -4608, 3263, 1696, 3072, 0 },
-    { -1, cam_bob_default_free_roam, 0, 0, 0, 0, 0, 0, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The CotMC trigger is only used to prevent fix Lakitu in place when Mario exits through the waterfall.
- */
-struct CameraTrigger sCamCotMC[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_cotmc_exit_waterfall, 0, 1500, 3500, 550, 10000, 1500, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The CCM triggers are used to set the flag that says when Mario is in the slide shortcut.
- */
-struct CameraTrigger sCamCCM[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 2, cam_ccm_enter_slide_shortcut, -4846, 2061, 27, 1229, 1342, 396, 0 },
-    { 2, cam_ccm_leave_slide_shortcut, -6412, -3917, -6246, 307, 185, 132, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The Castle triggers are used to set the camera to fixed mode when entering the lobby, and to set it
- * to close mode when leaving it. They also set the mode to spiral staircase.
- *
- * There are two triggers for looking up and down straight staircases when Mario is at the start,
- * and one trigger that starts the enter pool cutscene when Mario enters HMC.
- */
-struct CameraTrigger sCamCastle[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_castle_close_mode, -1100, 657, -1346, 300, 150, 300, 0 },
-    { 1, cam_castle_enter_lobby, -1099, 657, -803, 300, 150, 300, 0 },
-    { 1, cam_castle_close_mode, -2304, -264, -4072, 140, 150, 140, 0 },
-    { 1, cam_castle_close_mode, -2304, 145, -1344, 140, 150, 140, 0 },
-    { 1, cam_castle_enter_lobby, -2304, 145, -802, 140, 150, 140, 0 },
-    //! Sets the camera mode when leaving secret aquarium
-    { 1, cam_castle_close_mode, 2816, 1200, -256, 100, 100, 100, 0 },
-    { 1, cam_castle_close_mode, 256, -161, -4226, 140, 150, 140, 0 },
-    { 1, cam_castle_close_mode, 256, 145, -1344, 140, 150, 140, 0 },
-    { 1, cam_castle_enter_lobby, 256, 145, -802, 140, 150, 140, 0 },
-    { 1, cam_castle_close_mode, -1023, 44, -4870, 140, 150, 140, 0 },
-    { 1, cam_castle_close_mode, -459, 145, -1020, 140, 150, 140, 0x6000 },
-    { 1, cam_castle_enter_lobby, -85, 145, -627, 140, 150, 140, 0 },
-    { 1, cam_castle_close_mode, -1589, 145, -1020, 140, 150, 140, -0x6000 },
-    { 1, cam_castle_enter_lobby, -1963, 145, -627, 140, 150, 140, 0 },
-    { 1, cam_castle_leave_lobby_sliding_door, -2838, 657, -1659, 200, 150, 150, 0x2000 },
-    { 1, cam_castle_enter_lobby_sliding_door, -2319, 512, -1266, 300, 150, 300, 0x2000 },
-    { 1, cam_castle_close_mode, 844, 759, -1657, 40, 150, 40, -0x2000 },
-    { 1, cam_castle_enter_lobby, 442, 759, -1292, 140, 150, 140, -0x2000 },
-    { 2, cam_castle_enter_spiral_stairs, -1000, 657, 1740, 200, 300, 200, 0 },
-    { 2, cam_castle_enter_spiral_stairs, -996, 1348, 1814, 200, 300, 200, 0 },
-    { 2, cam_castle_close_mode, -946, 657, 2721, 50, 150, 50, 0 },
-    { 2, cam_castle_close_mode, -996, 1348, 907, 50, 150, 50, 0 },
-    { 2, cam_castle_close_mode, -997, 1348, 1450, 140, 150, 140, 0 },
-    { 1, cam_castle_close_mode, -4942, 452, -461, 140, 150, 140, 0x4000 },
-    { 1, cam_castle_close_mode, -3393, 350, -793, 140, 150, 140, 0x4000 },
-    { 1, cam_castle_enter_lobby, -2851, 350, -792, 140, 150, 140, 0x4000 },
-    { 1, cam_castle_enter_lobby, 803, 350, -228, 140, 150, 140, -0x4000 },
-    //! Duplicate camera trigger outside JRB door
-    { 1, cam_castle_enter_lobby, 803, 350, -228, 140, 150, 140, -0x4000 },
-    { 1, cam_castle_close_mode, 1345, 350, -229, 140, 150, 140, 0x4000 },
-    { 1, cam_castle_close_mode, -946, -929, 622, 300, 150, 300, 0 },
-    { 2, cam_castle_look_upstairs, -205, 1456, 2508, 210, 928, 718, 0 },
-    { 1, cam_castle_basement_look_downstairs, -1027, -587, -718, 318, 486, 577, 0 },
-    { 1, cam_castle_lobby_entrance, -1023, 376, 1830, 300, 400, 300, 0 },
-    { 3, cam_castle_hmc_start_pool_cutscene, 2485, -1689, -2659, 600, 50, 600, 0 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-/**
- * The BBH triggers are the most complex, they cause the camera to enter fixed mode for each room,
- * transition between rooms, and enter free roam when outside.
- *
- * The triggers are also responsible for warping the camera below platforms.
- */
-struct CameraTrigger sCamBBH[] = {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    { 1, cam_bbh_enter_front_door, 742, 0, 2369, 200, 200, 200, 0 },
-    { 1, cam_bbh_leave_front_door, 741, 0, 1827, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 222, 0, 1458, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 222, 0, 639, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 435, 0, 222, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 1613, 0, 222, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 1827, 0, 1459, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, -495, 819, 1407, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, -495, 819, 640, 250, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 179, 819, 222, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 1613, 819, 222, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 1827, 819, 486, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 1827, 819, 1818, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_2_lower, 2369, 0, 1459, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_2_lower, 3354, 0, 1347, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_2_lower, 2867, 514, 1843, 512, 102, 409, 0 },
-    { 1, cam_bbh_room_4, 3354, 0, 804, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_4, 1613, 0, -320, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_8, 435, 0, -320, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_5_library, -2021, 0, 803, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_5_library, -320, 0, 640, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_5_library_to_hidden_transition, -1536, 358, -254, 716, 363, 102, 0 },
-    { 1, cam_bbh_room_5_hidden_to_library_transition, -1536, 358, -459, 716, 363, 102, 0 },
-    { 1, cam_bbh_room_5_hidden, -1560, 0, -1314, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_3, -320, 0, 1459, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_3, -2021, 0, 1345, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_2_library, 2369, 819, 486, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_2_library, 2369, 1741, 486, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_2_library_to_trapdoor_transition, 2867, 1228, 1174, 716, 414, 102, 0 },
-    { 1, cam_bbh_room_2_trapdoor_transition, 2867, 1228, 1378, 716, 414, 102, 0 },
-    { 1, cam_bbh_room_2_trapdoor, 2369, 819, 1818, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_9_attic, 1829, 1741, 486, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_9_attic, 741, 1741, 1587, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_9_attic_transition, 102, 2048, -191, 100, 310, 307, 0 },
-    { 1, cam_bbh_room_9_mr_i_transition, 409, 2048, -191, 100, 310, 307, 0 },
-    { 1, cam_bbh_room_13_balcony, 742, 1922, 2164, 200, 200, 200, 0 },
-    { 1, cam_bbh_fall_off_roof, 587, 1322, 2677, 1000, 400, 600, 0 },
-    { 1, cam_bbh_room_3, -1037, 819, 1408, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_3, -1970, 1024, 1345, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_8, 179, 819, -320, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_7_mr_i, 1613, 819, -320, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_7_mr_i_to_coffins_transition, 2099, 1228, -819, 102, 414, 716, 0 },
-    { 1, cam_bbh_room_7_coffins_to_mr_i_transition, 2304, 1228, -819, 102, 414, 716, 0 },
-    { 1, cam_bbh_room_6, -1037, 819, 640, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_6, -1970, 1024, 803, 200, 200, 200, 0 },
-    { 1, cam_bbh_room_1, 1827, 819, 1818, 200, 200, 200, 0 },
-    { 1, cam_bbh_fall_into_pool, 2355, -1112, -193, 1228, 500, 1343, 0 },
-    { 1, cam_bbh_fall_into_pool, 2355, -1727, 1410, 1228, 500, 705, 0 },
-    { 1, cam_bbh_elevator_room_lower, 0, -2457, 1827, 250, 200, 250, 0 },
-    { 1, cam_bbh_elevator_room_lower, 0, -2457, 2369, 250, 200, 250, 0 },
-    { 1, cam_bbh_elevator_room_lower, 0, -2457, 4929, 250, 200, 250, 0 },
-    { 1, cam_bbh_elevator_room_lower, 0, -2457, 4387, 250, 200, 250, 0 },
-    { 1, cam_bbh_room_0_back_entrance, 1887, -2457, 204, 250, 200, 250, 0 },
-    { 1, cam_bbh_room_0, 1272, -2457, 204, 250, 200, 250, 0 },
-    { 1, cam_bbh_room_0, -1681, -2457, 204, 250, 200, 250, 0 },
-    { 1, cam_bbh_room_0_back_entrance, -2296, -2457, 204, 250, 200, 250, 0 },
-    { 1, cam_bbh_elevator, -2939, -605, 5367, 800, 100, 800, 0 },
-    { 1, cam_bbh_room_12_upper, -2939, -205, 5367, 300, 100, 300, 0 },
-    { 1, cam_bbh_room_12_upper, -2332, -204, 4714, 250, 200, 250, 0x6000 },
-    { 1, cam_bbh_room_0_back_entrance, -1939, -204, 4340, 250, 200, 250, 0x6000 },
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-    NULL_TRIGGER
-};
-
-#define _ NULL
-#define STUB_LEVEL(_0, _1, _2, _3, _4, _5, _6, _7, cameratable) cameratable,
-#define DEFINE_LEVEL(_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, cameratable) cameratable,
-
-/*
- * This table has an extra 2 levels after the last unknown_38 stub level. What I think
- * the programmer was thinking was that the table is null terminated and so used the
- * level count as a correspondence to the ID of the final level, but the enum represents
- * an ID *after* the last stub level, not before or during it.
- *
- * Each table is terminated with NULL_TRIGGER
- */
-struct CameraTrigger *sCameraTriggers[LEVEL_COUNT + 1] = {
-    NULL,
-    #include "levels/level_defines.h"
-};
-#undef _
-#undef STUB_LEVEL
-#undef DEFINE_LEVEL
 
 struct CutsceneSplinePoint sIntroStartToPipePosition[] = {
     { 0, 0, { 2122, 8762, 9114 } },  { 0, 0, { 2122, 8762, 9114 } },  { 1, 0, { 2122, 7916, 9114 } },
@@ -6156,330 +2628,6 @@ struct CutsceneSplinePoint sEndingLookAtSkyFocus[] = {
 };
 
 /**
- * Activates any CameraTriggers that Mario is inside.
- * Then, applies area-specific processing to the camera, such as setting the default mode, or changing
- * the mode based on the terrain type Mario is standing on.
- *
- * @return the camera's mode after processing, although this is unused in the code
- */
-s16 camera_course_processing(struct Camera *c) {
-    s16 level = gCurrLevelNum;
-    s8 area = gCurrentArea->index;
-    // Bounds iterator
-    u32 b;
-    // Camera trigger's bounding box
-    Vec3f center, bounds;
-    u32 insideBounds = FALSE;
-    u8 oldMode = c->mode;
-
-    if (c->mode == CAMERA_MODE_C_UP) {
-        c->mode = sModeInfo.lastMode;
-    }
-    check_blocking_area_processing(&c->mode);
-    if (level > LEVEL_COUNT + 1) {
-        level = LEVEL_COUNT + 1;
-    }
-
-    if (sCameraTriggers[level] != NULL) {
-        b = 0;
-
-        // Process positional triggers.
-        // All triggered events are called, not just the first one.
-        while (sCameraTriggers[level][b].event != NULL) {
-
-            // Check only the current area's triggers
-            if (sCameraTriggers[level][b].area == area) {
-                // Copy the bounding box into center and bounds
-                vec3f_set(center, sCameraTriggers[level][b].centerX,
-                                  sCameraTriggers[level][b].centerY,
-                                  sCameraTriggers[level][b].centerZ);
-                vec3f_set(bounds, sCameraTriggers[level][b].boundsX,
-                                  sCameraTriggers[level][b].boundsY,
-                                  sCameraTriggers[level][b].boundsZ);
-
-                // Check if Mario is inside the bounds
-                if (is_pos_in_bounds(sMarioCamState->pos, center, bounds,
-                                                   sCameraTriggers[level][b].boundsYaw) == TRUE) {
-                    //! This should be checked before calling is_pos_in_bounds. (It doesn't belong
-                    //! outside the while loop because some events disable area processing)
-                    if (!(sStatusFlags & CAM_FLAG_BLOCK_AREA_PROCESSING)) {
-                        sCameraTriggers[level][b].event(c);
-                        insideBounds = TRUE;
-                    }
-                }
-            }
-
-            if ((sCameraTriggers[level])[b].area == -1) {
-                // Default triggers are only active if Mario is not already inside another trigger
-                if (!insideBounds) {
-                    if (!(sStatusFlags & CAM_FLAG_BLOCK_AREA_PROCESSING)) {
-                        sCameraTriggers[level][b].event(c);
-                    }
-                }
-            }
-
-            b++;
-        }
-    }
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    // Area-specific camera processing
-    if (!(sStatusFlags & CAM_FLAG_BLOCK_AREA_PROCESSING)) {
-        switch (gCurrLevelArea) {
-            case AREA_WF:
-                if (sMarioCamState->action == ACT_RIDING_HOOT) {
-                    transition_to_camera_mode(c, CAMERA_MODE_SLIDE_HOOT, 60);
-                } else {
-                    switch (sMarioGeometry.currFloorType) {
-                        case SURFACE_CAMERA_8_DIR:
-                            transition_to_camera_mode(c, CAMERA_MODE_8_DIRECTIONS, 90);
-                            s8DirModeBaseYaw = DEGREES(90);
-                            break;
-
-                        case SURFACE_BOSS_FIGHT_CAMERA:
-                            if (gCurrActNum == 1) {
-                                set_camera_mode_boss_fight(c);
-                            } else {
-                                set_camera_mode_radial(c, 60);
-                            }
-                            break;
-                        default:
-                            set_camera_mode_radial(c, 60);
-                    }
-                }
-                break;
-
-            case AREA_BBH:
-                // if camera is fixed at bbh_room_13_balcony_camera (but as floats)
-                if (vec3f_compare(sFixedModeBasePosition, 210.f, 420.f, 3109.f) == TRUE) {
-                    if (sMarioCamState->pos[1] < 1800.f) {
-                        transition_to_camera_mode(c, CAMERA_MODE_CLOSE, 30);
-                    }
-                }
-                break;
-
-            case AREA_SSL_PYRAMID:
-                set_mode_if_not_set_by_surface(c, CAMERA_MODE_OUTWARD_RADIAL);
-                break;
-
-            case AREA_SSL_OUTSIDE:
-                set_mode_if_not_set_by_surface(c, CAMERA_MODE_RADIAL);
-                break;
-
-            case AREA_THI_HUGE:
-                break;
-
-            case AREA_THI_TINY:
-                surface_type_modes_thi(c);
-                break;
-
-            case AREA_TTC:
-                set_mode_if_not_set_by_surface(c, CAMERA_MODE_OUTWARD_RADIAL);
-                break;
-
-            case AREA_BOB:
-                if (set_mode_if_not_set_by_surface(c, CAMERA_MODE_NONE) == 0) {
-                    if (sMarioGeometry.currFloorType == SURFACE_BOSS_FIGHT_CAMERA) {
-                        set_camera_mode_boss_fight(c);
-                    } else {
-                        if (c->mode == CAMERA_MODE_CLOSE) {
-                            transition_to_camera_mode(c, CAMERA_MODE_RADIAL, 60);
-                        } else {
-                            set_camera_mode_radial(c, 60);
-                        }
-                    }
-                }
-                break;
-
-            case AREA_WDW:
-                c->defMode = wdw_is_downtown(sMarioCamState->pos) ? CAMERA_MODE_CLOSE : CAMERA_MODE_RADIAL;
-                set_mode_if_not_set_by_surface(c, c->defMode);
-                break;
-
-            case AREA_DDD:
-                if (sMarioCamState->pos[0] < DDD_DOCK_ENTRANCE_X) {
-                    set_mode_if_not_set_by_surface(c, CAMERA_MODE_OUTWARD_RADIAL);
-                    break;
-                }
-                if ((c->mode != CAMERA_MODE_BEHIND_MARIO)
-                    && (c->mode != CAMERA_MODE_WATER_SURFACE)) {
-                    if (((sMarioCamState->action & ACT_FLAG_ON_POLE) != 0)
-                        || (sMarioGeometry.currFloorHeight > 800.f)) {
-                        transition_to_camera_mode(c, CAMERA_MODE_8_DIRECTIONS, 60);
-
-                    } else {
-                        if (sMarioCamState->pos[1] < 800.f) {
-                            transition_to_camera_mode(c, CAMERA_MODE_FREE_ROAM, 60);
-                        }
-                    }
-                }
-                c->defMode = CAMERA_MODE_FREE_ROAM;
-                break;
-        }
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-
-    sStatusFlags &= ~CAM_FLAG_BLOCK_AREA_PROCESSING;
-    if (oldMode == CAMERA_MODE_C_UP) {
-        sModeInfo.lastMode = c->mode;
-        c->mode = oldMode;
-    }
-    return c->mode;
-}
-
-/**
- * Move `pos` between the nearest floor and ceiling
- */
-void resolve_geometry_collisions(Vec3f pos) {
-    struct Surface *surf;
-
-    f32_find_wall_collision(&pos[0], &pos[1], &pos[2], 0.f, 100.f);
-    f32 floorY = find_floor(pos[0], pos[1] + 50.f, pos[2], &surf);
-    f32 ceilY = find_ceil(pos[0], pos[1] - 50.f, pos[2], &surf);
-
-    if ((FLOOR_LOWER_LIMIT != floorY) && (CELL_HEIGHT_LIMIT == ceilY)) {
-        if (pos[1] < (floorY += 125.f)) {
-            pos[1] = floorY;
-        }
-    }
-
-    if ((FLOOR_LOWER_LIMIT == floorY) && (CELL_HEIGHT_LIMIT != ceilY)) {
-        if (pos[1] > (ceilY -= 125.f)) {
-            pos[1] = ceilY;
-        }
-    }
-
-    if ((FLOOR_LOWER_LIMIT != floorY) && (CELL_HEIGHT_LIMIT != ceilY)) {
-        floorY += 125.f;
-        ceilY -= 125.f;
-
-        if ((pos[1] <= floorY) && (pos[1] < ceilY)) {
-            pos[1] = floorY;
-        }
-        if ((pos[1] > floorY) && (pos[1] >= ceilY)) {
-            pos[1] = ceilY;
-        }
-        if ((pos[1] <= floorY) && (pos[1] >= ceilY)) {
-            pos[1] = (floorY + ceilY) * 0.5f;
-        }
-    }
-}
-
-/**
- * Checks for any walls obstructing Mario from view, and calculates a new yaw that the camera should
- * rotate towards.
- *
- * @param[out] avoidYaw the angle (from Mario) that the camera should rotate towards to avoid the wall.
- *                      The camera then approaches avoidYaw until Mario is no longer obstructed.
- *                      avoidYaw is always parallel to the wall.
- * @param yawRange      how wide of an arc to check for walls obscuring Mario.
- *
- * @return 3 if a wall is covering Mario, 1 if a wall is only near the camera.
- */
-s32 rotate_camera_around_walls(UNUSED struct Camera *c, Vec3f cPos, s16 *avoidYaw, s16 yawRange) {
-    struct SurfaceContact wall;
-    Vec3f sample, pos;
-    f32 dummyDist, checkDist;
-    f32 coarseRadius;
-    f32 fineRadius;
-    s16 wallYaw, horWallNorm;
-    s16 dummyPitch;
-    // The yaw of the vector from Mario to the camera.
-    s16 yawFromMario;
-    s32 status = 0;
-    /// The current iteration. The algorithm takes 8 equal steps from Mario back to the camera.
-    s32 step = 0;
-
-    vec3f_get_dist_and_angle(sMarioCamState->pos, cPos, &dummyDist, &dummyPitch, &yawFromMario);
-    sStatusFlags &= ~CAM_FLAG_CAM_NEAR_WALL;
-    // The distance from Mario to Lakitu
-    checkDist = 0.0f;
-    /// The radius used to find potential walls to avoid.
-    /// @bug Increases to 250.f, but the max collision radius is 200.f
-    coarseRadius = 150.0f;
-    /// This only increases when there is a wall collision found in the coarse pass
-    fineRadius = 100.0f;
-
-    for (step = 0; step < 8; step++) {
-        // Start at Mario, move backwards to Lakitu's position
-        for (s32 i = 0; i < 3; i++) sample[i] = lerpf(sMarioCamState->pos[i], cPos[i], checkDist);
-        vec3_copy(pos, sample);
-        s32 nearWall = resolve_wall_sphere(pos, gVec3fY, 100.0f, coarseRadius, 1.0f, &wall);
-        camera_approach_f32_symmetric_bool(&coarseRadius, 250.f, 30.f);
-        if (nearWall) {
-            // If we're over halfway from Mario to Lakitu, then there's a wall near the camera, but
-            // not necessarily obstructing Mario
-            if (step >= 5) {
-                sStatusFlags |= CAM_FLAG_CAM_NEAR_WALL;
-                if (status <= 0) {
-                    status = 1;
-                    wallYaw = SURFACE_YAW(&wall) + DEGREES(90);
-                    // Calculate the avoid direction. The function returns the opposite direction so add 180
-                    // degrees.
-                    *avoidYaw = calc_avoid_yaw(yawFromMario, wallYaw) + DEGREES(180);
-                }
-            }
-
-            vec3_copy(pos, sample);
-            s32 blocked = resolve_wall_sphere(pos, gVec3fY, 100.0f, fineRadius, 1.0f, &wall);
-            camera_approach_f32_symmetric_bool(&fineRadius, 200.f, 20.f);
-            if (blocked) {
-                horWallNorm = SURFACE_YAW(&wall);
-                wallYaw = horWallNorm + DEGREES(90);
-                // If Mario would be blocked by the surface, then avoid it
-                if ((is_range_behind_surface(sMarioCamState->pos, cPos, wall.surface, yawRange, SURFACE_WALL_MISC) == 0)
-                    && is_mario_behind_surface(c, wall.surface)
-                    && !is_surf_within_bounding_box(wall.surface, -1.f, 150.f, -1.f)) {
-                    // Calculate the avoid direction. The function returns the opposite direction so add 180
-                    // degrees.
-                    *avoidYaw = calc_avoid_yaw(yawFromMario, wallYaw) + DEGREES(180);
-                    camera_approach_s16_symmetric_bool(avoidYaw, horWallNorm, yawRange);
-                    status = 3;
-                    step = 8;
-                }
-            }
-        }
-        checkDist += 0.125f;
-    }
-
-    return status;
-}
-
-/**
- * Stores type and height of the nearest floor and ceiling to Mario in `pg`
- *
- * Note: Also finds the water level, but waterHeight is unused
- */
-void find_mario_floor_and_ceil(struct PlayerGeometry *pg) {
-    struct Surface *surf;
-    s32 tempCollisionFlags = gCollisionFlags;
-    gCollisionFlags |= COLLISION_FLAG_CAMERA;
-
-    if (find_floor(sMarioCamState->pos[0], sMarioCamState->pos[1] + 10.f,
-                   sMarioCamState->pos[2], &surf) != FLOOR_LOWER_LIMIT) {
-        pg->currFloorType = surf->type;
-    } else {
-        pg->currFloorType = SURFACE_NULL;
-    }
-
-    if (find_ceil(sMarioCamState->pos[0], sMarioCamState->pos[1] - 10.f,
-                  sMarioCamState->pos[2], &surf) != CELL_HEIGHT_LIMIT) {
-        pg->currCeilType = surf->type;
-    } else {
-        pg->currCeilType = 0;
-    }
-
-    gCollisionFlags &= ~COLLISION_FLAG_CAMERA;
-    pg->currFloorHeight = find_floor(sMarioCamState->pos[0],
-                                     sMarioCamState->pos[1] + 10.f,
-                                     sMarioCamState->pos[2], &pg->currFloor);
-    pg->currCeilHeight = find_ceil(sMarioCamState->pos[0],
-                                   sMarioCamState->pos[1] - 10.f,
-                                   sMarioCamState->pos[2], &pg->currCeil);
-    pg->waterHeight = find_water_level(sMarioCamState->pos[0], sMarioCamState->pos[1], sMarioCamState->pos[2]);
-    gCollisionFlags = tempCollisionFlags;
-}
-
-/**
  * Start a cutscene focusing on an object
  * This will play if nothing else happened in the same frame, like exiting or warping.
  */
@@ -6558,7 +2706,9 @@ s16 cutscene_object(u8 cutscene, struct Object *obj) {
  * Update the camera's yaw and nextYaw. This is called from cutscenes to ignore the camera mode's yaw.
  */
 void update_camera_yaw(struct Camera *c) {
-    c->nextYaw = calculate_yaw(c->focus, c->pos);
+    f32 dist;
+    s16 pitch;
+    camera_orbit_angles(c, c->focus, c->pos, &dist, &pitch, &c->nextYaw);
     c->yaw = c->nextYaw;
 }
 
@@ -6578,34 +2728,6 @@ void cap_switch_save(UNUSED s16 param) {
     save_file_do_save(gCurrSaveFileNum - 1);
 }
 
-void init_spline_point(struct CutsceneSplinePoint *splinePoint, s8 index, u8 speed, Vec3s point) {
-    splinePoint->index = index;
-    splinePoint->speed = speed;
-    vec3s_copy(splinePoint->point, point);
-}
-
-// HACKERSM64_DO: (Scrub C)
-void copy_spline_segment(struct CutsceneSplinePoint dst[], struct CutsceneSplinePoint src[]) {
-    s32 j = 0;
-    s32 i = 0;
-
-    init_spline_point(&dst[i], src[j].index, src[j].speed, src[j].point);
-    i++;
-    do {
-        do {
-            init_spline_point(&dst[i], src[j].index, src[j].speed, src[j].point);
-            i++;
-            j++;
-        } while (src[j].index != -1);
-    } while (j > 16);
-
-    // Create the end of the spline by duplicating the last point
-    init_spline_point(&dst[i + 0],  0, src[j].speed, src[j].point);
-    init_spline_point(&dst[i + 1],  0,            0, src[j].point);
-    init_spline_point(&dst[i + 2],  0,            0, src[j].point);
-    init_spline_point(&dst[i + 3], -1,            0, src[j].point);
-}
-
 /**
  * Triggers Mario to enter a dialog state. This is used to make Mario look at the focus of a cutscene,
  * for example, bowser.
@@ -6620,23 +2742,6 @@ s16 cutscene_common_set_dialog_state(s32 state) {
         timer = CUTSCENE_LOOP;
     }
     return timer;
-}
-
-/// Unused SSL cutscene?
-static UNUSED void unused_cutscene_mario_dialog_looking_down(UNUSED struct Camera *c) {
-    gCutsceneTimer = cutscene_common_set_dialog_state(MARIO_DIALOG_LOOK_DOWN);
-}
-
-/**
- * Cause Mario to enter the normal dialog state.
- */
-static void cutscene_mario_dialog(UNUSED struct Camera *c) {
-    gCutsceneTimer = cutscene_common_set_dialog_state(MARIO_DIALOG_LOOK_FRONT);
-}
-
-/// Unused SSL cutscene?
-static UNUSED void unused_cutscene_mario_dialog_looking_up(UNUSED struct Camera *c) {
-    gCutsceneTimer = cutscene_common_set_dialog_state(MARIO_DIALOG_LOOK_UP);
 }
 
 /**
@@ -6797,11 +2902,6 @@ void rotate_and_move_vec3f(Vec3f to, Vec3f from, f32 incDist, s16 incPitch, s16 
     vec3f_set_dist_and_angle(from, to, dist, pitch, yaw);
 }
 
-void set_flag_post_door(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_BEHIND_MARIO_POST_DOOR;
-    sCameraYawAfterDoorCutscene = calculate_yaw(c->focus, c->pos);
-}
-
 void cutscene_soften_music(UNUSED struct Camera *c) {
     seq_player_lower_volume(SEQ_PLAYER_LEVEL, 60, 40);
 }
@@ -6810,10 +2910,7 @@ void cutscene_unsoften_music(UNUSED struct Camera *c) {
     seq_player_unlower_volume(SEQ_PLAYER_LEVEL, 60);
 }
 
-void cutscene_unused_start(UNUSED struct Camera *c) {
-}
-
-void cutscene_unused_loop(UNUSED struct Camera *c) {
+static void cutscene_hold(UNUSED struct Camera *c) {
 }
 
 /**
@@ -7273,24 +3370,6 @@ void cutscene_dance_move_to_mario(struct Camera *c) {
     vec3f_set_dist_and_angle(sMarioCamState->pos, c->pos, dist, pitch, yaw);
 }
 
-void cutscene_dance_rotate(struct Camera *c) {
-    rotate_and_move_vec3f(c->pos, sMarioCamState->pos, 0, 0, 0x200);
-}
-
-void cutscene_dance_rotate_move_back(struct Camera *c) {
-    rotate_and_move_vec3f(c->pos, sMarioCamState->pos, -15.f, 0, 0);
-}
-
-void cutscene_dance_rotate_move_towards_mario(struct Camera *c) {
-    rotate_and_move_vec3f(c->pos, sMarioCamState->pos, 20.f, 0, 0);
-}
-
-/**
- * Speculated to be dance-related due to its proximity to the other dance functions
- */
-UNUSED static void cutscene_dance_unused(UNUSED struct Camera *c) {
-}
-
 /**
  * Slowly turn to the point 100 units in front of Mario
  */
@@ -7298,23 +3377,11 @@ void cutscene_dance_default_focus_mario(struct Camera *c) {
     focus_in_front_of_mario(c, -100.f, 0.2f);
 }
 
-/**
- * Focus twice as far away as default dance, and move faster.
- */
-void cutscene_dance_rotate_focus_mario(struct Camera *c) {
-    focus_in_front_of_mario(c, -200.f, 0.03f);
-}
-
 void cutscene_dance_shake_fov(UNUSED struct Camera *c) {
     set_fov_shake(0x200, 0x28, 0x8000);
 }
 
-/**
- * Handles both the default and rotate dance cutscenes.
- * In the default dance: the camera moves closer to Mario, then stays in place.
- * In the rotate dance: the camera moves closer and rotates clockwise around Mario.
- */
-void cutscene_dance_default_rotate(struct Camera *c) {
+void cutscene_dance_default(struct Camera *c) {
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
     sYawSpeed = 0;
     set_fov_function(CAM_FOV_DEFAULT);
@@ -7323,65 +3390,17 @@ void cutscene_dance_default_rotate(struct Camera *c) {
     // Shake the camera on the 4th beat of the music, when Mario gives the peace sign.
     cutscene_event(cutscene_dance_shake_fov, c, 40, 40);
 
-    if (c->cutscene != CUTSCENE_DANCE_DEFAULT) { // CUTSCENE_DANCE_ROTATE
-        cutscene_event(cutscene_dance_rotate_focus_mario, c, 75, 102);
-        cutscene_event(cutscene_dance_rotate, c, 50, -1);
-        // These two functions move the camera away and then towards Mario.
-        cutscene_event(cutscene_dance_rotate_move_back, c, 50, 80);
-        cutscene_event(cutscene_dance_rotate_move_towards_mario, c, 70, 90);
-    } else {
-        // secret star, 100 coin star, or bowser red coin star.
-        if ((sMarioCamState->action != ACT_STAR_DANCE_NO_EXIT)
-            && (sMarioCamState->action != ACT_STAR_DANCE_WATER)
-            && (sMarioCamState->action != ACT_STAR_DANCE_EXIT)) {
-            gCutsceneTimer = CUTSCENE_STOP;
-            c->cutscene = 0;
-            transition_next_state(c, 20);
-            sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
-        }
+    if ((sMarioCamState->action != ACT_STAR_DANCE_NO_EXIT)
+        && (sMarioCamState->action != ACT_STAR_DANCE_WATER)
+        && (sMarioCamState->action != ACT_STAR_DANCE_EXIT)) {
+        gCutsceneTimer = CUTSCENE_STOP;
+        c->cutscene = 0;
+        transition_next_state(c, 20);
     }
 }
 
-/**
- * If the camera's yaw is out of the range of `absYaw` +- `yawMax`, then set the yaw to `absYaw`
- */
-void star_dance_bound_yaw(struct Camera *c, s16 absYaw, s16 yawMax) {
-    s16 yaw;
-
-    vec3f_get_yaw(sMarioCamState->pos, c->pos, &yaw);
-    s16 yawFromAbs = yaw - absYaw;
-
-    // Because angles are s16, this checks if yaw is negative
-    if ((yawFromAbs & 0x8000) != 0) {
-        yawFromAbs = -yawFromAbs;
-    }
-    if (yawFromAbs > yawMax) {
-        yaw = absYaw;
-        c->nextYaw = yaw;
-        c->yaw = yaw;
-    }
-}
-
-/**
- * Start the closeup dance cutscene by restricting the camera's yaw in certain areas.
- * Store the camera's focus in cvar9.
- */
 void cutscene_dance_closeup_start(struct Camera *c) {
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if ((gLastCompletedStarNum == 4) && (gCurrCourseNum == COURSE_JRB)) {
-        star_dance_bound_yaw(c, 0x0, 0x4000);
-    }
-    if ((gLastCompletedStarNum == 1) && (gCurrCourseNum == COURSE_DDD)) {
-        star_dance_bound_yaw(c, 0x8000, 0x5000);
-    }
-    if ((gLastCompletedStarNum == 5) && (gCurrCourseNum == COURSE_WDW)) {
-        star_dance_bound_yaw(c, 0x8000, 0x800);
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-
     vec3f_copy(sCutsceneVars[9].point, c->focus);
-    //! cvar8 is unused in the closeup cutscene
-    sCutsceneVars[8].angle[0] = 0x2000;
 }
 
 /**
@@ -7401,16 +3420,9 @@ void cutscene_dance_closeup_focus_mario(struct Camera *c) {
 void cutscene_dance_closeup_fly_above(struct Camera *c) {
     s16 pitch, yaw;
     f32 dist;
-    s16 goalPitch = 0x1800;
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if ((gLastCompletedStarNum == 6 && gCurrCourseNum == COURSE_SL) ||
-        (gLastCompletedStarNum == 4 && gCurrCourseNum == COURSE_TTC)) {
-        goalPitch = 0x800;
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
     vec3f_get_dist_and_angle(sMarioCamState->pos, c->pos, &dist, &pitch, &yaw);
     approach_f32_asymptotic_bool(&dist, 800.f, 0.05f);
-    approach_s16_asymptotic_bool(&pitch, goalPitch, 16);
+    approach_s16_asymptotic_bool(&pitch, 0x1800, 16);
     approach_s16_asymptotic_bool(&yaw, c->yaw, 8);
     vec3f_set_dist_and_angle(sMarioCamState->pos, c->pos, dist, pitch, yaw);
 }
@@ -7448,119 +3460,13 @@ void cutscene_dance_closeup_shake_fov(UNUSED struct Camera *c) {
  */
 void cutscene_dance_closeup(struct Camera *c) {
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-
-    if (sMarioCamState->action == ACT_STAR_DANCE_WATER) {
-        cutscene_event(cutscene_dance_closeup_start, c, 0, 0);
-        cutscene_event(cutscene_dance_closeup_focus_mario, c, 0, -1);
-        cutscene_event(cutscene_dance_closeup_fly_above, c, 0, 62);
-        cutscene_event(cutscene_dance_closeup_fly_closer, c, 63, -1);
-        cutscene_event(cutscene_dance_closeup_zoom, c, 63, 63);
-        cutscene_event(cutscene_dance_closeup_shake_fov, c, 70, 70);
-    } else {
-        cutscene_event(cutscene_dance_closeup_start, c, 0, 0);
-        cutscene_event(cutscene_dance_closeup_focus_mario, c, 0, -1);
-        // Almost twice as fast as under water
-        cutscene_event(cutscene_dance_closeup_fly_above, c, 0, 32);
-        cutscene_event(cutscene_dance_closeup_fly_closer, c, 33, -1);
-        cutscene_event(cutscene_dance_closeup_zoom, c, 33, 33);
-        cutscene_event(cutscene_dance_closeup_shake_fov, c, 40, 40);
-    }
+    cutscene_event(cutscene_dance_closeup_start, c, 0, 0);
+    cutscene_event(cutscene_dance_closeup_focus_mario, c, 0, -1);
+    cutscene_event(cutscene_dance_closeup_fly_above, c, 0, 62);
+    cutscene_event(cutscene_dance_closeup_fly_closer, c, 63, -1);
+    cutscene_event(cutscene_dance_closeup_zoom, c, 63, 63);
+    cutscene_event(cutscene_dance_closeup_shake_fov, c, 70, 70);
     set_handheld_shake(HAND_CAM_SHAKE_CUTSCENE);
-}
-
-/**
- * cvar8.point[2] is the amount to increase distance from Mario
- */
-void cutscene_dance_fly_away_start(struct Camera *c) {
-    Vec3f areaCenter;
-
-    vec3f_copy(sCutsceneVars[9].point, c->focus);
-    sCutsceneVars[8].point[2] = 65.f;
-
-    if (c->mode == CAMERA_MODE_RADIAL) {
-        vec3f_set(areaCenter, c->areaCenX, c->areaCenY, c->areaCenZ);
-        c->yaw = calculate_yaw(areaCenter, c->pos);
-        c->nextYaw = c->yaw;
-    }
-
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    // Restrict the camera yaw in tight spaces
-    if ((gLastCompletedStarNum == 6) && (gCurrCourseNum == COURSE_CCM)) {
-        star_dance_bound_yaw(c, 0x5600, 0x800);
-    }
-    if ((gLastCompletedStarNum == 2) && (gCurrCourseNum == COURSE_TTM)) {
-        star_dance_bound_yaw(c, 0x0,    0x800);
-    }
-    if ((gLastCompletedStarNum == 1) && (gCurrCourseNum == COURSE_SL)) {
-        star_dance_bound_yaw(c, 0x2000, 0x800);
-    }
-    if ((gLastCompletedStarNum == 3) && (gCurrCourseNum == COURSE_RR)) {
-        star_dance_bound_yaw(c, 0x0,    0x800);
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-}
-
-void cutscene_dance_fly_away_approach_mario(struct Camera *c) {
-    s16 pitch, yaw;
-    f32 dist;
-
-    vec3f_get_dist_and_angle(sMarioCamState->pos, c->pos, &dist, &pitch, &yaw);
-    approach_f32_asymptotic_bool(&dist, 600.f, 0.3f);
-    approach_s16_asymptotic_bool(&pitch, 0x1000, 16);
-    approach_s16_asymptotic_bool(&yaw, c->yaw, 8);
-    vec3f_set_dist_and_angle(sMarioCamState->pos, c->pos, dist, pitch, yaw);
-}
-
-void cutscene_dance_fly_away_focus_mario(struct Camera *c) {
-    Vec3f marioPos;
-
-    vec3f_set(marioPos, sMarioCamState->pos[0], sMarioCamState->pos[1] + 125.f, sMarioCamState->pos[2]);
-    approach_vec3f_asymptotic(sCutsceneVars[9].point, marioPos, 0.2f, 0.2f, 0.2f);
-    vec3f_copy(c->focus, sCutsceneVars[9].point);
-}
-
-/**
- * Slowly pan the camera downwards and to the camera's right, using cvar9's angle.
- */
-void cutscene_pan_cvar9(struct Camera *c) {
-    vec3f_copy(c->focus, sCutsceneVars[9].point);
-    sCutsceneVars[9].angle[0] -= 29;
-    sCutsceneVars[9].angle[1] += 29;
-    pan_camera(c, sCutsceneVars[9].angle[0], sCutsceneVars[9].angle[1]);
-}
-
-/**
- * Move backwards and rotate slowly around Mario.
- */
-void cutscene_dance_fly_rotate_around_mario(struct Camera *c) {
-    cutscene_pan_cvar9(c);
-    rotate_and_move_vec3f(c->pos, sMarioCamState->pos, sCutsceneVars[8].point[2], 0, 0);
-}
-
-/**
- * Rotate quickly while Lakitu flies up.
- */
-void cutscene_dance_fly_away_rotate_while_flying(struct Camera *c) {
-    rotate_and_move_vec3f(c->pos, sMarioCamState->pos, 0, 0, 0x80);
-}
-
-void cutscene_dance_fly_away_shake_fov(UNUSED struct Camera *c) {
-    set_fov_shake(0x400, 0x30, 0x8000);
-}
-
-/**
- * After collecting the star, Lakitu flies upwards out of the course.
- */
-void cutscene_dance_fly_away(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-    cutscene_event(cutscene_dance_fly_away_start, c, 0, 0);
-    cutscene_event(cutscene_dance_fly_away_focus_mario, c, 0, 30);
-    cutscene_event(cutscene_dance_fly_away_approach_mario, c, 0, 30);
-    cutscene_event(cutscene_dance_fly_rotate_around_mario, c, 55, 124);
-    cutscene_event(cutscene_dance_fly_away_rotate_while_flying, c, 55, 124);
-    cutscene_event(cutscene_dance_fly_away_shake_fov, c, 40, 40);
-    set_fov_function(CAM_FOV_DEFAULT);
-    set_handheld_shake(HAND_CAM_SHAKE_STAR_DANCE);
 }
 
 /**
@@ -7647,14 +3553,11 @@ void cutscene_bowser_area_start_bowser_walking(UNUSED struct Camera *c) {
 
 /**
  * Offset the camera from bowser using cvar2 and cvar3
- * @bug cvar2.point is (0,0,0) on the first frame, but because of the warp transition, this behavior
- *      isn't seen. After the first frame, cvar2.point is bowser's position.
  */
 void cutscene_bowser_arena_set_pos(struct Camera *c) {
+    vec3f_copy(sCutsceneVars[2].point, &gSecondCameraFocus->oPosVec);
     vec3f_set_dist_and_angle(sCutsceneVars[2].point, c->pos, sCutsceneVars[3].point[2],
-                                  sCutsceneVars[3].angle[0], sCutsceneVars[3].angle[1]);
-    vec3f_set(sCutsceneVars[2].point, gSecondCameraFocus->oPosX, gSecondCameraFocus->oPosY,
-              gSecondCameraFocus->oPosZ);
+                             sCutsceneVars[3].angle[0], sCutsceneVars[3].angle[1]);
 }
 
 /**
@@ -7693,7 +3596,7 @@ void cutscene_bowser_arena_pan_left(UNUSED struct Camera *c) {
 }
 
 /**
- * Duplicate of cutscene_mario_dialog().
+ * Wait for Mario to face Bowser.
  */
 void cutscene_bowser_arena_mario_dialog(UNUSED struct Camera *c) {
     cutscene_common_set_dialog_state(MARIO_DIALOG_LOOK_FRONT);
@@ -7715,10 +3618,6 @@ void cutscene_bowser_arena_start(struct Camera *c) {
     sCutsceneVars[3].angle[1] = gSecondCameraFocus->oMoveAngleYaw - DEGREES(45);
     sCutsceneVars[3].angle[0] = 0xD90;
 
-    //! Tricky math: Bowser starts at (0, 307, -1000), with a moveAngle of (0,0,0). A sane person would
-    //! expect this offset to move the focus to (0, 427, -1800).
-    //! BUT because offset_rotated() flips the Z direction (to match sm64's coordinate system), this
-    //! offset actually moves the focus to (0, 427, -200)
     vec3f_set(sCutsceneVars[0].point, 0.f, 120.f, -800.f);
     vec3s_set(sCutsceneVars[2].angle, gSecondCameraFocus->oMoveAnglePitch,
               gSecondCameraFocus->oMoveAngleYaw, gSecondCameraFocus->oMoveAngleRoll);
@@ -7734,14 +3633,14 @@ void cutscene_bowser_arena_start(struct Camera *c) {
 void bowser_fight_intro_dialog(UNUSED struct Camera *c) {
     s16 dialog;
 
-    switch (gCurrLevelNum) {
-        case LEVEL_BOWSER_1:
+    switch (gSecondCameraFocus->oBehParams2ndByte) {
+        case BOWSER_BP_BITDW:
             dialog = DIALOG_067;
             break;
-        case LEVEL_BOWSER_2:
+        case BOWSER_BP_BITFS:
             dialog = DIALOG_092;
             break;
-        default: // LEVEL_BOWSER_3
+        default:
             dialog = DIALOG_093;
     }
 
@@ -7766,8 +3665,6 @@ void cutscene_bowser_arena_end(struct Camera *c) {
     cutscene_stop_dialog(c);
     c->cutscene = 0;
     transition_next_state(c, 20);
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
-    sModeOffsetYaw = sMarioCamState->faceAngle[1] + DEGREES(90);
     gSecondCameraFocus->oBowserCamAct = BOWSER_CAM_ACT_END;
 }
 
@@ -7807,20 +3704,9 @@ void cutscene_star_spawn_focus_star(struct Camera *c) {
 
     if (gCutsceneFocus != NULL) {
         obj_sphere_center(gCutsceneFocus, &gCutsceneFocus->oPosVec, gCutsceneFocus->hitboxOffset, starPos);
-        starPos[1] += gCutsceneFocus->hitboxRadius;
+        obj_offset_up(gCutsceneFocus, starPos, starPos, gCutsceneFocus->hitboxRadius);
         approach_vec3f_asymptotic(c->focus, starPos, 0.1f, 0.1f, 0.1f);
     }
-}
-
-/**
- * Use boss fight mode's update function to move the focus back.
- */
-void cutscene_star_spawn_update_boss_fight(struct Camera *c) {
-    Vec3f pos, focus;
-
-    update_boss_fight_camera(c, focus, pos);
-    approach_vec3f_asymptotic(c->focus, focus, 0.2f, 0.2f, 0.2f);
-    approach_vec3f_asymptotic(c->pos,     pos, 0.2f, 0.2f, 0.2f);
 }
 
 /**
@@ -7849,67 +3735,14 @@ void cutscene_star_spawn(struct Camera *c) {
  * Move the camera back to Mario.
  */
 void cutscene_star_spawn_back(struct Camera *c) {
-    if ((c->mode == CAMERA_MODE_BOSS_FIGHT) && (set_cam_angle(0) == CAM_ANGLE_LAKITU)) {
-        cutscene_event(cutscene_star_spawn_update_boss_fight, c, 0, -1);
-    } else {
-        cutscene_event(cutscene_star_spawn_fly_back, c, 0, 0);
-    }
-
+    cutscene_event(cutscene_star_spawn_fly_back, c, 0, 0);
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
 }
 
 void cutscene_star_spawn_end(struct Camera *c) {
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
     gCutsceneTimer = CUTSCENE_STOP;
     c->cutscene = 0;
-}
-
-void cutscene_exit_waterfall_warp(struct Camera *c) {
-    //! hardcoded position
-    vec3f_set(c->pos, -3899.f, 39.f, -5671.f);
-}
-
-/**
- * Look at Mario, used by cutscenes that play when Mario exits a course to castle grounds.
- */
-void cutscene_exit_to_castle_grounds_focus_mario(struct Camera *c) {
-    vec3f_copy(c->focus, sMarioCamState->pos);
-    c->focus[1] = c->pos[1] + (sMarioCamState->pos[1] + 125.f - c->pos[1]) * 0.5f;
-    approach_vec3f_asymptotic(c->focus, sMarioCamState->pos, 0.05f, 0.4f, 0.05f);
-}
-
-/**
- * Cutscene that plays when Mario leaves CotMC through the waterfall.
- */
-void cutscene_exit_waterfall(struct Camera *c) {
-    cutscene_event(cutscene_exit_waterfall_warp, c, 0, 0);
-    cutscene_event(cutscene_exit_to_castle_grounds_focus_mario, c, 0, -1);
-    update_camera_yaw(c);
-}
-
-/**
- * End the cutscene, used by cutscenes that play when Mario exits a course to castle grounds.
- */
-void cutscene_exit_to_castle_grounds_end(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-    gCutsceneTimer = CUTSCENE_STOP;
-    c->cutscene = 0;
-    update_camera_yaw(c);
-}
-
-void cutscene_exit_fall_to_castle_grounds_warp(struct Camera *c) {
-    //! hardcoded position
-    vec3f_set(c->pos, 5830.f, 32.f, 3985.f);
-}
-
-/**
- * Cutscene that plays when Mario falls from WMOTR.
- */
-void cutscene_exit_fall_to_castle_grounds(struct Camera *c) {
-    cutscene_event(cutscene_exit_fall_to_castle_grounds_warp, c, 0, 0);
-    cutscene_event(cutscene_exit_to_castle_grounds_focus_mario, c, 0, -1);
-    update_camera_yaw(c);
 }
 
 /**
@@ -8026,12 +3859,6 @@ void cutscene_goto_cvar_pos(struct Camera *c, f32 goalDist, s16 goalPitch, s16 r
         nextPitch = goalPitch;
         vec3f_copy(sCutsceneVars[0].point, sCutsceneVars[3].point);
         sStatusFlags &= ~CAM_FLAG_SMOOTH_MOVEMENT;
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-        if (gCurrLevelNum == LEVEL_TTM) {
-            nextYaw = atan2s(sCutsceneVars[3].point[2] - c->areaCenZ,
-                             sCutsceneVars[3].point[0] - c->areaCenX);
-        }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
     } else {
         if (c->cutscene == CUTSCENE_PREPARE_CANNON) {
             vec3f_get_dist_and_angle(c->pos, sCutsceneVars[0].point, &curDist, &curPitch, &curYaw);
@@ -8204,23 +4031,23 @@ void cutscene_death_stomach(struct Camera *c) {
     set_handheld_shake(HAND_CAM_SHAKE_CUTSCENE);
 }
 
-void cutscene_bbh_death_start(struct Camera *c) {
+void cutscene_death_on_back_start(struct Camera *c) {
     Vec3f dir = { 0, 40.f, 60.f };
 
     offset_rotated(sCutsceneVars[3].point, sMarioCamState->pos, dir, sMarioCamState->faceAngle);
     vec3f_copy(sCutsceneVars[0].point, c->focus);
 }
 
-void cutscene_bbh_death_goto_mario(struct Camera *c) {
+void cutscene_death_on_back_goto_mario(struct Camera *c) {
     cutscene_goto_cvar_pos(c, 400.f, 0x1800, 0, 0x400);
 }
 
 /**
- * Cutscene that plays when Mario dies in BBH.
+ * Cutscene that plays when Mario falls onto his back.
  */
-void cutscene_bbh_death(struct Camera *c) {
-    cutscene_event(cutscene_bbh_death_start, c, 0, 0);
-    cutscene_event(cutscene_bbh_death_goto_mario, c, 0, -1);
+void cutscene_death_on_back(struct Camera *c) {
+    cutscene_event(cutscene_death_on_back_start, c, 0, 0);
+    cutscene_event(cutscene_death_on_back_goto_mario, c, 0, -1);
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
     set_handheld_shake(HAND_CAM_SHAKE_CUTSCENE);
 }
@@ -8306,158 +4133,6 @@ void cutscene_suffocation(struct Camera *c) {
     set_handheld_shake(HAND_CAM_SHAKE_HIGH);
 }
 
-void cutscene_enter_pool_start(struct Camera *c) {
-    vec3f_copy(sCutsceneVars[3].point, sMarioCamState->pos);
-
-#ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelNum == LEVEL_CASTLE) { // entering HMC
-        vec3f_set(sCutsceneVars[3].point, 2485.f, -1589.f, -2659.f);
-    }
-    if (gCurrLevelNum == LEVEL_HMC) { // entering CotMC
-        vec3f_set(sCutsceneVars[3].point, 3350.f, -4589.f, 4800.f);
-    }
-#endif // ENABLE_VANILLA_CAM_PROCESSING
-
-    vec3f_copy(sCutsceneVars[0].point, c->focus);
-}
-
-void cutscene_enter_pool_loop(struct Camera *c) {
-    cutscene_goto_cvar_pos(c, 1200.f, 0x2000, 0x200, 0);
-}
-
-void cutscene_enter_pool(struct Camera *c) {
-    cutscene_event(cutscene_enter_pool_start, c, 0, 0);
-    cutscene_event(cutscene_enter_pool_loop, c, 0, -1);
-    sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-}
-
-/**
- * Store the camera focus in cvar1.
- * Store the area's center position (which happens to be the pyramid, in SSL) in cvar3.
- */
-void cutscene_pyramid_top_explode_start(struct Camera *c) {
-    reset_pan_distance(c);
-    store_info_cannon(c);
-
-    vec3f_copy(sCutsceneVars[1].point, c->focus);
-    vec3f_set(sCutsceneVars[3].point, c->areaCenX, 1280.f, c->areaCenZ);
-}
-
-/**
- * Zoom in on the pyramid.
- */
-void cutscene_pyramid_top_explode_zoom_in(UNUSED struct Camera *c) {
-    set_fov_function(CAM_FOV_APP_30);
-}
-
-/**
- * Look at the pyramid top.
- */
-void cutscene_pyramid_top_explode_focus(struct Camera *c) {
-    approach_vec3f_asymptotic(c->focus, sCutsceneVars[3].point, 0.02f, 0.02f, 0.02f);
-    sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-}
-
-/**
- * Store the old pos and focus, then warp to the pyramid top.
- */
-void cutscene_pyramid_top_explode_warp(struct Camera *c) {
-    s16 pitch, yaw;
-    f32 dist;
-
-    set_fov_function(CAM_FOV_DEFAULT);
-    sFOVState.fov = 45.f;
-
-    vec3f_copy(sCutsceneVars[4].point, c->pos);
-    vec3f_copy(sCutsceneVars[5].point, c->focus);
-    vec3f_copy(c->focus, sCutsceneVars[3].point);
-
-    vec3f_get_dist_and_angle(sCutsceneVars[3].point, sMarioCamState[0].pos, &dist, &pitch, &yaw);
-    vec3f_set_dist_and_angle(sCutsceneVars[3].point, c->pos, 2000.f, 0, yaw);
-    c->pos[1] += 500.f;
-}
-
-/**
- * Close up view of the spinning pyramid top as it rises.
- */
-void cutscene_pyramid_top_explode_closeup(struct Camera *c) {
-    s16 pitch, yaw;
-    f32 dist;
-
-    vec3f_get_dist_and_angle(sCutsceneVars[3].point, c->pos, &dist, &pitch, &yaw);
-    approach_f32_asymptotic_bool(&dist, 2000.f, 0.1f);
-    vec3f_set_dist_and_angle(sCutsceneVars[3].point, c->pos, dist, pitch, yaw);
-
-    c->focus[1] += 4.f;
-    c->pos[1] -= 5.f;
-    sFOVState.fov = 45.f;
-    set_handheld_shake(HAND_CAM_SHAKE_CUTSCENE);
-}
-
-/**
- * Shake the camera during the closeup.
- */
-void cutscene_pyramid_top_explode_cam_shake(UNUSED struct Camera *c) {
-    set_environmental_camera_shake(SHAKE_ENV_PYRAMID_EXPLODE);
-}
-
-/**
- * Warp back to the old position, and start a heavy camera shake.
- */
-void cutscene_pyramid_top_explode_warp_back(struct Camera *c) {
-    vec3f_copy(c->pos, sCutsceneVars[4].point);
-    vec3f_copy(c->focus, sCutsceneVars[5].point);
-    set_environmental_camera_shake(SHAKE_ENV_BOWSER_JUMP);
-}
-
-/**
- * An unused cutscene for when the pyramid explodes.
- */
-void cutscene_pyramid_top_explode(struct Camera *c) {
-    cutscene_event(cutscene_pyramid_top_explode_start, c, 0, 0);
-    cutscene_event(cutscene_pyramid_top_explode_focus, c, 0, 30);
-    cutscene_event(cutscene_pyramid_top_explode_warp, c, 31, 31);
-    cutscene_event(cutscene_pyramid_top_explode_closeup, c, 31, 139);
-    cutscene_event(cutscene_pyramid_top_explode_zoom_in, c, 23, 23);
-    cutscene_event(cutscene_pyramid_top_explode_warp_back, c, 140, 140);
-    cutscene_event(cutscene_pyramid_top_explode_cam_shake, c, 31, 139);
-}
-
-/**
- * End the pyramid top explosion cutscene.
- */
-void cutscene_pyramid_top_explode_end(struct Camera *c) {
-    cutscene_stop_dialog(c);
-    stop_cutscene_and_retrieve_stored_info(c);
-    // Move the camera back to Mario
-    transition_next_state(c, 30);
-}
-
-/**
- * Store the camera focus in cvar0, and store the top of the pyramid in cvar3.
- */
-void cutscene_enter_pyramid_top_start(struct Camera *c) {
-    vec3f_copy(sCutsceneVars[0].point, c->focus);
-    vec3f_set(sCutsceneVars[3].point, c->areaCenX, 1280.f, c->areaCenZ);
-}
-
-/**
- * Cutscene that plays when Mario enters the top of the pyramid.
- */
-void cutscene_enter_pyramid_top(struct Camera *c) {
-    cutscene_event(cutscene_enter_pyramid_top_start, c, 0, 0);
-    // Move to cvar3
-    cutscene_goto_cvar_pos(c, 200.f, 0x3000, 0, 0);
-    sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-    set_handheld_shake(HAND_CAM_SHAKE_CUTSCENE);
-
-    if (sMarioCamState->pos[1] > 1250.f) {
-        // End the cutscene early if Mario ledge-grabbed.
-        // This only works because of the janky way that ledge-grabbing is implemented.
-        cutscene_exit_to_castle_grounds_end(c);
-    }
-}
-
 /**
  * cvar8 is Mario's position and faceAngle
  *
@@ -8470,12 +4145,7 @@ void cutscene_dialog_start(struct Camera *c) {
     cutscene_soften_music(c);
     set_time_stop_flags(TIME_STOP_ENABLED | TIME_STOP_DIALOG);
 
-    if (c->mode == CAMERA_MODE_BOSS_FIGHT) {
-        vec3f_copy(sCameraStoreCutscene.focus, c->focus);
-        vec3f_copy(sCameraStoreCutscene.pos, c->pos);
-    } else {
-        store_info_star(c);
-    }
+    store_info_star(c);
 
     // Store Mario's position and faceAngle
     sCutsceneVars[8].angle[0] = 0;
@@ -8565,23 +4235,14 @@ void cutscene_dialog(struct Camera *c) {
         gCutsceneTimer = CUTSCENE_LOOP;
         retrieve_info_star(c);
         transition_next_state(c, 15);
-        sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
         cutscene_unsoften_music(c);
     }
-}
-
-/**
- * Sets the CAM_FLAG_UNUSED_CUTSCENE_ACTIVE flag, which does nothing.
- */
-void cutscene_dialog_set_flag(UNUSED struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
 }
 
 /**
  * Ends the dialog cutscene.
  */
 void cutscene_dialog_end(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
     c->cutscene = 0;
     clear_time_stop_flags(TIME_STOP_ENABLED | TIME_STOP_DIALOG);
 }
@@ -8638,7 +4299,6 @@ void cutscene_read_message(struct Camera *c) {
                 gCutsceneTimer = CUTSCENE_LOOP;
                 retrieve_info_star(c);
                 transition_next_state(c, 15);
-                sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
                 clear_time_stop_flags(TIME_STOP_ENABLED | TIME_STOP_DIALOG);
                 // Retrieve previous state
                 sCUpCameraPitch = sCutsceneVars[1].angle[0];
@@ -8646,21 +4306,12 @@ void cutscene_read_message(struct Camera *c) {
                 cutscene_unsoften_music(c);
             }
     }
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
-}
-
-/**
- * Set CAM_FLAG_UNUSED_CUTSCENE_ACTIVE, which does nothing.
- */
-void cutscene_read_message_set_flag(UNUSED struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
 }
 
 /**
  * End the message cutscene.
  */
 void cutscene_read_message_end(struct Camera *c) {
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
     c->cutscene = 0;
 }
 
@@ -8677,48 +4328,18 @@ void cutscene_exit_succ_start(UNUSED struct Camera *c) {
     vec3f_set(sCutsceneVars[5].point, 137.f, 226.f, 995.f);
 }
 
-/**
- * Set the camera pos depending on which level Mario exited.
- */
 void cutscene_non_painting_set_cam_pos(struct Camera *c) {
-    switch (gPrevLevel) {
-        case LEVEL_HMC:
-            vec3f_set(c->pos, 3465.f, -1008.f, -2961.f);
-            break;
-
-        case LEVEL_COTMC:
-            vec3f_set(c->pos, 3465.f, -1008.f, -2961.f);
-            break;
-
-        case LEVEL_RR:
-            vec3f_set(c->pos, -3741.f, 3151.f, 6065.f);
-            break;
-
-        case LEVEL_WMOTR:
-            vec3f_set(c->pos, 1972.f, 3230.f, 5891.f);
-            break;
-
-        default:
-            offset_rotated(c->pos, sCutsceneVars[7].point, sCutsceneVars[5].point, sCutsceneVars[7].angle);
-            c->pos[1] = find_floor_height(c->pos[0], c->pos[1] + 1000.f, c->pos[2]) + 125.f;
-            break;
+    f32 floorHeight;
+    offset_rotated(c->pos, sCutsceneVars[7].point, sCutsceneVars[5].point, sCutsceneVars[7].angle);
+    floorHeight = find_floor_height(c->pos[0], c->pos[1] + 1000.f, c->pos[2]);
+    if (floorHeight != FLOOR_LOWER_LIMIT) {
+        c->pos[1] = floorHeight + 125.f;
     }
 }
 
-/**
- * Update the camera focus depending on which level Mario exited.
- */
 void cutscene_non_painting_set_cam_focus(struct Camera *c) {
     offset_rotated(c->focus, sCutsceneVars[7].point, sCutsceneVars[6].point, sCutsceneVars[7].angle);
-
-    if ((gPrevLevel == LEVEL_COTMC) || (gPrevLevel == LEVEL_HMC) || (gPrevLevel == LEVEL_RR)
-        || (gPrevLevel == LEVEL_WMOTR)) {
-        c->focus[0] = c->pos[0] + (sMarioCamState->pos[0] - c->pos[0]) * 0.7f;
-        c->focus[1] = c->pos[1] + (sMarioCamState->pos[1] - c->pos[1]) * 0.4f;
-        c->focus[2] = c->pos[2] + (sMarioCamState->pos[2] - c->pos[2]) * 0.7f;
-    } else {
-        c->focus[1] = c->pos[1] + (sMarioCamState->pos[1] - c->pos[1]) * 0.2f;
-    }
+    c->focus[1] = c->pos[1] + (sMarioCamState->pos[1] - c->pos[1]) * 0.2f;
 }
 
 /**
@@ -8764,17 +4385,8 @@ void cutscene_exit_bowser_succ(struct Camera *c) {
 void cutscene_non_painting_end(struct Camera *c) {
     c->cutscene = 0;
 
-#ifdef USE_COURSE_DEFAULT_MODE
     c->mode = c->defMode;
-#else
-    if (c->defMode == CAMERA_MODE_CLOSE) {
-        c->mode = CAMERA_MODE_CLOSE;
-    } else {
-        c->mode = CAMERA_MODE_FREE_ROAM;
-    }
-#endif
 
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
     transition_next_state(c, 60);
     update_camera_yaw(c);
@@ -8803,46 +4415,13 @@ void cutscene_exit_non_painting_succ(struct Camera *c) {
 /**
  * Set cvar7 to Mario's pos and faceAngle
  * Set cvar6 to the focus offset from Mario.
- * set cvar5 to the pos offset from Mario. (This is always overwritten)
+ * Set cvar5 to the position offset from Mario.
  */
 void cutscene_non_painting_death_start(UNUSED struct Camera *c) {
     vec3f_copy(sCutsceneVars[7].point, sMarioCamState->pos);
     vec3s_copy(sCutsceneVars[7].angle, sMarioCamState->faceAngle);
     vec3f_set(sCutsceneVars[6].point, -42.f, 350.f, 727.f);
-    // This is always overwritten, except in the unused cutscene_exit_bowser_death()
-    vec3f_set(sCutsceneVars[5].point, 107.f, 226.f, 1187.f);
-}
-
-/**
- * This cutscene is the same as non_painting_death, but the camera is closer to Mario and lower.
- * Because it it doesn't call cutscene_non_painting_death_override_offset, the value from
- * cutscene_non_painting_death_start is used.
- *
- * This cutscene is unused, dying in bowser's arena spawns Mario near the warp pipe, not back in the
- * hub.
- */
-void cutscene_exit_bowser_death(struct Camera *c) {
-    cutscene_event(cutscene_non_painting_death_start, c, 0, 0);
-    cutscene_event(cutscene_non_painting_set_cam_pos, c, 0, -1);
-    cutscene_event(cutscene_non_painting_set_cam_focus, c, 0, -1);
-}
-
-/**
- * Set the offset from Mario depending on the course Mario exited.
- * This overrides cutscene_non_painting_death_start()
- */
-void cutscene_non_painting_death_override_offset(UNUSED struct Camera *c) {
-    switch (gPrevLevel) {
-        case LEVEL_HMC:
-            vec3f_set(sCutsceneVars[5].point, 187.f, 369.f, -197.f);
-            break;
-        case LEVEL_COTMC:
-            vec3f_set(sCutsceneVars[5].point, 187.f, 369.f, -197.f);
-            break;
-        default:
-            vec3f_set(sCutsceneVars[5].point, 107.f, 246.f, 1307.f);
-            break;
-    }
+    vec3f_set(sCutsceneVars[5].point, 107.f, 246.f, 1307.f);
 }
 
 /**
@@ -8850,10 +4429,8 @@ void cutscene_non_painting_death_override_offset(UNUSED struct Camera *c) {
  */
 void cutscene_non_painting_death(struct Camera *c) {
     cutscene_event(cutscene_non_painting_death_start, c, 0, 0);
-    cutscene_event(cutscene_non_painting_death_override_offset, c, 0, 0);
     cutscene_event(cutscene_non_painting_set_cam_pos, c, 0, -1);
     cutscene_event(cutscene_non_painting_set_cam_focus, c, 0, -1);
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
 }
 
 /**
@@ -8950,7 +4527,6 @@ void cutscene_cap_switch_press(struct Camera *c) {
     s16 pitch, yaw;
 
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
 
     cutscene_event(cutscene_cap_switch_press_start, c, 0, 0);
     cutscene_event(cutscene_cap_switch_press_approach_mario, c, 0, 30);
@@ -9098,7 +4674,7 @@ void cutscene_intro_peach_dialog(struct Camera *c) {
     if (get_dialog_id() == DIALOG_NONE) {
         vec3f_copy(gLakituState.goalPos, c->pos);
         vec3f_copy(gLakituState.goalFocus, c->focus);
-        sStatusFlags |= (CAM_FLAG_SMOOTH_MOVEMENT | CAM_FLAG_UNUSED_CUTSCENE_ACTIVE);
+        sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
         gCutsceneTimer = CUTSCENE_STOP;
         c->cutscene = 0;
     }
@@ -9171,15 +4747,15 @@ void cutscene_intro_peach_mario_appears(struct Camera *c) {
     cutscene_event(cutscene_intro_peach_handheld_shake_off, c, 70, 70);
     cutscene_event(intro_pipe_exit_text, c, 250, 250);
 
-    approach_f32_asymptotic_bool(&sCutsceneVars[1].point[1], 80.f + sMarioGeometry.currFloorHeight +
-                                 (sMarioCamState->pos[1] - sMarioGeometry.currFloorHeight) * 1.1f, 0.4f);
+    f32 floorHeight = find_floor_height(sMarioCamState->pos[0], sMarioCamState->pos[1] + 10.f, sMarioCamState->pos[2]);
+    approach_f32_asymptotic_bool(&sCutsceneVars[1].point[1], 80.f + floorHeight +
+                                 (sMarioCamState->pos[1] - floorHeight) * 1.1f, 0.4f);
 
     // Make the camera look up as Mario jumps out of the pipe
     if (c->focus[1] < sCutsceneVars[1].point[1]) {
         c->focus[1] = sCutsceneVars[1].point[1];
     }
 
-    sStatusFlags |= CAM_FLAG_UNUSED_CUTSCENE_ACTIVE;
 }
 
 /**
@@ -9267,161 +4843,32 @@ void cutscene_end_waving(struct Camera *c) {
     cutscene_spawn_obj(CUTSCENE_OBJ_BEGINNING_LAKITU, 120);
 }
 
-/**
- * Called on the first frame of the credits. Resets the spline progress.
- */
-void cutscene_credits_reset_spline(UNUSED struct Camera *c) {
-    cutscene_reset_spline();
-}
-
-extern struct CutsceneSplinePoint sBobCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sBobCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sWfCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sWfCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sJrbCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sJrbCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sCcmSlideCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sCcmSlideCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sBbhCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sBbhCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sHmcCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sHmcCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sThiWigglerCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sThiWigglerCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sVolcanoCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sVolcanoCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sSslCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sSslCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sDddCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sDddCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sSlCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sSlCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sWdwCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sWdwCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sTtmCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sTtmCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sThiHugeCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sThiHugeCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sTtcCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sTtcCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sRrCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sRrCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sSaCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sSaCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sCotmcCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sCotmcCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sDddSubCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sDddSubCreditsSplineFocus[];
-extern struct CutsceneSplinePoint sCcmOutsideCreditsSplinePositions[];
-extern struct CutsceneSplinePoint sCcmOutsideCreditsSplineFocus[];
-
-/**
- * Follow splines through the courses of the game.
- */
 void cutscene_credits(struct Camera *c) {
-    struct CutsceneSplinePoint *focus, *pos;
+    const struct CreditsCameraPoint *path = gCurrCreditsEntry->cameraPath;
+    s32 last = gCurrCreditsEntry->cameraPointCount - 1;
+    if (gCutsceneTimer == 0) cutscene_reset_spline();
 
-    cutscene_event(cutscene_credits_reset_spline, c, 0, 0);
-
-    switch (gCurrLevelArea) {
-        case AREA_BOB:
-            pos = sBobCreditsSplinePositions;
-            focus = sBobCreditsSplineFocus;
-            break;
-        case AREA_WF:
-            pos = sWfCreditsSplinePositions;
-            focus = sWfCreditsSplineFocus;
-            break;
-        case AREA_JRB_MAIN:
-            pos = sJrbCreditsSplinePositions;
-            focus = sJrbCreditsSplineFocus;
-            break;
-        case AREA_CCM_SLIDE:
-            pos = sCcmSlideCreditsSplinePositions;
-            focus = sCcmSlideCreditsSplineFocus;
-            break;
-        case AREA_BBH:
-            pos = sBbhCreditsSplinePositions;
-            focus = sBbhCreditsSplineFocus;
-            break;
-        case AREA_HMC:
-            pos = sHmcCreditsSplinePositions;
-            focus = sHmcCreditsSplineFocus;
-            break;
-        case AREA_THI_WIGGLER:
-            pos = sThiWigglerCreditsSplinePositions;
-            focus = sThiWigglerCreditsSplineFocus;
-            break;
-        case AREA_LLL_VOLCANO:
-            pos = sVolcanoCreditsSplinePositions;
-            focus = sVolcanoCreditsSplineFocus;
-            break;
-        case AREA_SSL_OUTSIDE:
-            pos = sSslCreditsSplinePositions;
-            focus = sSslCreditsSplineFocus;
-            break;
-        case AREA_DDD:
-            if (gCurrCreditsEntry->marioPos[0] >= DDD_DOCK_ENTRANCE_X) {
-                pos = sDddSubCreditsSplinePositions;
-                focus = sDddSubCreditsSplineFocus;
-            } else {
-                pos = sDddCreditsSplinePositions;
-                focus = sDddCreditsSplineFocus;
-            }
-            break;
-        case AREA_SL_OUTSIDE:
-            pos = sSlCreditsSplinePositions;
-            focus = sSlCreditsSplineFocus;
-            break;
-        case AREA_WDW:
-            pos = sWdwCreditsSplinePositions;
-            focus = sWdwCreditsSplineFocus;
-            break;
-        case AREA_TTM_OUTSIDE:
-            pos = sTtmCreditsSplinePositions;
-            focus = sTtmCreditsSplineFocus;
-            break;
-        case AREA_THI_HUGE:
-            pos = sThiHugeCreditsSplinePositions;
-            focus = sThiHugeCreditsSplineFocus;
-            break;
-        case AREA_TTC:
-            pos = sTtcCreditsSplinePositions;
-            focus = sTtcCreditsSplineFocus;
-            break;
-        case AREA_RR:
-            pos = sRrCreditsSplinePositions;
-            focus = sRrCreditsSplineFocus;
-            break;
-        case AREA_SA:
-            pos = sSaCreditsSplinePositions;
-            focus = sSaCreditsSplineFocus;
-            break;
-        case AREA_COTMC:
-            pos = sCotmcCreditsSplinePositions;
-            focus = sCotmcCreditsSplineFocus;
-            break;
-        case AREA_CCM_OUTSIDE:
-            //! Checks if the "Snowman's Lost His Head" star was collected. The credits likely would
-            //! have avoided the snowman if the player didn't collect that star, but in the end the
-            //! developers decided against it.
-            if (save_file_get_star_flags(gCurrSaveFileNum - 1, COURSE_NUM_TO_INDEX(gCurrCourseNum)) & (1 << 4)) {
-                pos = sCcmOutsideCreditsSplinePositions;
-                focus = sCcmOutsideCreditsSplineFocus;
-            } else {
-                pos = sCcmOutsideCreditsSplinePositions;
-                focus = sCcmOutsideCreditsSplineFocus;
-            }
-            break;
-        default:
-            pos = sCcmOutsideCreditsSplinePositions;
-            focus = sCcmOutsideCreditsSplineFocus;
+    s32 segment = sCutsceneSplineSegment;
+    f32 progress = sCutsceneSplineSegmentProgress;
+    f32 weights[4];
+    cubic_spline_weights(progress, weights);
+    vec3_zero(c->pos);
+    vec3_zero(c->focus);
+    for (s32 i = 0; i < 4; i++) {
+        // Repeat the endpoints so the camera eases into and out of the shot.
+        const struct CreditsCameraPoint *key = &path[CLAMP(segment + i - 1, 0, last)];
+        for (s32 axis = 0; axis < 3; axis++) {
+            c->pos[axis] += weights[i] * key->pos[axis];
+            c->focus[axis] += weights[i] * key->focus[axis];
+        }
     }
-
-    copy_spline_segment(sCurCreditsSplinePos, pos);
-    copy_spline_segment(sCurCreditsSplineFocus, focus);
-    move_point_along_spline(c->pos, sCurCreditsSplinePos, &sCutsceneSplineSegment, &sCutsceneSplineSegmentProgress);
-    move_point_along_spline(c->focus, sCurCreditsSplineFocus, &sCutsceneSplineSegment, &sCutsceneSplineSegmentProgress);
+    u8 nextFrames = segment < last ? path[segment + 1].frames : 0;
+    progress += spline_progress_step(progress, path[segment].frames, nextFrames);
+    if (progress >= 1.f && segment < last) {
+        sCutsceneSplineSegment++;
+        progress -= 1.f;
+    }
+    sCutsceneSplineSegmentProgress = progress;
     player2_rotate_cam(c, -0x2000, 0x2000, -0x4000, 0x4000);
 }
 
@@ -9492,7 +4939,7 @@ void cutscene_sliding_doors_follow_mario(struct Camera *c) {
     approach_vec3f_asymptotic(c->pos, pos, 0.15f, 0.05f, 0.15f);
 
     // Focus on Mario's eye height
-    set_focus_rel_mario(c, 0, 125.f, 0, 0);
+    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
 }
 
 /**
@@ -9512,7 +4959,7 @@ void cutscene_sliding_doors_open(struct Camera *c) {
  * Ends the double door cutscene.
  */
 void cutscene_double_doors_end(struct Camera *c) {
-    set_flag_post_door(c);
+    c->mode = c->defMode;
     c->cutscene = 0;
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
 }
@@ -9590,10 +5037,6 @@ void cutscene_exit_painting_start(struct Camera *c) {
     vec3f_set(sCutsceneVars[2].point, 258.f, -352.f, 1189.f);
     vec3f_set(sCutsceneVars[1].point, 65.f, -155.f, 444.f);
 
-    if (gPrevLevel == LEVEL_TTM) {
-        sCutsceneVars[1].point[1] = 0.f;
-        sCutsceneVars[1].point[2] = 0.f;
-    }
     vec3f_copy(sCutsceneVars[0].point, sMarioCamState->pos);
     sCutsceneVars[0].angle[0] = 0;
     sCutsceneVars[0].angle[1] = sMarioCamState->faceAngle[1];
@@ -9656,36 +5099,6 @@ void cutscene_exit_painting(struct Camera *c) {
     cutscene_event(cutscene_exit_painting_move_to_mario, c, 5, -1);
     cutscene_event(cutscene_exit_painting_move_to_floor, c, 5, -1);
 
-    //! Hardcoded position. TTM's painting is close to an opposite wall, so just fix the pos.
-    if (gPrevLevel == LEVEL_TTM) {
-        vec3f_set(c->pos, -296.f, 1261.f, 3521.f);
-    }
-
-    update_camera_yaw(c);
-}
-
-/**
- * Unused. Warp the camera to Mario.
- */
-void cutscene_unused_exit_start(struct Camera *c) {
-    Vec3f offset;
-    Vec3s marioAngle;
-
-    vec3f_set(offset, 200.f, 300.f, 200.f);
-    vec3s_set(marioAngle, 0, sMarioCamState->faceAngle[1], 0);
-    offset_rotated(c->pos, sMarioCamState->pos, offset, marioAngle);
-    set_focus_rel_mario(c, 0.f, 125.f, 0.f, 0);
-}
-
-/**
- * Unused. Focus on Mario as he exits.
- */
-void cutscene_unused_exit_focus_mario(struct Camera *c) {
-    Vec3f focus;
-
-    vec3f_set(focus, sMarioCamState->pos[0], sMarioCamState->pos[1] + 125.f, sMarioCamState->pos[2]);
-    set_focus_rel_mario(c, 0.f, 125.f, 0.f, 0);
-    approach_vec3f_asymptotic(c->focus, focus, 0.02f, 0.001f, 0.02f);
     update_camera_yaw(c);
 }
 
@@ -9693,11 +5106,7 @@ void cutscene_unused_exit_focus_mario(struct Camera *c) {
  * Give control back to the player.
  */
 void cutscene_exit_painting_end(struct Camera *c) {
-#ifdef USE_COURSE_DEFAULT_MODE
     c->mode = c->defMode;
-#else
-    c->mode = CAMERA_MODE_CLOSE;
-#endif
     c->cutscene = CUTSCENE_NONE;
     gCutsceneTimer = CUTSCENE_STOP;
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
@@ -9822,7 +5231,7 @@ void cutscene_door_move_behind_mario(struct Camera *c) {
 
     reset_pan_distance(c);
     determine_pushing_or_pulling_door(&doorRotation);
-    set_focus_rel_mario(c, 0.f, 125.f, 0.f, 0);
+    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
     vec3s_set(sCutsceneVars[0].angle, 0, sMarioCamState->faceAngle[1] + doorRotation, 0);
     vec3f_set(camOffset, 0.f, 125.f, 250.f);
 
@@ -9836,7 +5245,7 @@ void cutscene_door_follow_mario(struct Camera *c) {
     s16 pitch, yaw;
     f32 dist;
 
-    set_focus_rel_mario(c, 0.f, 125.f, 0.f, 0);
+    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
     vec3f_get_dist_and_angle(c->focus, c->pos, &dist, &pitch, &yaw);
     camera_approach_f32_symmetric_bool(&dist, 150.f, 7.f);
     vec3f_set_dist_and_angle(c->focus, c->pos, dist, pitch, yaw);
@@ -9844,50 +5253,16 @@ void cutscene_door_follow_mario(struct Camera *c) {
 }
 
 /**
- * Ends the door cutscene. Sets the camera mode to close mode unless the default is free roam.
+ * Resume the area camera after walking through a door.
  */
 void cutscene_door_end(struct Camera *c) {
-#ifdef USE_COURSE_DEFAULT_MODE
     c->mode = c->defMode;
-#else
-    c->mode = c->defMode == CAMERA_MODE_FREE_ROAM ? CAMERA_MODE_FREE_ROAM : CAMERA_MODE_CLOSE;
-#endif
 
     c->cutscene = CUTSCENE_NONE;
     gCutsceneTimer = CUTSCENE_STOP;
     sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
     sStatusFlags &= ~CAM_FLAG_BLOCK_SMOOTH_MOVEMENT;
-    set_flag_post_door(c);
     update_camera_yaw(c);
-}
-
-/**
- * Used for entering a room that uses a specific camera mode, like the castle lobby or BBH
- */
-void cutscene_door_mode(struct Camera *c) {
-    reset_pan_distance(c);
-#ifdef USE_COURSE_DEFAULT_MODE
-    c->mode = c->defMode;
-#else
-    camera_course_processing(c);
-
-    if (c->mode == CAMERA_MODE_FIXED) {
-        c->nextYaw = update_fixed_camera(c, c->focus, c->pos);
-    }
-    if (c->mode == CAMERA_MODE_PARALLEL_TRACKING) {
-        c->nextYaw = update_parallel_tracking_camera(c, c->focus, c->pos);
-    }
-#endif
-
-    c->yaw = c->nextYaw;
-
-    // Loop until Mario is no longer using the door
-    if (sMarioCamState->action != ACT_ENTERING_STAR_DOOR &&
-        sMarioCamState->action != ACT_PULLING_DOOR &&
-        sMarioCamState->action != ACT_PUSHING_DOOR) {
-        gCutsceneTimer = CUTSCENE_STOP;
-        c->cutscene = 0;
-    }
 }
 
 /******************************************************************************************************
@@ -9927,11 +5302,6 @@ struct Cutscene sCutsceneEnding[] = {
 struct Cutscene sCutsceneGrandStar[] = {
     { cutscene_grand_star, 360 },
     { cutscene_grand_star_fly, CUTSCENE_LOOP }
-};
-
-struct Cutscene sCutsceneUnused[] = {
-    { cutscene_unused_start, 1 },
-    { cutscene_unused_loop, CUTSCENE_LOOP }
 };
 
 /**
@@ -9976,26 +5346,6 @@ struct Cutscene sCutsceneDoorPush[] = {
     { cutscene_door_move_behind_mario, 1 },
     { cutscene_door_follow_mario, 50 },
     { cutscene_door_end, 0 }
-};
-
-/**
- * Cutscene that plays when Mario pulls open a door that has some special mode requirement on the other
- * side.
- */
-struct Cutscene sCutsceneDoorPullMode[] = {
-    { cutscene_door_start, 1 },
-    { cutscene_door_fix_cam, 30 },
-    { cutscene_door_mode, CUTSCENE_LOOP }
-};
-
-/**
- * Cutscene that plays when Mario pushes open a door that has some special mode requirement on the other
- * side.
- */
-struct Cutscene sCutsceneDoorPushMode[] = {
-    { cutscene_door_start, 1 },
-    { cutscene_door_fix_cam, 20 },
-    { cutscene_door_mode, CUTSCENE_LOOP }
 };
 
 /**
@@ -10048,12 +5398,6 @@ struct Cutscene sCutsceneExitPaintingSuccess[] = {
     { cutscene_exit_painting_end, 0 }
 };
 
-struct Cutscene sCutsceneUnusedExit[] = {
-    { cutscene_unused_exit_start, 1 },
-    { cutscene_unused_exit_focus_mario, 60 },
-    { cutscene_exit_painting_end, 0 }
-};
-
 /**
  * The intro of the game. Peach reads her letter and Lakitu flies down to Mario's warp pipe.
  */
@@ -10078,51 +5422,10 @@ struct Cutscene sCutscenePrepareCannon[] = {
 };
 
 /**
- * Cutscene that plays when Mario enters the castle grounds after leaving CotMC through the waterfall.
- */
-struct Cutscene sCutsceneExitWaterfall[] = {
-    { cutscene_exit_waterfall, 52 },
-    { cutscene_exit_to_castle_grounds_end, 0 }
-};
-
-/**
- * Cutscene that plays when Mario falls from WMOTR.
- */
-struct Cutscene sCutsceneFallToCastleGrounds[] = {
-    { cutscene_exit_fall_to_castle_grounds, 73 },
-    { cutscene_exit_to_castle_grounds_end, 0 }
-};
-
-/**
- * Cutscene that plays when Mario enters the pyramid through the hole at the top.
- */
-struct Cutscene sCutsceneEnterPyramidTop[] = {
-    { cutscene_enter_pyramid_top, 90 },
-    { cutscene_exit_to_castle_grounds_end, 0 }
-};
-
-/**
- * Unused cutscene for when the pyramid explodes.
- */
-struct Cutscene sCutscenePyramidTopExplode[] = {
-    { cutscene_mario_dialog, CUTSCENE_LOOP },
-    { cutscene_pyramid_top_explode, 150 },
-    { cutscene_pyramid_top_explode_end, 0 }
-};
-
-/**
  * Cutscene that plays when Mario dies while standing, or from electrocution.
  */
 struct Cutscene sCutsceneStandingDeath[] = {
     { cutscene_death_standing, CUTSCENE_LOOP }
-};
-
-/**
- * Cutscene that plays when Mario enters HMC or CotMC.
- */
-struct Cutscene sCutsceneEnterPool[] = {
-    { cutscene_enter_pool, 100 },
-    { cutscene_exit_to_castle_grounds_end, 0 }
 };
 
 /**
@@ -10136,7 +5439,7 @@ struct Cutscene sCutsceneDeathStomach[] = {
  * Cutscene that plays when Mario dies on his back.
  */
 struct Cutscene sCutsceneDeathOnBack[] = {
-    { cutscene_bbh_death, CUTSCENE_LOOP }
+    { cutscene_death_on_back, CUTSCENE_LOOP }
 };
 
 /**
@@ -10171,26 +5474,13 @@ struct Cutscene sCutsceneEnterBowserArena[] = {
 
 // The dance cutscenes are automatically stopped since reset_camera() is called after Mario warps.
 
-/**
- * Star dance cutscene.
- * For the default dance, the camera moves closer to Mario, then stays in place.
- * For the rotate dance, the camera moves closer and rotates clockwise around Mario.
- */
-struct Cutscene sCutsceneDanceDefaultRotate[] = {
-    { cutscene_dance_default_rotate, CUTSCENE_LOOP }
+struct Cutscene sCutsceneDanceDefault[] = {
+    { cutscene_dance_default, CUTSCENE_LOOP }
 };
 
 /**
  * Star dance cutscene.
- * The camera moves closer and rotates clockwise around Mario.
- */
-struct Cutscene sCutsceneDanceFlyAway[] = {
-    { cutscene_dance_fly_away, CUTSCENE_LOOP }
-};
-
-/**
- * Star dance cutscene.
- * The camera moves in for a closeup on Mario. Used in tight spaces and underwater.
+ * The camera moves in for a closeup on Mario. Used when collecting a star underwater.
  */
 struct Cutscene sCutsceneDanceCloseup[] = {
     { cutscene_dance_closeup, CUTSCENE_LOOP }
@@ -10236,14 +5526,6 @@ struct Cutscene sCutsceneExitBowserSuccess[] = {
 };
 
 /**
- * Unused cutscene for when Mario dies in bowser's arena. Instead, Mario just respawns at the warp pipe.
- */
-struct Cutscene sCutsceneExitBowserDeath[] = {
-    { cutscene_exit_bowser_death, 120 },
-    { cutscene_non_painting_end, 0 }
-};
-
-/**
  * Cutscene that plays when Mario exits a non-painting course, like HMC.
  */
 struct Cutscene sCutsceneExitSpecialSuccess[] = {
@@ -10264,7 +5546,7 @@ struct Cutscene sCutsceneNonPaintingDeath[] = {
  */
 struct Cutscene sCutsceneDialog[] = {
     { cutscene_dialog, CUTSCENE_LOOP },
-    { cutscene_dialog_set_flag, 12 },
+    { cutscene_hold, 12 },
     { cutscene_dialog_end, 0 }
 };
 
@@ -10273,404 +5555,8 @@ struct Cutscene sCutsceneDialog[] = {
  */
 struct Cutscene sCutsceneReadMessage[] = {
     { cutscene_read_message, CUTSCENE_LOOP },
-    { cutscene_read_message_set_flag, 15 },
+    { cutscene_hold, 15 },
     { cutscene_read_message_end, 0 }
-};
-
-/* HACKERSM64_DO:
- * The next two arrays are both related to levels, and they look generated.
- * These should be split into their own file.
- */
-
-/**
- * Converts the u32 given in DEFINE_COURSE to a u8 with the odd and even digits rotated into the right
- * order for sDanceCutsceneIndexTable
- */
-#define DROT(value, index) ((value >> (32 - (index + 1) * 8)) & 0xF0) >> 4 | \
-                           ((value >> (32 - (index + 1) * 8)) & 0x0F) << 4
-
-#define DANCE_ENTRY(c) { DROT(c, 0), DROT(c, 1), DROT(c, 2), DROT(c, 3) },
-
-#define DEFINE_COURSE(_0, cutscenes) DANCE_ENTRY(cutscenes)
-#define DEFINE_COURSES_END()
-#define DEFINE_BONUS_COURSE(_0, cutscenes) DANCE_ENTRY(cutscenes)
-
-/**
- * Each hex digit is an index into sDanceCutsceneTable.
- *
- * 0: Lakitu flies away after the dance
- * 1: Only rotates the camera, doesn't zoom out
- * 2: The camera goes to a close up of Mario
- * 3: Bowser keys and the grand star
- * 4: Default, used for 100 coin stars, 8 red coin stars in bowser levels, and secret stars
- */
-u8 sDanceCutsceneIndexTable[][4] = {
-    #include "levels/course_defines.h"
-    { 0x44, 0x44, 0x44, 0x04 }, // (26) Why go to all this trouble to save bytes and do this?!
-};
-#undef DEFINE_COURSE
-#undef DEFINE_COURSES_END
-#undef DEFINE_BONUS_COURSE
-
-#undef DANCE_ENTRY
-#undef DROT
-
-/**
- * These masks set whether or not the camera zooms out when game is paused.
- *
- * Each entry is used by two levels. Even levels use the low 4 bits, odd levels use the high 4 bits
- * Because areas are 1-indexed, a mask of 0x1 will make area 1 (not area 0) zoom out.
- *
- * In zoom_out_if_paused_and_outside(), the current area is converted to a shift.
- * Then the value of (1 << shift) is &'d with the level's mask,
- * and if the result is non-zero, the camera will zoom out.
- */
-u8 sZoomOutAreaMasks[] = {
-    ZOOMOUT_AREA_MASK(0,0,0,0, 0,0,0,0), // Unused         | Unused
-    ZOOMOUT_AREA_MASK(0,0,0,0, 0,0,0,0), // Unused         | Unused
-    ZOOMOUT_AREA_MASK(0,0,0,0, 1,0,0,0), // BBH            | CCM
-    ZOOMOUT_AREA_MASK(0,0,0,0, 0,0,0,0), // CASTLE_INSIDE  | HMC
-    ZOOMOUT_AREA_MASK(1,0,0,0, 1,0,0,0), // SSL            | BOB
-    ZOOMOUT_AREA_MASK(1,0,0,0, 1,0,0,0), // SL             | WDW
-    ZOOMOUT_AREA_MASK(0,0,0,0, 1,1,0,0), // JRB            | THI
-    ZOOMOUT_AREA_MASK(0,0,0,0, 1,0,0,0), // TTC            | RR
-    ZOOMOUT_AREA_MASK(1,0,0,0, 1,0,0,0), // CASTLE_GROUNDS | BITDW
-    ZOOMOUT_AREA_MASK(0,0,0,0, 1,0,0,0), // VCUTM          | BITFS
-    ZOOMOUT_AREA_MASK(0,0,0,0, 1,0,0,0), // SA             | BITS
-    ZOOMOUT_AREA_MASK(1,0,0,0, 0,0,0,0), // LLL            | DDD
-    ZOOMOUT_AREA_MASK(1,0,0,0, 0,0,0,0), // WF             | ENDING
-    ZOOMOUT_AREA_MASK(0,0,0,0, 0,0,0,0), // COURTYARD      | PSS
-    ZOOMOUT_AREA_MASK(0,0,0,0, 1,0,0,0), // COTMC          | TOTWC
-    ZOOMOUT_AREA_MASK(1,0,0,0, 1,0,0,0), // BOWSER_1       | WMOTR
-    ZOOMOUT_AREA_MASK(0,0,0,0, 1,0,0,0), // Unused         | BOWSER_2
-    ZOOMOUT_AREA_MASK(1,0,0,0, 0,0,0,0), // BOWSER_3       | Unused
-    ZOOMOUT_AREA_MASK(1,0,0,0, 0,0,0,0), // TTM            | Unused
-    ZOOMOUT_AREA_MASK(0,0,0,0, 0,0,0,0), // Unused         | Unused
-};
-
-STATIC_ASSERT(ARRAY_COUNT(sZoomOutAreaMasks) - 1 == LEVEL_MAX / 2, "Make sure you edit sZoomOutAreaMasks when adding / removing courses.");
-
-/*
- * credits spline paths.
- * HACKERSM64_DO: Separate these into their own file(s)
- */
-
-struct CutsceneSplinePoint sBobCreditsSplinePositions[] = {
-    { 1, 0, { 5984, 3255, 4975 } },
-    { 2, 0, { 4423, 3315, 1888 } },
-    { 3, 0, { 776, 2740, -1825 } },
-    { 4, 0, { -146, 3894, -3167 } },
-    { -1, 0, { 741, 4387, -5474 } }
-};
-
-struct CutsceneSplinePoint sBobCreditsSplineFocus[] = {
-    { 0, 30, { 5817, 3306, 4507 } },
-    { 0, 40, { 4025, 3378, 1593 } },
-    { 0, 50, { 1088, 2652, -2205 } },
-    { 0, 60, { 205, 3959, -3517 } },
-    { -1, 60, { 1231, 4400, -5649 } }
-};
-
-struct CutsceneSplinePoint sWfCreditsSplinePositions[] = {
-    { 0, 0, { -301, 1399, 2643 } },
-    { 0, 0, { -182, 2374, 4572 } },
-    { 0, 0, { 4696, 3864, 413 } },
-    { 0, 0, { 1738, 4891, -1516 } },
-    { -1, 0, { 1783, 4891, -1516 } }
-};
-
-struct CutsceneSplinePoint sWfCreditsSplineFocus[] = {
-    { 1, 30, { -249, 1484, 2153 } },
-    { 2, 40, { -200, 2470, 4082 } },
-    { 3, 40, { 4200, 3916, 370 } },
-    { 4, 40, { 1523, 4976, -1072 } },
-    { -1, 40, { 1523, 4976, -1072 } }
-};
-
-struct CutsceneSplinePoint sJrbCreditsSplinePositions[] = {
-    { 0, 0, { 5538, -4272, 2376 } },
-    { 0, 0, { 5997, -3303, 2261 } },
-    { 0, 0, { 6345, -3255, 2179 } },
-    { 0, 0, { 6345, -3255, 2179 } },
-    { -1, 0, { 6694, -3203, 2116 } }
-};
-
-struct CutsceneSplinePoint sJrbCreditsSplineFocus[] = {
-    { 0, 50, { 5261, -4683, 2443 } },
-    { 0, 50, { 5726, -3675, 2456 } },
-    { 0, 50, { 6268, -2817, 2409 } },
-    { 0, 50, { 6596, -2866, 2369 } },
-    { -1, 50, { 7186, -3153, 2041 } }
-};
-
-struct CutsceneSplinePoint sCcmSlideCreditsSplinePositions[] = {
-    { 0, 0, { -6324, 6745, -5626 } },
-    { 1, 0, { -6324, 6745, -5626 } },
-    { 2, 0, { -6108, 6762, -5770 } },
-    { 3, 0, { -5771, 6787, -5962 } },
-    { -1, 0, { -5672, 6790, -5979 } }
-};
-
-struct CutsceneSplinePoint sCcmSlideCreditsSplineFocus[] = {
-    { 0, 50, { -5911, 6758, -5908 } },
-    { 1, 50, { -5911, 6758, -5908 } },
-    { 2, 50, { -5652, 6814, -5968 } },
-    { 3, 50, { -5277, 6801, -6043 } },
-    { -1, 50, { -5179, 6804, -6060 } }
-};
-
-struct CutsceneSplinePoint sBbhCreditsSplinePositions[] = {
-    { 1, 0, { 1088, 341, 2447 } },
-    { 2, 0, { 1338, 610, 2808 } },
-    { 3, 0, { 2267, 1612, 2966 } },
-    { -1, 0, { 2296, 1913, 2990 } }
-};
-
-struct CutsceneSplinePoint sBbhCreditsSplineFocus[] = {
-    { 1, 50, { 1160, 263, 1958 } },
-    { 2, 50, { 1034, 472, 2436 } },
-    { 3, 50, { 1915, 1833, 2688 } },
-    { -1, 50, { 2134, 2316, 2742 } }
-};
-
-struct CutsceneSplinePoint sHmcCreditsSplinePositions[] = {
-    { 1, 0, { -5952, 1807, -5882 } },
-    { 2, 0, { -5623, 1749, -4863 } },
-    { 3, 0, { -5472, 1955, -2520 } },
-    { 4, 0, { -5544, 1187, -1085 } },
-    { -1, 0, { -5547, 391, -721 } }
-};
-
-struct CutsceneSplinePoint sHmcCreditsSplineFocus[] = {
-    { 1, 210, { -5952, 1884, -6376 } },
-    { 2, 58, { -5891, 1711, -5283 } },
-    { 3, 30, { -5595, 1699, -2108 } },
-    { 4, 31, { -5546, 794, -777 } },
-    { -1, 31, { -5548, -85, -572 } }
-};
-
-struct CutsceneSplinePoint sThiWigglerCreditsSplinePositions[] = {
-    { 1, 0, { -1411, 2474, -1276 } },
-    { 2, 0, { -1606, 2479, -434 } },
-    { -1, 0, { -1170, 2122, 1337 } }
-};
-
-struct CutsceneSplinePoint sThiWigglerCreditsSplineFocus[] = {
-    { 1, 50, { -1053, 2512, -928 } },
-    { 2, 50, { -1234, 2377, -114 } },
-    { -1, 50, { -758, 2147, 1054 } }
-};
-
-struct CutsceneSplinePoint sVolcanoCreditsSplinePositions[] = {
-    { 0, 0, { -1445, 1094, 1617 } },
-    { 0, 0, { -1509, 649, 871 } },
-    { 0, 0, { -1133, 420, -248 } },
-    { 0, 0, { -778, 359, -1052 } },
-    { 0, 0, { -565, 260, -1730 } },
-    { -1, 0, { 1274, 473, -275 } }
-};
-
-struct CutsceneSplinePoint sVolcanoCreditsSplineFocus[] = {
-    { 0, 50, { -1500, 757, 1251 } },
-    { 0, 50, { -1401, 439, 431 } },
-    { 0, 50, { -749, 270, -532 } },
-    { 0, 50, { -396, 270, -1363 } },
-    { 0, 50, { -321, 143, -2151 } },
-    { -1, 50, { 1002, 460, -694 } }
-};
-
-struct CutsceneSplinePoint sSslCreditsSplinePositions[] = {
-    { 0, 0, { -4262, 4658, -5015 } },
-    { 0, 0, { -3274, 2963, -4661 } },
-    { 0, 0, { -2568, 812, -6528 } },
-    { 0, 0, { -414, 660, -7232 } },
-    { 0, 0, { 1466, 660, -6898 } },
-    { -1, 0, { 2724, 660, -6298 } }
-};
-
-struct CutsceneSplinePoint sSslCreditsSplineFocus[] = {
-    { 0, 50, { -4083, 4277, -4745 } },
-    { 0, 50, { -2975, 2574, -4759 } },
-    { 0, 50, { -2343, 736, -6088 } },
-    { 0, 50, { -535, 572, -6755 } },
-    { 0, 50, { 1311, 597, -6427 } },
-    { -1, 50, { 2448, 612, -5884 } }
-};
-
-struct CutsceneSplinePoint sDddCreditsSplinePositions[] = {
-    { 0, 0, { -874, -4933, 366 } },
-    { 0, 0, { -1463, -4782, 963 } },
-    { 0, 0, { -1893, -4684, 1303 } },
-    { 0, 0, { -2818, -4503, 1583 } },
-    { 0, 0, { -4095, -2924, 730 } },
-    { 0, 0, { -4737, -1594, -63 } },
-    { -1, 0, { -4681, -1084, -623 } }
-};
-
-struct CutsceneSplinePoint sDddCreditsSplineFocus[] = {
-    { 0, 50, { -1276, -4683, 622 } },
-    { 0, 50, { -1858, -4407, 1097 } },
-    { 0, 50, { -2324, -4332, 1318 } },
-    { 0, 50, { -3138, -4048, 1434 } },
-    { 0, 50, { -4353, -2444, 533 } },
-    { 0, 50, { -4807, -1169, -436 } },
-    { -1, 50, { -4665, -664, -1007 } }
-};
-
-struct CutsceneSplinePoint sSlCreditsSplinePositions[] = {
-    { 0, 0, { 939, 6654, 6196 } },
-    { 0, 0, { 1873, 5160, 3714 } },
-    { 0, 0, { 3120, 3564, 1314 } },
-    { -1, 0, { 2881, 4231, 573 } }
-};
-
-struct CutsceneSplinePoint sSlCreditsSplineFocus[] = {
-    { 0, 50, { 875, 6411, 5763 } },
-    { 0, 50, { 1659, 4951, 3313 } },
-    { 0, 50, { 2630, 3565, 1215 } },
-    { -1, 50, { 2417, 4056, 639 } }
-};
-
-struct CutsceneSplinePoint sWdwCreditsSplinePositions[] = {
-    { 0, 0, { 3927, 2573, 3685 } },
-    { 0, 0, { 2389, 2054, 1210 } },
-    { 0, 0, { 2309, 2069, 22 } },
-    { -1, 0, { 2122, 2271, -979 } }
-};
-
-struct CutsceneSplinePoint sWdwCreditsSplineFocus[] = {
-    { 0, 50, { 3637, 2460, 3294 } },
-    { 0, 50, { 1984, 2067, 918 } },
-    { 0, 50, { 1941, 2255, -261 } },
-    { -1, 50, { 1779, 2587, -1158 } }
-};
-
-struct CutsceneSplinePoint sTtmCreditsSplinePositions[] = {
-    { 0, 0, { 386, 2535, 644 } },
-    { 0, 0, { 1105, 2576, 918 } },
-    { 0, 0, { 3565, 2261, 2098 } },
-    { 0, 0, { 6715, -2791, 4554 } },
-    { 0, 0, { 3917, -3130, 3656 } },
-    { -1, 0, { 3917, -3130, 3656 } }
-};
-
-struct CutsceneSplinePoint sTtmCreditsSplineFocus[] = {
-    { 1, 50, { 751, 2434, 318 } },
-    { 2, 50, { 768, 2382, 603 } },
-    { 3, 60, { 3115, 2086, 1969 } },
-    { 4, 30, { 6370, -3108, 4727 } },
-    { 5, 50, { 4172, -3385, 4001 } },
-    { -1, 50, { 4172, -3385, 4001 } }
-};
-
-struct CutsceneSplinePoint sThiHugeCreditsSplinePositions[] = {
-    { 0, 0, { 6990, -1000, -4858 } },
-    { 0, 0, { 7886, -1055, 2878 } },
-    { 0, 0, { 1952, -1481, 10920 } },
-    { 0, 0, { -1684, -219, 2819 } },
-    { 0, 0, { -2427, -131, 2755 } },
-    { 0, 0, { -3246, 416, 3286 } },
-    { -1, 0, { -3246, 416, 3286 } }
-};
-
-struct CutsceneSplinePoint sThiHugeCreditsSplineFocus[] = {
-    { 1, 70, { 7022, -965, -5356 } },
-    { 2, 40, { 7799, -915, 2405 } },
-    { 3, 60, { 1878, -1137, 10568 } },
-    { 4, 50, { -1931, -308, 2394 } },
-    { 5, 50, { -2066, -386, 2521 } },
-    { 6, 50, { -2875, 182, 3045 } },
-    { -1, 50, { -2875, 182, 3045 } }
-};
-
-struct CutsceneSplinePoint sTtcCreditsSplinePositions[] = {
-    { 1, 0, { -1724, 277, -994 } },
-    { 2, 0, { -1720, 456, -995 } },
-    { 3, 0, { -1655, 810, -1014 } },
-    { -1, 0, { -1753, 883, -1009 } }
-};
-
-struct CutsceneSplinePoint sTtcCreditsSplineFocus[] = {
-    { 1, 50, { -1554, 742, -1063 } },
-    { 2, 50, { -1245, 571, -1102 } },
-    { 3, 50, { -1220, 603, -1151 } },
-    { -1, 50, { -1412, 520, -1053 } }
-};
-
-struct CutsceneSplinePoint sRrCreditsSplinePositions[] = {
-    { 0, 0, { -1818, 4036, 97 } },
-    { 0, 0, { -575, 3460, -505 } },
-    { 0, 0, { 1191, 3611, -1134 } },
-    { -1, 0, { 2701, 3777, -3686 } }
-};
-
-struct CutsceneSplinePoint sRrCreditsSplineFocus[] = {
-    { 0, 50, { -1376, 3885, -81 } },
-    { 0, 50, { -146, 3343, -734 } },
-    { 0, 50, { 1570, 3446, -1415 } },
-    { -1, 50, { 2794, 3627, -3218 } }
-};
-
-struct CutsceneSplinePoint sSaCreditsSplinePositions[] = {
-    { 0, 0, { -295, -396, -585 } },
-    { 1, 0, { -295, -396, -585 } },
-    { 2, 0, { -292, -856, -573 } },
-    { 3, 0, { -312, -856, -541 } },
-    { -1, 0, { 175, -856, -654 } }
-};
-
-struct CutsceneSplinePoint sSaCreditsSplineFocus[] = {
-    { 0, 50, { -175, -594, -142 } },
-    { 1, 50, { -175, -594, -142 } },
-    { 2, 50, { -195, -956, -92 } },
-    { 3, 50, { -572, -956, -150 } },
-    { -1, 50, { -307, -956, -537 } }
-};
-
-struct CutsceneSplinePoint sCotmcCreditsSplinePositions[] = {
-    { 0, 0, { -296, 495, 1607 } },
-    { 0, 0, { -430, 541, 654 } },
-    { 0, 0, { -466, 601, -359 } },
-    { 0, 0, { -217, 433, -1549 } },
-    { -1, 0, { -95, 366, -2922 } }
-};
-
-struct CutsceneSplinePoint sCotmcCreditsSplineFocus[] = {
-    { 0, 50, { -176, 483, 2092 } },
-    { 0, 50, { -122, 392, 1019 } },
-    { 0, 50, { -268, 450, -792 } },
-    { 0, 50, { -172, 399, -2046 } },
-    { -1, 50, { -51, 355, -3420 } }
-};
-
-struct CutsceneSplinePoint sDddSubCreditsSplinePositions[] = {
-    { 0, 0, { 12848, 2171, 5028 } },
-    { 0, 0, { 12740, 1182, 4596 } },
-    { 0, 0, { 13199, 813, 3257 } },
-    { 0, 0, { 13873, 648, 1060 } },
-    { -1, 0, { 12836, 774, 113 } }
-};
-
-struct CutsceneSplinePoint sDddSubCreditsSplineFocus[] = {
-    { 0, 50, { 12704, 2183, 4549 } },
-    { 0, 50, { 12519, 838, 4308 } },
-    { 0, 50, { 12966, 749, 2819 } },
-    { 0, 50, { 13471, 660, 763 } },
-    { -1, 50, { 12386, 885, -75 } }
-};
-
-struct CutsceneSplinePoint sCcmOutsideCreditsSplinePositions[] = {
-    { 1, 0, { 1427, -1387, 5409 } },
-    { 2, 0, { -1646, -1536, 4526 } },
-    { 3, 0, { -3852, -1448, 3913 } },
-    { -1, 0, { -5199, -1366, 1886 } }
-};
-
-struct CutsceneSplinePoint sCcmOutsideCreditsSplineFocus[] = {
-    { 1, 50, { 958, -1481, 5262 } },
-    { 2, 50, { -2123, -1600, 4391 } },
-    { 3, 50, { -3957, -1401, 3426 } },
-    { -1, 50, { -4730, -1215, 1795 } }
 };
 
 /**
@@ -10700,21 +5586,15 @@ void play_cutscene(struct Camera *c) {
         CUTSCENE(CUTSCENE_DOOR_WARP,            sCutsceneDoorWarp)
         CUTSCENE(CUTSCENE_DOOR_PULL,            sCutsceneDoorPull)
         CUTSCENE(CUTSCENE_DOOR_PUSH,            sCutsceneDoorPush)
-        CUTSCENE(CUTSCENE_DOOR_PULL_MODE,       sCutsceneDoorPullMode)
-        CUTSCENE(CUTSCENE_DOOR_PUSH_MODE,       sCutsceneDoorPushMode)
         CUTSCENE(CUTSCENE_ENTER_CANNON,         sCutsceneEnterCannon)
         CUTSCENE(CUTSCENE_ENTER_PAINTING,       sCutsceneEnterPainting)
         CUTSCENE(CUTSCENE_DEATH_EXIT,           sCutsceneDeathExit)
         CUTSCENE(CUTSCENE_EXIT_PAINTING_SUCC,   sCutsceneExitPaintingSuccess)
-        CUTSCENE(CUTSCENE_UNUSED_EXIT,          sCutsceneUnusedExit)
         CUTSCENE(CUTSCENE_INTRO_PEACH,          sCutsceneIntroPeach)
         CUTSCENE(CUTSCENE_ENTER_BOWSER_ARENA,   sCutsceneEnterBowserArena)
-        CUTSCENE(CUTSCENE_DANCE_ROTATE,         sCutsceneDanceDefaultRotate)
-        CUTSCENE(CUTSCENE_DANCE_DEFAULT,        sCutsceneDanceDefaultRotate)
-        CUTSCENE(CUTSCENE_DANCE_FLY_AWAY,       sCutsceneDanceFlyAway)
+        CUTSCENE(CUTSCENE_DANCE_DEFAULT,        sCutsceneDanceDefault)
         CUTSCENE(CUTSCENE_DANCE_CLOSEUP,        sCutsceneDanceCloseup)
         CUTSCENE(CUTSCENE_KEY_DANCE,            sCutsceneKeyDance)
-        CUTSCENE(CUTSCENE_0F_UNUSED,            sCutsceneUnused)
         CUTSCENE(CUTSCENE_END_WAVING,           sCutsceneEndWaving)
         CUTSCENE(CUTSCENE_CREDITS,              sCutsceneCredits)
         CUTSCENE(CUTSCENE_CAP_SWITCH_PRESS,     sCutsceneCapSwitchPress)
@@ -10722,22 +5602,21 @@ void play_cutscene(struct Camera *c) {
         CUTSCENE(CUTSCENE_PREPARE_CANNON,       sCutscenePrepareCannon)
         CUTSCENE(CUTSCENE_UNLOCK_KEY_DOOR,      sCutsceneUnlockKeyDoor)
         CUTSCENE(CUTSCENE_STANDING_DEATH,       sCutsceneStandingDeath)
-        CUTSCENE(CUTSCENE_ENTER_POOL,           sCutsceneEnterPool)
+        CUTSCENE(CUTSCENE_WATER_DEATH,        sCutsceneWaterDeath)
         CUTSCENE(CUTSCENE_DEATH_ON_STOMACH,     sCutsceneDeathStomach)
         CUTSCENE(CUTSCENE_DEATH_ON_BACK,        sCutsceneDeathOnBack)
         CUTSCENE(CUTSCENE_QUICKSAND_DEATH,      sCutsceneQuicksandDeath)
         CUTSCENE(CUTSCENE_SUFFOCATION_DEATH,    sCutsceneSuffocation)
         CUTSCENE(CUTSCENE_EXIT_BOWSER_SUCC,     sCutsceneExitBowserSuccess)
-        CUTSCENE(CUTSCENE_EXIT_BOWSER_DEATH,    sCutsceneExitBowserDeath)
         CUTSCENE(CUTSCENE_EXIT_SPECIAL_SUCC,    sCutsceneExitSpecialSuccess)
-        CUTSCENE(CUTSCENE_EXIT_WATERFALL,       sCutsceneExitWaterfall)
-        CUTSCENE(CUTSCENE_EXIT_FALL_WMOTR,      sCutsceneFallToCastleGrounds)
         CUTSCENE(CUTSCENE_NONPAINTING_DEATH,    sCutsceneNonPaintingDeath)
         CUTSCENE(CUTSCENE_DIALOG,               sCutsceneDialog)
         CUTSCENE(CUTSCENE_READ_MESSAGE,         sCutsceneReadMessage)
         CUTSCENE(CUTSCENE_RACE_DIALOG,          sCutsceneDialog)
-        CUTSCENE(CUTSCENE_ENTER_PYRAMID_TOP,    sCutsceneEnterPyramidTop)
-        CUTSCENE(CUTSCENE_SSL_PYRAMID_EXPLODE,  sCutscenePyramidTopExplode)
+
+        default:
+            cutsceneDuration = 0;
+            break;
     }
 
 #undef CUTSCENE
@@ -10758,7 +5637,6 @@ void play_cutscene(struct Camera *c) {
         gCutsceneTimer = 0;
     }
 
-    sAreaYawChange = 0;
 
     // The cutscene just ended
     if ((c->cutscene == CUTSCENE_NONE) && (oldCutscene != 0)) {
@@ -10866,51 +5744,15 @@ void fov_default(struct MarioState *m) {
         sStatusFlags |= CAM_FLAG_SLEEPING;
     } else {
         camera_approach_f32_symmetric_bool(&sFOVState.fov, 45.f, (45.f - sFOVState.fov) / 30.f);
-        sFOVState.unusedIsSleeping = 0;
     }
-    if (m->area->camera->cutscene == CUTSCENE_0F_UNUSED) {
-        sFOVState.fov = 45.f;
-    }
-}
-
-void approach_fov_30(UNUSED struct MarioState *m) {
-    camera_approach_f32_symmetric_bool(&sFOVState.fov, 30.f, 1.f);
 }
 
 void approach_fov_60(UNUSED struct MarioState *m) {
     camera_approach_f32_symmetric_bool(&sFOVState.fov, 60.f, 1.f);
 }
 
-void approach_fov_45(struct MarioState *m) {
-    f32 targetFoV = sFOVState.fov;
-
-    if (m->area->camera->mode == CAMERA_MODE_FIXED && m->area->camera->cutscene == 0) {
-        targetFoV = 45.f;
-    } else {
-        targetFoV = 45.f;
-    }
-
-    sFOVState.fov = approach_f32(sFOVState.fov, targetFoV, 2.f, 2.f);
-}
-
 void approach_fov_80(UNUSED struct MarioState *m) {
     camera_approach_f32_symmetric_bool(&sFOVState.fov, 80.f, 3.5f);
-}
-
-/**
- * Sets the fov in BBH.
- * If there's a cutscene, sets fov to 45. Otherwise sets fov to 60.
- */
-void set_fov_bbh(struct MarioState *m) {
-    f32 targetFoV = sFOVState.fov;
-
-    if (m->area->camera->mode == CAMERA_MODE_FIXED && m->area->camera->cutscene == 0) {
-        targetFoV = 60.f;
-    } else {
-        targetFoV = 45.f;
-    }
-
-    sFOVState.fov = approach_f32(sFOVState.fov, targetFoV, 2.f, 2.f);
 }
 
 /**
@@ -10935,12 +5777,6 @@ Gfx *geo_camera_fov(s32 callContext, struct GraphNode *g, UNUSED void *context) 
             case CAM_FOV_DEFAULT:
                 fov_default(marioState);
                 break;
-            case CAM_FOV_BBH:
-                set_fov_bbh(marioState);
-                break;
-            case CAM_FOV_APP_45:
-                approach_fov_45(marioState);
-                break;
             case CAM_FOV_SET_30:
                 set_fov_30(marioState);
                 break;
@@ -10949,9 +5785,6 @@ Gfx *geo_camera_fov(s32 callContext, struct GraphNode *g, UNUSED void *context) 
                 break;
             case CAM_FOV_APP_80:
                 approach_fov_80(marioState);
-                break;
-            case CAM_FOV_APP_30:
-                approach_fov_30(marioState);
                 break;
             case CAM_FOV_APP_60:
                 approach_fov_60(marioState);

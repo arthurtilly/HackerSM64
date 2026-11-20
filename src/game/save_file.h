@@ -5,7 +5,6 @@
 
 #include "types.h"
 #include "area.h"
-#include "puppycam2.h"
 
 #include "course_table.h"
 
@@ -62,18 +61,9 @@ struct MainMenuSaveData {
 #ifdef WIDE
     u8 wideMode: 1;
 #endif
-
 #if MULTILANG
     u8 language: 2;
-#define SUBTRAHEND 8
-#else
-#define SUBTRAHEND 6
 #endif
-    u8 firstBoot;
-
-    #ifdef PUPPYCAM
-    struct gPuppyOptions saveOptions;
-    #endif
     struct SaveBlockSignature signature;
 };
 
@@ -83,12 +73,6 @@ struct SaveBuffer {
     // Main menu data, storing config options.
     struct MainMenuSaveData menuData;
 };
-
-#ifdef PUPPYCAM
-extern void puppycam_set_save(void);
-extern void puppycam_get_save(void);
-extern void puppycam_check_save(void);
-#endif
 
 STATIC_ASSERT(sizeof(struct SaveBuffer) <= EEPROM_SIZE, "ERROR: Save struct too big for specified save type");
 
