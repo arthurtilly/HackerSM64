@@ -19,6 +19,7 @@
 #include "puppyprint.h"
 #include "debug_box.h"
 #include "level_update.h"
+#include "level_table.h"
 #include "behavior_data.h"
 #include "string.h"
 #include "color_presets.h"
@@ -56,7 +57,6 @@ s16 gMatStackIndex = 0;
 static Vp *sAreaViewport;
 ALIGNED16 Mat4 gMatStack[32];
 ALIGNED16 Mtx *gMatStackFixed[32];
-f32 sAspectRatio;
 
 /**
  * Animation nodes have state in global variables, so this struct captures
@@ -454,21 +454,18 @@ void geo_process_perspective(struct GraphNodePerspective *node) {
     if (node->fnNode.node.children != NULL) {
         u16 perspNorm;
         Mtx *mtx = alloc_display_list(sizeof(*mtx));
+        f32 aspect = 4.0f / 3.0f;
 #ifdef WIDE
-        if (gConfig.widescreen && gCurrLevelNum != 0x01){
-            sAspectRatio = 16.0f / 9.0f; // 1.775f
-        } else {
-            sAspectRatio = 4.0f / 3.0f; // 1.33333f
+        if (gConfig.widescreen && gCurrLevelNum != LEVEL_UNKNOWN_1) {
+            aspect = 16.0f / 9.0f;
         }
-#else
-        sAspectRatio = 4.0f / 3.0f; // 1.33333f
 #endif
 
         f32 vHalfFov = ( ((node->fov * 4096.f) + 8192.f) ) / 45.f;
 
         // We need to account for aspect ratio changes by multiplying by the widescreen horizontal stretch 
         // (normally 1.775).
-        node->halfFovHorizontal = tans(vHalfFov * sAspectRatio);
+        node->halfFovHorizontal = tans(vHalfFov * aspect);
 
 #ifdef VERTICAL_CULLING
         node->halfFovVertical = tans(vHalfFov);
@@ -476,7 +473,7 @@ void geo_process_perspective(struct GraphNodePerspective *node) {
 
         // With low fovs, coordinate overflow can occur more easily. This slightly reduces precision only while zoomed in.
         f32 scale = node->fov < 28.0f ? remap(MAX(node->fov, 15), 15, 28, 0.5f, 1.0f): 1.0f;
-        guPerspective(mtx, &perspNorm, node->fov, sAspectRatio, node->near / WORLD_SCALE, node->far / WORLD_SCALE, scale);
+        guPerspective(mtx, &perspNorm, node->fov, aspect, node->near / WORLD_SCALE, node->far / WORLD_SCALE, scale);
 
         gSPPerspNormalize(gDisplayListHead++, perspNorm);
 
@@ -942,23 +939,15 @@ void geo_process_shadow(struct GraphNodeShadow *node) {
 
         // The mirror has no collision geometry of its own. Reflect the real shadow with the model.
         if (mirrored) pos[0] = 2.0f * CASTLE_MIRROR_X - pos[0];
-        f32 scale = 0.5f * node->shadowScale * obj->header.gfx.scale[0];
-        Gfx *shadowList = create_shadow(obj, pos, scale, node->shadowSolidity, node->shadowType);
+        Mat4 *shadow = &gMatStack[gMatStackIndex + 1];
+        Gfx *shadowList = create_shadow(obj, node, pos, *shadow);
         if (shadowList != NULL) {
-            Vec3f forward;
-            Mat4 *shadow = &gMatStack[gMatStackIndex + 1];
-            obj_yaw_direction(obj, forward, obj->header.gfx.angle[1]);
-            mtxf_shadow(*shadow, gCurrShadow.floorNormal, obj->gravityDir, forward, pos, gCurrShadow.scale);
             if (mirrored) {
                 for (s32 i = 0; i < 3; i++) (*shadow)[i][0] = -(*shadow)[i][0];
-                (*shadow)[3][0] = 2.0f * CASTLE_MIRROR_X - pos[0];
+                (*shadow)[3][0] = 2.0f * CASTLE_MIRROR_X - (*shadow)[3][0];
             }
             inc_mat_stack();
-            geo_append_display_list(
-                (void *) VIRTUAL_TO_PHYSICAL(shadowList),
-                gCurrShadow.isDecal ? LAYER_TRANSPARENT_DECAL : LAYER_TRANSPARENT
-            );
-
+            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(shadowList), LAYER_TRANSPARENT);
             gMatStackIndex--;
         }
     }

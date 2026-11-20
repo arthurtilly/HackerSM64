@@ -508,10 +508,6 @@ void init_mario_after_warp(void) {
         s16 yaw = object->oMoveAngleYaw;
         Vec3f pos;
         vec3_copy(pos, &object->oPosVec);
-        vec3_copy(gMarioState->lastSafePos, pos);
-        struct SurfaceContact floor;
-        f32 height = find_actor_floor(object, pos, 0, &floor);
-        if (floor.surface) obj_set_height(object, gMarioState->lastSafePos, height);
         if (marioSpawnType == MARIO_SPAWN_DOOR_WARP) {
             if (sWarpDest.arg & WARP_FLAG_DOOR_FLIP_MARIO) yaw += 0x8000;
             Vec3f forward;
@@ -686,7 +682,6 @@ static void loop_endless_stairs(struct MarioState *m) {
     Vec3f step = { 0, -205, 410 };
     vec3f_add(m->pos, step);
     vec3f_add(m->prevPos, step);
-    vec3f_add(m->lastSafePos, step);
     m->peakHeight += step[1];
     vec3f_copy(&m->marioObj->oPosVec, m->pos);
     vec3f_copy(m->marioObj->header.gfx.pos, m->pos);

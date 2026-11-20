@@ -290,8 +290,7 @@ struct GraphNodeScale {
 
 /** GraphNode that draws a shadow under an object.
  *  Almost every object starts with a shadow node.
- *  The shadow type determines the shape (round or rectangular), vertices (4 or 9)
- *  and other features.
+ *  The shadow type determines its shape and whether it shrinks with distance.
  */
 struct GraphNodeShadow {
     /*0x00*/ struct GraphNode node;

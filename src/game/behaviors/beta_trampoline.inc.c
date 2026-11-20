@@ -78,11 +78,4 @@ void bhv_beta_trampoline_top_loop(void) {
         o->oBetaTrampolineMarioOnTrampoline = FALSE;
         obj_set_height(o, &o->oPosVec, obj_height(o, &o->oHomeVec));
     }
-
-    // This function is from mario_step.c, and is empty.
-    // It was probably intended to be used to "let the game know"
-    // that the trampoline is currently in use. This potential
-    // trampoline infrastructure is found in mario_step.c. See
-    // that file for more details.
-    stub_mario_step_2();
 }

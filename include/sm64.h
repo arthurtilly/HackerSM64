@@ -50,6 +50,7 @@
 #define COS60   0.5f
 #define COS65   0.42261826f
 #define COS70   0.34202014f
+#define COS72   0.30901699f
 #define COS73   0.29237169f // common_landing_cancels, check_common_idle_cancels, check_common_hold_idle_cancels
 #define COS75   0.25881905f
 #define COS78   0.20791169f

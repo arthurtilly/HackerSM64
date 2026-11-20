@@ -173,8 +173,7 @@ f32 find_floor(f32 x, f32 y, f32 z, struct Surface **floor) {
 f32 find_actor_floor(const struct Object *obj, const Vec3f pos, f32 offset, struct SurfaceContact *hit) {
     if (obj->gravityDir[1] != -1.0f) {
         Vec3f origin;
-        vec3_copy(origin, pos);
-        obj_add_up(obj, origin, offset + FIND_FLOOR_BUFFER);
+        obj_offset_up(obj, origin, pos, offset + FIND_FLOOR_BUFFER);
         f32 distance = collision_raycast(origin, obj->gravityDir, LEVEL_RAY_LENGTH, 0.0f, gCollisionFlags, hit);
         return distance < 0.0f ? FLOOR_LOWER_LIMIT : obj_height(obj, origin) - distance;
     }
@@ -209,8 +208,7 @@ f32 find_actor_ceil(const struct Object *obj, const Vec3f pos, f32 floorHeight, 
     f32 base = floorHeight == FLOOR_LOWER_LIMIT ? heightHere : MAX(heightHere, floorHeight);
     if (obj->gravityDir[1] != -1.0f) {
         Vec3f origin, up;
-        vec3_copy(origin, pos);
-        obj_add_up(obj, origin, base + 3.0f - heightHere);
+        obj_offset_up(obj, origin, pos, base + 3.0f - heightHere);
         vec3_scale_dest(up, obj->gravityDir, -1.0f);
         f32 distance = collision_raycast(origin, up, clearance - 3.0f, WALL_MAX_UP, gCollisionFlags, hit);
         return distance < 0.0f ? CELL_HEIGHT_LIMIT : base + 3.0f + distance;
@@ -361,60 +359,50 @@ s32 sweep_actor(const Vec3f pos, const Vec3f move, const Vec3f up, const struct 
 
 enum SphereContact { SPHERE_MISS, SPHERE_PUSH, SPHERE_CONTACT };
 
-static s32 push_sphere(Vec3f pos, const Vec3f up, const struct WallSphere *sphere,
-                       const struct Surface *s, f32 normalUp, f32 distance, f32 maxContactUp) {
-    f32 radius = sphere->radius;
+static s32 push_sphere(const Vec3f center, const Vec3f up, f32 radius, const struct Surface *s,
+                       f32 normalUp, f32 maxContactUp, Vec3f push) {
+    f32 distance = normal_dot(&s->normal, center) + s->originOffset;
     if (distance <= -radius || distance >= radius) return SPHERE_MISS;
-    Vec3f center, lateral;
-    for (s32 i = 0; i < 3; i++) center[i] = pos[i] + up[i] * sphere->offset;
-    if (center[1] + radius < s->lowerY || center[1] - radius > s->upperY) return SPHERE_MISS;
 
     s32 report = absf(normalUp) <= maxContactUp;
     f32 scale;
-    if (sphere_edge_delta(s, center, lateral) && vec3_sumsq(lateral) > 0.000001f) {
-        f32 d2 = vec3_sumsq(lateral);
+    if (sphere_edge_delta(s, center, push) && vec3_sumsq(push) > 0.000001f) {
+        f32 d2 = vec3_sumsq(push);
         if (distance < 0.0f || d2 >= radius * radius) return SPHERE_MISS;
-        f32 height = vec3_dot(lateral, up);
+        f32 height = vec3_dot(push, up);
         if (height * height > maxContactUp * maxContactUp * d2) report = FALSE;
-        for (s32 i = 0; i < 3; i++) lateral[i] -= height * up[i];
-        f32 lateralSq = vec3_sumsq(lateral);
+        for (s32 i = 0; i < 3; i++) push[i] -= height * up[i];
+        f32 lateralSq = vec3_sumsq(push);
         if (lateralSq < 0.0001f) return SPHERE_MISS;
         scale = sqrtf((radius * radius - height * height) / lateralSq) - 1.0f;
     } else {
-        lateral[0] = s->normal.x - up[0] * normalUp;
-        lateral[1] = s->normal.y - up[1] * normalUp;
-        lateral[2] = s->normal.z - up[2] * normalUp;
+        push[0] = s->normal.x - up[0] * normalUp;
+        push[1] = s->normal.y - up[1] * normalUp;
+        push[2] = s->normal.z - up[2] * normalUp;
         scale = (radius - distance) / (1.0f - normalUp * normalUp);
     }
-    for (s32 i = 0; i < 3; i++) pos[i] += lateral[i] * scale;
+    vec3_scale(push, scale);
     return report ? SPHERE_CONTACT : SPHERE_PUSH;
 }
 
-static ALWAYS_INLINE void sphere_bounds(struct SurfaceBounds *bounds, const Vec3f pos, const Vec3f lo, const Vec3f hi) {
-    vec3_sum(bounds->min, pos, lo);
-    vec3_sum(bounds->max, pos, hi);
+static ALWAYS_INLINE void sphere_bounds(struct SurfaceBounds *bounds, const Vec3f center, f32 radius) {
+    for (s32 i = 0; i < 3; i++) {
+        bounds->min[i] = center[i] - radius;
+        bounds->max[i] = center[i] + radius;
+    }
 }
 
-s32 resolve_wall_spheres(Vec3f pos, const Vec3f up, const struct WallSphere *spheres, s32 count,
-                         f32 maxContactUp, struct SurfaceContact *hits) {
+s32 resolve_wall_sphere(Vec3f pos, const Vec3f up, f32 offset, f32 radius,
+                        f32 maxContactUp, struct SurfaceContact *hit) {
     PUPPYPRINT_ADD_COUNTER(gPuppyCallCounter.collision_wall);
     PUPPYPRINT_GET_SNAPSHOT();
     s32 flags = gCollisionFlags;
-    s32 reported = FALSE;
+    struct Surface *wall = NULL;
     s32 worldUp = up[0] == 0.0f && up[1] == 1.0f && up[2] == 0.0f;
-    Vec3f lo, hi;
-    for (s32 j = 0; j < count; j++) {
-        if (hits != NULL) hits[j].surface = NULL;
-        for (s32 axis = 0; axis < 3; axis++) {
-            f32 offset = up[axis] * spheres[j].offset;
-            f32 a = offset - spheres[j].radius, b = offset + spheres[j].radius;
-            if (j == 0 || a < lo[axis]) lo[axis] = a;
-            if (j == 0 || b > hi[axis]) hi[axis] = b;
-        }
-    }
-    if (count <= 0) goto done;
+    Vec3f center, push;
+    for (s32 i = 0; i < 3; i++) center[i] = pos[i] + up[i] * offset;
     struct SurfaceBounds bounds;
-    sphere_bounds(&bounds, pos, lo, hi);
+    sphere_bounds(&bounds, center, radius);
     s32 passGrates = can_pass_grates(flags);
     for (s32 dynamic = !(flags & COLLISION_FLAG_EXCLUDE_DYNAMIC); dynamic >= 0; dynamic--) {
         struct SurfaceIterator it = { .tree = dynamic ? gDynamicSurfaceIndex.first : gStaticSurfaceIndex.first };
@@ -424,30 +412,21 @@ s32 resolve_wall_spheres(Vec3f pos, const Vec3f up, const struct WallSphere *sph
                 f32 normalUp = worldUp ? s->normal.y : normal_dot(&s->normal, up);
                 if (absf(normalUp) > WALL_MAX_UP || !accepts_surface(s, flags)) continue;
                 if (passGrates && s->type == SURFACE_VANISH_CAP_WALLS) continue;
-                f32 distance = normal_dot(&s->normal, pos) + s->originOffset;
-                for (s32 j = 0; j < count; j++) {
-                    s32 contact = push_sphere(pos, up, &spheres[j], s, normalUp, distance + spheres[j].offset * normalUp,
-                                              maxContactUp);
-                    if (contact == SPHERE_MISS) continue;
-                    sphere_bounds(&bounds, pos, lo, hi);
-                    if (contact == SPHERE_CONTACT) {
-                        reported = TRUE;
-                        if (hits != NULL && (hits[j].surface == NULL || s->type == SURFACE_BURNING)) hits[j].surface = s;
-                    }
-                    if (j + 1 < count) distance = normal_dot(&s->normal, pos) + s->originOffset;
-                }
+                s32 contact = push_sphere(center, up, radius, s, normalUp, maxContactUp, push);
+                if (contact == SPHERE_MISS) continue;
+                vec3_add(pos, push);
+                vec3_add(center, push);
+                sphere_bounds(&bounds, center, radius);
+                if (contact == SPHERE_CONTACT && (wall == NULL || s->type == SURFACE_BURNING)) wall = s;
             }
         }
     }
-done:
-    if (hits != NULL) {
-        for (s32 j = 0; j < count; j++) set_contact(&hits[j], hits[j].surface);
-    }
+    set_contact(hit, wall);
 #ifdef VANILLA_DEBUG
     gNumCalls.wall++;
 #endif
     profiler_collision_update(first);
-    return reported;
+    return wall != NULL;
 }
 
 s32 f32_find_wall_collision(f32 *x, f32 *y, f32 *z, f32 offset, f32 radius) {

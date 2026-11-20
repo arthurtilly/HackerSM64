@@ -632,6 +632,10 @@ void quat_from_zxy(Quat *dest, const Vec3s angle);
 void quat_from_to(Quat *dest, const Vec3f from, const Vec3f to, const Vec3f halfTurnAxis);
 void quat_from_up_forward(Quat *dest, const Vec3f up, const Vec3f forward);
 void quat_rotate_vec3f(Vec3f dest, const Quat *q, const Vec3f v);
+static inline void quat_unrotate_vec3f(Vec3f dest, const Quat *q, const Vec3f v) {
+    Quat inverse = { -q->x, -q->y, -q->z, q->w };
+    quat_rotate_vec3f(dest, &inverse, v);
+}
 // Positions are world-space. Velocities, yaw and support heights use the actor's gravity frame.
 static inline void obj_local_to_world(const struct Object *obj, Vec3f dest, const Vec3f local) {
     if (obj->header.gfx.transformFlags & GRAPH_OBJ_GRAVITY_FRAME) {
@@ -643,9 +647,7 @@ static inline void obj_local_to_world(const struct Object *obj, Vec3f dest, cons
 
 static inline void obj_world_to_local(const struct Object *obj, Vec3f dest, const Vec3f world) {
     if (obj->header.gfx.transformFlags & GRAPH_OBJ_GRAVITY_FRAME) {
-        const Quat *q = &obj->gravityFrame;
-        Quat inverse = { -q->x, -q->y, -q->z, q->w };
-        quat_rotate_vec3f(dest, &inverse, world);
+        quat_unrotate_vec3f(dest, &obj->gravityFrame, world);
     } else {
         vec3_copy(dest, world);
     }

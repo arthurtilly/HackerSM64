@@ -25,42 +25,6 @@ f32 mario_floor_with_water(struct MarioState *m, const Vec3f pos, f32 waterLevel
     return waterHeight;
 }
 
-/**
- * Always returns zero. This may have been intended
- * to be used for the beta trampoline. Its return value
- * is used by set_mario_y_vel_based_on_fspeed as a constant
- * addition to Mario's Y velocity. Given the closeness of
- * this function to stub_mario_step_2, it is probable that this
- * was intended to check whether a trampoline had made itself
- * known through stub_mario_step_2 and whether Mario was on it,
- * and if so return a higher value than 0.
- */
-f32 get_additive_y_vel_for_jumps(void) {
-    return 0.0f;
-}
-
-/**
- * Does nothing, but takes in a MarioState. This is only ever
- * called by update_mario_inputs, which is called as part of Mario's
- * update routine. Due to its proximity to stub_mario_step_2, an
- * incomplete trampoline function, and get_additive_y_vel_for_jumps,
- * a potentially trampoline-related function, it is plausible that
- * this could be used for checking if Mario was on the trampoline.
- * It could, for example, make him bounce.
- */
-void stub_mario_step_1(UNUSED struct MarioState *x) {
-}
-
-/**
- * Does nothing. This is only called by the beta trampoline.
- * Due to its proximity to get_additive_y_vel_for_jumps, another
- * currently-pointless function, it is probable that this was used
- * by the trampoline to make itself known to get_additive_y_vel_for_jumps,
- * or to set a variable with its intended additive Y vel.
- */
-void stub_mario_step_2(void) {
-}
-
 void mario_bonk_reflection(struct MarioState *m, u32 negateSpeed) {
     if (m->hasWall) {
         s16 wallAngle = m->wallYaw;
@@ -144,86 +108,50 @@ u32 mario_push_off_steep_floor(struct MarioState *m, u32 action, u32 actionArg) 
     return set_mario_action(m, action, actionArg);
 }
 
-u32 mario_update_moving_sand(struct MarioState *m) {
-    s32 floorType = m->floorType;
-
-    if (floorType == SURFACE_DEEP_MOVING_QUICKSAND || floorType == SURFACE_SHALLOW_MOVING_QUICKSAND
-        || floorType == SURFACE_MOVING_QUICKSAND || floorType == SURFACE_INSTANT_MOVING_QUICKSAND) {
-        s16 pushAngle = obj_yaw_in_frame(m->marioObj, NULL, m->floor->force << 8);
-        f32 pushSpeed = sMovingSandSpeeds[m->floor->force >> 8];
-
-        m->vel[0] += pushSpeed * sins(pushAngle);
-        m->vel[2] += pushSpeed * coss(pushAngle);
-
-        return TRUE;
+s32 mario_apply_floor_force(struct MarioState *m) {
+    f32 speed;
+    switch (m->floorType) {
+        case SURFACE_DEEP_MOVING_QUICKSAND:
+        case SURFACE_SHALLOW_MOVING_QUICKSAND:
+        case SURFACE_MOVING_QUICKSAND:
+        case SURFACE_INSTANT_MOVING_QUICKSAND:
+            speed = sMovingSandSpeeds[m->floor->force >> 8];
+            break;
+        case SURFACE_HORIZONTAL_WIND:
+            speed = 3.2f + (gGlobalTimer % 4);
+            break;
+        default:
+            return FALSE;
     }
-
-    return FALSE;
+    s16 yaw = obj_yaw_in_frame(m->marioObj, NULL, (u16) m->floor->force << 8);
+    if (m->floorType == SURFACE_HORIZONTAL_WIND && (m->action & ACT_FLAG_MOVING)) {
+        speed = (m->forwardVel > 0.0f ? m->forwardVel * 0.5f : 8.0f) * absf(coss(m->faceAngle[1] - yaw));
+    }
+    m->vel[0] += speed * sins(yaw);
+    m->vel[2] += speed * coss(yaw);
+    return TRUE;
 }
 
-u32 mario_update_windy_ground(struct MarioState *m) {
-    if (m->floorType == SURFACE_HORIZONTAL_WIND) {
-        f32 pushSpeed;
-        s16 pushAngle = obj_yaw_in_frame(m->marioObj, NULL, m->floor->force << 8);
-
-        if (m->action & ACT_FLAG_MOVING) {
-            s16 pushDYaw = m->faceAngle[1] - pushAngle;
-
-            pushSpeed = m->forwardVel > 0.0f ? -m->forwardVel * 0.5f : -8.0f;
-
-            if (pushDYaw > -0x4000 && pushDYaw < 0x4000) {
-                pushSpeed *= -1.0f;
-            }
-
-            pushSpeed *= coss(pushDYaw);
-        } else {
-            pushSpeed = 3.2f + (gGlobalTimer % 4);
-        }
-
-        m->vel[0] += pushSpeed * sins(pushAngle);
-        m->vel[2] += pushSpeed * coss(pushAngle);
-
-        return TRUE;
-    }
-
-    return FALSE;
-}
-
-void stop_and_set_height_to_floor(struct MarioState *m) {
-    struct Object *marioObj = m->marioObj;
-
-    mario_set_forward_vel(m, 0.0f);
-    m->vel[1] = 0.0f;
-
-    // HackerSM64 2.1: This check fixes the ledgegrab downwarp after being pushed off a ledge.
+static void snap_stationary_mario(struct MarioState *m) {
+    // A push off a ledge can leave the next floor far below Mario.
     if (m->floor != NULL && obj_height(m->marioObj, m->pos) <= m->floorHeight + 160.0f) {
         obj_set_height(m->marioObj, m->pos, m->floorHeight);
     }
+    vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
+    vec3s_set(m->marioObj->header.gfx.angle, 0, m->faceAngle[1], 0);
+}
 
-    vec3f_copy(marioObj->header.gfx.pos, m->pos);
-    vec3s_set(marioObj->header.gfx.angle, 0, m->faceAngle[1], 0);
+void stop_and_set_height_to_floor(struct MarioState *m) {
+    mario_set_forward_vel(m, 0.0f);
+    m->vel[1] = 0.0f;
+    snap_stationary_mario(m);
 }
 
 s32 stationary_ground_step(struct MarioState *m) {
-    struct Object *marioObj = m->marioObj;
-    u32 stepResult = GROUND_STEP_NONE;
-
     mario_set_forward_vel(m, 0.0f);
-
-    u32 takeStep = (mario_update_moving_sand(m) | mario_update_windy_ground(m));
-    if (takeStep) {
-        stepResult = perform_ground_step(m);
-    } else {
-        // HackerSM64 2.1: This check prevents the downwarps that plagued stationary actions.
-        if (m->floor != NULL && obj_height(m->marioObj, m->pos) <= m->floorHeight + 160.0f) {
-            obj_set_height(m->marioObj, m->pos, m->floorHeight);
-        }
-
-        vec3f_copy(marioObj->header.gfx.pos, m->pos);
-        vec3s_set(marioObj->header.gfx.angle, 0, m->faceAngle[1], 0);
-    }
-
-    return stepResult;
+    if (mario_apply_floor_force(m)) return perform_ground_step(m);
+    snap_stationary_mario(m);
+    return GROUND_STEP_NONE;
 }
 
 enum MarioMovement { MOVE_GROUND, MOVE_AIR, MOVE_SWIM };
@@ -405,7 +333,8 @@ static s32 move_mario_in_air(struct MarioState *m, u32 stepArg) {
         return AIR_STEP_LANDED;
     }
     if (step.ceil.surface != NULL) {
-        set_mario_ceil(m, step.ceil.surface, obj_height(m->marioObj, m->pos) + sMarioShapes[MOVE_AIR].height);
+        m->ceil = step.ceil.surface;
+        m->ceilHeight = obj_height(m->marioObj, m->pos) + sMarioShapes[MOVE_AIR].height;
         if (m->vel[1] < 0.0f) return AIR_STEP_HIT_CEILING;
         m->vel[1] = 0.0f;
 #ifdef HANGING_FIX
@@ -455,91 +384,46 @@ s32 move_mario_in_water(struct MarioState *m, const Vec3f move) {
     return result;
 }
 
-void apply_twirl_gravity(struct MarioState *m) {
-#ifdef Z_TWIRL
-    f32 Zmodifier = m->input & INPUT_Z_DOWN ? 4.0f : 1.0f;
-#endif
-    f32 heaviness = 1.0f;
-
-    if (m->angleVel[1] > 1024) {
-        heaviness = 1024.0f / m->angleVel[1];
-    }
-
-#ifdef Z_TWIRL
-    f32 terminalVelocity = -75.0f * heaviness * Zmodifier;
-    m->vel[1] -= 4.0f * heaviness * Zmodifier;
-#else
-    f32 terminalVelocity = -75.0f * heaviness;
-
-    m->vel[1] -= 4.0f * heaviness;
-#endif
-    if (m->vel[1] < terminalVelocity) {
-        m->vel[1] = terminalVelocity;
-    }
+static s32 should_shorten_jump(struct MarioState *m) {
+    return (m->flags & MARIO_JUMPING) && (m->action & ACT_FLAG_CONTROL_JUMP_HEIGHT)
+        && !(m->action & (ACT_FLAG_INTANGIBLE | ACT_FLAG_INVULNERABLE))
+        && !(m->input & INPUT_A_DOWN) && m->vel[1] > 20.f;
 }
 
-u32 should_strengthen_gravity_for_jump_ascent(struct MarioState *m) {
-    if (!(m->flags & MARIO_JUMPING)) {
-        return FALSE;
-    }
-
-    if (m->action & (ACT_FLAG_INTANGIBLE | ACT_FLAG_INVULNERABLE)) {
-        return FALSE;
-    }
-
-    if (!(m->input & INPUT_A_DOWN) && m->vel[1] > 20.0f) {
-        return (m->action & ACT_FLAG_CONTROL_JUMP_HEIGHT) != 0;
-    }
-
-    return FALSE;
-}
-
-void apply_gravity(struct MarioState *m) {
-    if (m->action == ACT_TWIRLING && m->vel[1] < 0.0f) {
-        apply_twirl_gravity(m);
+static void apply_gravity(struct MarioState *m) {
+    f32 acceleration = 4.f;
+    f32 terminal = -75.f;
+    if (m->action == ACT_TWIRLING && m->vel[1] < 0.f) {
+        f32 weight = m->angleVel[1] > 1024 ? 1024.f / m->angleVel[1] : 1.f;
+#ifdef Z_TWIRL
+        if (m->input & INPUT_Z_DOWN) weight *= 4.f;
+#endif
+        terminal *= weight;
+        acceleration *= weight;
     } else if (m->action == ACT_SHOT_FROM_CANNON) {
-        m->vel[1] -= 1.0f;
-        if (m->vel[1] < -75.0f) {
-            m->vel[1] = -75.0f;
-        }
-    } else if (m->action == ACT_LONG_JUMP || m->action == ACT_SLIDE_KICK
-               || m->action == ACT_BBH_ENTER_SPIN) {
-        m->vel[1] -= 2.0f;
-        if (m->vel[1] < -75.0f) {
-            m->vel[1] = -75.0f;
-        }
+        acceleration = 1.f;
+    } else if (m->action == ACT_LONG_JUMP || m->action == ACT_SLIDE_KICK || m->action == ACT_BBH_ENTER_SPIN) {
+        acceleration = 2.f;
     } else if (m->action == ACT_LAVA_BOOST || m->action == ACT_FALL_AFTER_STAR_GRAB) {
-        m->vel[1] -= 3.2f;
-        if (m->vel[1] < -65.0f) {
-            m->vel[1] = -65.0f;
-        }
+        acceleration = 3.2f;
+        terminal = -65.f;
     } else if (m->action == ACT_GETTING_BLOWN) {
-        m->vel[1] -= m->windGravity;
-        if (m->vel[1] < -75.0f) {
-            m->vel[1] = -75.0f;
-        }
-    } else if (should_strengthen_gravity_for_jump_ascent(m)) {
-        m->vel[1] /= 4.0f;
+        acceleration = m->windGravity;
+    } else if (should_shorten_jump(m)) {
+        m->vel[1] *= 0.25f;
+        m->flags &= ~MARIO_JUMPING;
+        return;
     } else if (m->action & ACT_FLAG_METAL_WATER) {
-        m->vel[1] -= 1.6f;
-        if (m->vel[1] < -16.0f) {
-            m->vel[1] = -16.0f;
-        }
-    } else if ((m->flags & MARIO_WING_CAP) && m->vel[1] < 0.0f && (m->input & INPUT_A_DOWN)) {
+        acceleration = 1.6f;
+        terminal = -16.f;
+    } else if ((m->flags & MARIO_WING_CAP) && m->vel[1] < 0.f && (m->input & INPUT_A_DOWN)) {
         m->marioBodyState->wingFlutter = TRUE;
-
-        m->vel[1] -= 2.0f;
-        if (m->vel[1] < -37.5f) {
-            if ((m->vel[1] += 4.0f) > -37.5f) {
-                m->vel[1] = -37.5f;
-            }
-        }
-    } else {
-        m->vel[1] -= 4.0f;
-        if (m->vel[1] < -75.0f) {
-            m->vel[1] = -75.0f;
-        }
+        acceleration = 2.f;
+        terminal = -37.5f;
     }
+    // A fast tangent velocity can already exceed terminal speed along the new down.
+    m->vel[1] = approach_f32_symmetric(m->vel[1], terminal, acceleration);
+    if (m->vel[1] <= 20.f) m->flags &= ~MARIO_JUMPING;
 }
 
 void apply_vertical_wind(struct MarioState *m) {
@@ -582,18 +466,4 @@ s32 perform_air_step(struct MarioState *m, u32 stepArg) {
     vec3s_set(m->marioObj->header.gfx.angle, 0, m->faceAngle[1], 0);
 
     return stepResult;
-}
-
-// They had these functions the whole time and never used them? Lol
-
-void set_vel_from_pitch_and_yaw(struct MarioState *m) {
-    m->vel[0] = m->forwardVel * coss(m->faceAngle[0]) * sins(m->faceAngle[1]);
-    m->vel[1] = m->forwardVel * sins(m->faceAngle[0]);
-    m->vel[2] = m->forwardVel * coss(m->faceAngle[0]) * coss(m->faceAngle[1]);
-}
-
-void set_vel_from_yaw(struct MarioState *m) {
-    m->vel[0] = m->slideVelX = m->forwardVel * sins(m->faceAngle[1]);
-    m->vel[1] = 0.0f;
-    m->vel[2] = m->slideVelZ = m->forwardVel * coss(m->faceAngle[1]);
 }

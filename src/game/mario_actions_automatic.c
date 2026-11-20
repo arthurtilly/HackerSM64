@@ -149,7 +149,7 @@ s32 act_holding_pole(struct MarioState *m) {
 
 s32 act_climbing_pole(struct MarioState *m) {
     struct Object *marioObj = m->marioObj;
-    s16 cameraAngle = camera_yaw_for_object(m->marioObj, 0);
+    s16 cameraAngle = camera_control_yaw(m->marioObj, NULL);
 
     if (m->health < 0x100) {
         add_tree_leaf_particles(m);
@@ -276,7 +276,8 @@ s32 perform_hanging_step(struct MarioState *m, Vec3f nextPos) {
     vec3f_copy(m->pos, nextPos);
 
     set_mario_floor(m, &floor, floorHeight);
-    set_mario_ceil(m, ceil.surface, ceilHeight);
+    m->ceil = ceil.surface;
+    m->ceilHeight = ceilHeight;
 
     return HANG_NONE;
 }
@@ -652,6 +653,7 @@ s32 act_grabbed(struct MarioState *m) {
         s32 thrown = (m->marioObj->oInteractStatus & INT_STATUS_MARIO_DROPPED_BY_OBJ) == 0;
 
         m->faceAngle[1] = obj_convert_launch(m->marioObj, m->usedObj, m->usedObj->oMoveAngleYaw, &m->forwardVel, &m->vel[1]);
+        mario_set_forward_vel(m, m->forwardVel);
         vec3f_copy(m->pos, m->marioObj->header.gfx.pos);
         queue_rumble_data(5, 60);
 
@@ -707,7 +709,7 @@ s32 act_in_cannon(struct MarioState *m) {
             m->faceAngle[1] = (marioObj->oMarioCannonObjectYaw + marioObj->oMarioCannonInputYaw);
             if (m->input & INPUT_A_PRESSED) {
                 f32 cosPitch = coss(m->faceAngle[0]);
-                m->forwardVel = 100.0f * cosPitch;
+                mario_set_forward_vel(m, 100.0f * cosPitch);
 
                 f32 sinPitch = sins(m->faceAngle[0]);
                 m->vel[1] = 100.0f * sinPitch;

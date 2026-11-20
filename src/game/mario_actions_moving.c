@@ -166,8 +166,7 @@ void update_sliding_angle(struct MarioState *m, f32 accel, f32 lossFactor) {
     m->vel[1] = 0.0f;
     m->vel[2] = m->slideVelZ;
 
-    mario_update_moving_sand(m);
-    mario_update_windy_ground(m);
+    mario_apply_floor_force(m);
 
     //! Speed is capped a frame late (butt slide HSG)
     m->forwardVel = sqrtf(sqr(m->slideVelX) + sqr(m->slideVelZ));
@@ -283,15 +282,9 @@ void apply_slope_accel(struct MarioState *m) {
 
     m->slideYaw = m->faceAngle[1];
 
-    m->slideVelX = m->forwardVel * sins(m->faceAngle[1]);
-    m->slideVelZ = m->forwardVel * coss(m->faceAngle[1]);
-
-    m->vel[0] = m->slideVelX;
+    mario_set_forward_vel(m, m->forwardVel);
     m->vel[1] = 0.0f;
-    m->vel[2] = m->slideVelZ;
-
-    mario_update_moving_sand(m);
-    mario_update_windy_ground(m);
+    mario_apply_floor_force(m);
 }
 
 s32 apply_landing_accel(struct MarioState *m, f32 frictionFactor) {
@@ -382,8 +375,7 @@ s32 update_decelerating_speed(struct MarioState *m) {
     }
 
     mario_set_forward_vel(m, m->forwardVel);
-    mario_update_moving_sand(m);
-    mario_update_windy_ground(m);
+    mario_apply_floor_force(m);
 
     return stopped;
 }

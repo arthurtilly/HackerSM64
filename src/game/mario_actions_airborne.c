@@ -160,76 +160,49 @@ s32 check_horizontal_wind(struct MarioState *m) {
     return FALSE;
 }
 
-void update_air_with_turn(struct MarioState *m) {
-    f32 dragThreshold;
-    s16 intendedDYaw;
-    f32 intendedMag;
-
-    if (!check_horizontal_wind(m)) {
-        dragThreshold = m->action == ACT_LONG_JUMP ? 48.0f : 32.0f;
-        m->forwardVel = approach_f32(m->forwardVel, 0.0f, 0.35f, 0.35f);
-
-        if (m->input & INPUT_NONZERO_ANALOG) {
-            intendedDYaw = m->intendedYaw - m->faceAngle[1];
-            intendedMag = m->intendedMag / 32.0f;
-
-            m->forwardVel += 1.5f * coss(intendedDYaw) * intendedMag;
-            m->faceAngle[1] += 512.0f * sins(intendedDYaw) * intendedMag;
-        }
-
-        //! Uncapped air speed. Net positive when moving forward.
-        if (m->forwardVel > dragThreshold) {
-            m->forwardVel -= 1.0f;
-        }
-        if (m->forwardVel < -16.0f) {
-            m->forwardVel += 2.0f;
-        }
-
-        m->vel[0] = m->slideVelX = m->forwardVel * sins(m->faceAngle[1]);
-        m->vel[2] = m->slideVelZ = m->forwardVel * coss(m->faceAngle[1]);
-    }
+static f32 air_side_speed(const struct MarioState *m) {
+    return m->vel[0] * coss(m->faceAngle[1]) - m->vel[2] * sins(m->faceAngle[1]);
 }
 
-void update_air_without_turn(struct MarioState *m) {
-    f32 sidewaysSpeed = 0.0f;
-    f32 dragThreshold;
-    s16 intendedDYaw;
-    f32 intendedMag;
+static void set_air_tangent_velocity(struct MarioState *m, f32 forward, f32 side) {
+    f32 sx = sins(m->faceAngle[1]), cz = coss(m->faceAngle[1]);
+    m->forwardVel = forward;
+    m->vel[0] = m->slideVelX = forward * sx + side * cz;
+    m->vel[2] = m->slideVelZ = forward * cz - side * sx;
+}
 
-    if (!check_horizontal_wind(m)) {
-        dragThreshold = m->action == ACT_LONG_JUMP ? 48.0f : 32.0f;
-        m->forwardVel = approach_f32(m->forwardVel, 0.0f, 0.35f, 0.35f);
+static void update_air_velocity(struct MarioState *m, s32 turn) {
+    if (check_horizontal_wind(m)) return;
 
-        if (m->input & INPUT_NONZERO_ANALOG) {
-            intendedDYaw = m->intendedYaw - m->faceAngle[1];
-            intendedMag = m->intendedMag / 32.0f;
-
-            m->forwardVel += intendedMag * coss(intendedDYaw) * 1.5f;
-            sidewaysSpeed = intendedMag * sins(intendedDYaw) * 10.0f;
+    f32 dragThreshold = m->action == ACT_LONG_JUMP ? 48.0f : 32.0f;
+    f32 forward = approach_f32_symmetric(m->forwardVel, 0.0f, 0.35f);
+    // Gravity can leave sideways momentum in the frame Mario is steering from.
+    f32 side = air_side_speed(m);
+    f32 targetSide = 0.0f;
+    if (m->input & INPUT_NONZERO_ANALOG) {
+        s16 angle = m->intendedYaw - m->faceAngle[1];
+        f32 mag = m->intendedMag / 32.0f;
+        f32 steer = sins(angle) * mag;
+        forward += 1.5f * coss(angle) * mag;
+        if (turn) {
+            m->faceAngle[1] += 512.0f * steer;
+        } else {
+            targetSide = 10.0f * steer;
         }
-
-        //! Uncapped air speed. Net positive when moving forward.
-        if (m->forwardVel > dragThreshold) {
-            m->forwardVel -= 1.0f;
-        }
-        if (m->forwardVel < -16.0f) {
-            m->forwardVel += 2.0f;
-        }
-
-        m->slideVelX = m->forwardVel * sins(m->faceAngle[1]);
-        m->slideVelZ = m->forwardVel * coss(m->faceAngle[1]);
-
-        m->slideVelX += sidewaysSpeed * sins(m->faceAngle[1] + 0x4000);
-        m->slideVelZ += sidewaysSpeed * coss(m->faceAngle[1] + 0x4000);
-
-        m->vel[0] = m->slideVelX;
-        m->vel[2] = m->slideVelZ;
     }
+    // Dives and other launches carry excess forward speed into the next step.
+    if (forward > dragThreshold) {
+        forward -= 1.0f;
+    } else if (forward < -16.0f) {
+        forward += 2.0f;
+    }
+    set_air_tangent_velocity(m, forward, approach_f32_symmetric(side, targetSide, 1.5f));
 }
 
 void update_lava_boost_or_twirling(struct MarioState *m) {
     s16 intendedDYaw;
     f32 intendedMag;
+    f32 side = air_side_speed(m);
 
     if (m->input & INPUT_NONZERO_ANALOG) {
         intendedDYaw = m->intendedYaw - m->faceAngle[1];
@@ -241,6 +214,7 @@ void update_lava_boost_or_twirling(struct MarioState *m) {
         if (m->forwardVel < 0.0f) {
             m->faceAngle[1] += 0x8000;
             m->forwardVel *= -1.0f;
+            side = -side;
         }
 
         if (m->forwardVel > 32.0f) {
@@ -248,8 +222,7 @@ void update_lava_boost_or_twirling(struct MarioState *m) {
         }
     }
 
-    m->vel[0] = m->slideVelX = m->forwardVel * sins(m->faceAngle[1]);
-    m->vel[2] = m->slideVelZ = m->forwardVel * coss(m->faceAngle[1]);
+    set_air_tangent_velocity(m, m->forwardVel, side);
 }
 
 void update_flying_yaw(struct MarioState *m) {
@@ -308,6 +281,7 @@ void update_flying_pitch(struct MarioState *m) {
 }
 
 void update_flying(struct MarioState *m) {
+    s16 startPitch = m->faceAngle[0];
     update_flying_pitch(m);
     update_flying_yaw(m);
 
@@ -328,12 +302,10 @@ void update_flying(struct MarioState *m) {
 
     m->faceAngle[0] += m->angleVel[0];
 
-    if (m->faceAngle[0] > DEGREES(60)) {
-        m->faceAngle[0] = DEGREES(60);
-    }
-    if (m->faceAngle[0] < -DEGREES(60)) {
-        m->faceAngle[0] = -DEGREES(60);
-    }
+    // A gravity change can put the flight path outside the normal pitch range.
+    // Recover over several frames so the wing cap keeps its incoming trajectory.
+    m->faceAngle[0] = CLAMP(m->faceAngle[0], MIN(-DEGREES(60), startPitch + 0x200),
+                                             MAX( DEGREES(60), startPitch - 0x200));
 
     m->vel[0] = m->forwardVel * coss(m->faceAngle[0]) * sins(m->faceAngle[1]);
     m->vel[1] = m->forwardVel * sins(m->faceAngle[0]);
@@ -346,7 +318,8 @@ void update_flying(struct MarioState *m) {
 u32 common_air_action_step(struct MarioState *m, u32 landAction, s32 animation, u32 stepArg) {
     u32 stepResult;
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
+    if (m->gravityTurnFrames && !m->heldObj) animation = MARIO_ANIM_SINGLE_JUMP;
 
     stepResult = perform_air_step(m, stepArg);
     switch (stepResult) {
@@ -596,7 +569,7 @@ s32 act_riding_shell_air(struct MarioState *m) {
     play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, 0);
     set_mario_animation(m, MARIO_ANIM_JUMP_RIDING_SHELL);
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
@@ -681,7 +654,7 @@ s32 act_dive(struct MarioState *m) {
         }
     }
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_NONE:
@@ -737,7 +710,7 @@ s32 act_air_throw(struct MarioState *m) {
 
     play_sound_if_no_flag(m, SOUND_MARIO_WAH2, MARIO_MARIO_SOUND_PLAYED);
     set_mario_animation(m, MARIO_ANIM_THROW_LIGHT_OBJECT);
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
@@ -826,7 +799,7 @@ s32 act_steep_jump(struct MarioState *m) {
     }
 
     play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, 0);
-    mario_set_forward_vel(m, 0.98f * m->forwardVel);
+    set_air_tangent_velocity(m, 0.98f * m->forwardVel, air_side_speed(m));
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
@@ -917,7 +890,6 @@ s32 act_ground_pound(struct MarioState *m) {
 
 s32 act_burning_jump(struct MarioState *m) {
     play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, m->actionArg == 0 ? 0 : -1);
-    mario_set_forward_vel(m, m->forwardVel);
 
     if (perform_air_step(m, 0) == AIR_STEP_LANDED) {
         play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_LANDING);
@@ -939,8 +911,6 @@ s32 act_burning_jump(struct MarioState *m) {
 }
 
 s32 act_burning_fall(struct MarioState *m) {
-    mario_set_forward_vel(m, m->forwardVel);
-
     if (perform_air_step(m, 0) == AIR_STEP_LANDED) {
         play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_LANDING);
         set_mario_action(m, ACT_BURNING_GROUND, 0);
@@ -992,7 +962,7 @@ s32 act_crazy_box_bounce(struct MarioState *m) {
     play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, 0);
     set_mario_animation(m, MARIO_ANIM_DIVE);
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
@@ -1024,7 +994,7 @@ u32 common_air_knockback_step(struct MarioState *m, u32 landAction, u32 hardFall
                               f32 speed) {
     u32 stepResult;
 
-    mario_set_forward_vel(m, speed);
+    set_air_tangent_velocity(m, speed, air_side_speed(m));
 
     stepResult = perform_air_step(m, 0);
     switch (stepResult) {
@@ -1118,7 +1088,7 @@ s32 act_thrown_backward(struct MarioState *m) {
 
     common_air_knockback_step(m, landAction, ACT_HARD_BACKWARD_GROUND_KB, MARIO_ANIM_BACKWARD_AIR_KB, m->forwardVel);
 
-    m->forwardVel *= 0.98f;
+    set_air_tangent_velocity(m, m->forwardVel * 0.98f, air_side_speed(m));
     return FALSE;
 }
 
@@ -1143,7 +1113,7 @@ s32 act_thrown_forward(struct MarioState *m) {
         m->marioObj->header.gfx.angle[0] = pitch + 0x1800;
     }
 
-    m->forwardVel *= 0.98f;
+    set_air_tangent_velocity(m, m->forwardVel * 0.98f, air_side_speed(m));
     return FALSE;
 }
 
@@ -1180,7 +1150,7 @@ s32 act_getting_blown(struct MarioState *m) {
     }
 #endif
 
-    mario_set_forward_vel(m, m->forwardVel);
+    set_air_tangent_velocity(m, m->forwardVel, air_side_speed(m));
     set_mario_animation(m, MARIO_ANIM_BACKWARD_AIR_KB);
 
     switch (perform_air_step(m, 0)) {
@@ -1247,7 +1217,7 @@ s32 act_forward_rollout(struct MarioState *m) {
 
     play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, 0);
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_NONE:
@@ -1288,7 +1258,7 @@ s32 act_backward_rollout(struct MarioState *m) {
 
     play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, 0);
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_NONE:
@@ -1326,7 +1296,7 @@ s32 act_butt_slide_air(struct MarioState *m) {
         return set_mario_action(m, ACT_FREEFALL, 1);
     }
 
-    update_air_with_turn(m);
+    update_air_velocity(m, TRUE);
 
     switch (perform_air_step(m, AIR_STEP_CHECK_NONE)) {
         case AIR_STEP_LANDED:
@@ -1365,7 +1335,7 @@ s32 act_hold_butt_slide_air(struct MarioState *m) {
         return set_mario_action(m, ACT_HOLD_FREEFALL, 1);
     }
 
-    update_air_with_turn(m);
+    update_air_velocity(m, TRUE);
 
     switch (perform_air_step(m, AIR_STEP_CHECK_NONE)) {
         case AIR_STEP_LANDED:
@@ -1468,7 +1438,7 @@ s32 act_slide_kick(struct MarioState *m) {
         return set_mario_action(m, ACT_FREEFALL, 2);
     }
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_NONE:
@@ -1525,7 +1495,7 @@ s32 act_jump_kick(struct MarioState *m) {
         m->flags |= MARIO_KICKING;
     }
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
@@ -1546,8 +1516,6 @@ s32 act_shot_from_cannon(struct MarioState *m) {
     if (m->area->camera->mode != CAMERA_MODE_BEHIND_MARIO) {
         m->statusForCamera->cameraEvent = CAM_EVENT_SHOT_FROM_CANNON;
     }
-
-    mario_set_forward_vel(m, m->forwardVel);
 
     play_sound_if_no_flag(m, SOUND_MARIO_YAHOO, MARIO_MARIO_SOUND_PLAYED);
 
@@ -1587,8 +1555,8 @@ s32 act_shot_from_cannon(struct MarioState *m) {
         set_mario_action(m, ACT_FLYING, 0);
     }
 
-    if ((m->forwardVel -= 0.05f) < 10.0f) {
-        mario_set_forward_vel(m, 10.0f);
+    if (m->action == ACT_SHOT_FROM_CANNON && m->forwardVel > 10.f) {
+        mario_set_forward_vel(m, MAX(m->forwardVel - 0.05f, 10.f));
     }
 
     if (m->vel[1] > 0.0f) {
@@ -1792,7 +1760,7 @@ s32 act_flying_triple_jump(struct MarioState *m) {
         set_camera_mode(m->area->camera, FLYING_CAMERA_MODE, 1);
     }
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
@@ -1838,7 +1806,7 @@ s32 act_vertical_wind(struct MarioState *m) {
         set_mario_animation(m, MARIO_ANIM_AIRBORNE_ON_STOMACH);
     }
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
@@ -1866,7 +1834,7 @@ s32 act_special_triple_jump(struct MarioState *m) {
 
     play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, SOUND_MARIO_YAHOO);
 
-    update_air_without_turn(m);
+    update_air_velocity(m, FALSE);
 
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:

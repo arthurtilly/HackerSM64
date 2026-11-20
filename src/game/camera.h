@@ -473,7 +473,7 @@ void move_mario_head_c_up(UNUSED struct Camera *c);
 void transition_next_state(UNUSED struct Camera *c, s16 frames);
 void set_camera_mode(struct Camera *c, s16 mode, s16 frames);
 void update_camera(struct Camera *c);
-s16 camera_yaw_for_object(const struct Object *obj, s16 stickYaw);
+s16 camera_control_yaw(const struct Object *obj, const s16 *heldYaw);
 void reset_camera(struct Camera *c);
 void init_camera(struct Camera *c);
 Gfx *geo_camera_main(s32 callContext, struct GraphNode *g, void *context);

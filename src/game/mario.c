@@ -364,11 +364,95 @@ void play_mario_sound(struct MarioState *m, s32 actionSound, s32 marioSound) {
 void mario_set_forward_vel(struct MarioState *m, f32 forwardVel) {
     m->forwardVel = forwardVel;
 
-    m->slideVelX = sins(m->faceAngle[1]) * m->forwardVel;
-    m->slideVelZ = coss(m->faceAngle[1]) * m->forwardVel;
+    m->vel[0] = m->slideVelX = sins(m->faceAngle[1]) * forwardVel;
+    m->vel[2] = m->slideVelZ = coss(m->faceAngle[1]) * forwardVel;
+}
 
-    m->vel[0] = (f32) m->slideVelX;
-    m->vel[2] = (f32) m->slideVelZ;
+void mario_change_gravity(struct MarioState *m, const Quat *oldFrame, f32 gravityDot) {
+    u32 group = m->action & ACT_GROUP_MASK;
+    s32 sharpTurn = gravityDot < COS20;
+    s32 aimAlongVelocity = m->action == ACT_FLYING || m->action == ACT_SHOT_FROM_CANNON;
+    Vec3f velocity;
+    if (m->action & ACT_FLAG_AIR) {
+        if (sharpTurn && !m->gravityTurnBraked && !aimAlongVelocity) {
+            f32 turnDot = gravityDot;
+            if (m->gravityTurnFrames) {
+                Vec3f up;
+                quat_rotate_vec3f(up, &m->drawGravity, gVec3fY);
+                turnDot = MIN(turnDot, -vec3_dot(up, m->marioObj->gravityDir));
+            }
+            // Galaxy drops the old vertical speed and halves the tangent once on a sharp handoff.
+            if (turnDot < COS72) {
+                m->vel[1] = 0.f;
+                vec3_scale(m->vel, 0.5f);
+                m->gravityTurnBraked = TRUE;
+            }
+        }
+        quat_rotate_vec3f(velocity, oldFrame, m->vel);
+    } else if (m->action && m->floor && gravityDot <= 0.f
+               && (group == ACT_GROUP_MOVING || group == ACT_GROUP_STATIONARY)) {
+        // Carry the last grounded step, including its slope, when Mario loses his support.
+        vec3_diff(velocity, m->pos, m->prevPos);
+    } else {
+        return;
+    }
+    obj_world_to_local(m->marioObj, velocity, velocity);
+    if (m->action == ACT_LONG_JUMP && !sharpTurn && !m->gravityTurnFrames) {
+        f32 lift = velocity[1] - m->vel[1];
+        if (lift > 0.f) {
+            // Follow the curve when forward momentum starts pointing away from the planet.
+            // The bend can add at most one unit of lift per frame. Long-jump gravity pulls down by two.
+            f32 t = 1.f / (1.f + lift);
+            for (s32 i = 0; i < 3; i++) velocity[i] = lerpf(m->vel[i], velocity[i], t);
+        }
+    }
+    vec3_copy(m->vel, velocity);
+    m->slideVelX = m->vel[0];
+    m->slideVelZ = m->vel[2];
+    if (aimAlongVelocity) {
+        f32 lateral = sqrtf(sqr(m->vel[0]) + sqr(m->vel[2]));
+        if (lateral > 0.01f) m->faceAngle[1] = atan2s(m->vel[2], m->vel[0]);
+        m->faceAngle[0] = atan2s(lateral, m->vel[1]);
+        m->forwardVel = m->action == ACT_FLYING ? vec3_mag(m->vel) : lateral;
+    } else {
+        m->forwardVel = m->vel[0] * sins(m->faceAngle[1]) + m->vel[2] * coss(m->faceAngle[1]);
+    }
+
+    if (sharpTurn) {
+        m->flags &= ~MARIO_JUMPING;
+        if (!m->gravityTurnFrames) {
+            m->drawGravity = *oldFrame;
+            quat_rotate_vec3f(m->drawCenter, oldFrame, gVec3fY);
+        }
+        m->gravityTurnFrames = 8;
+    }
+}
+
+static void update_mario_gravity_turn(struct MarioState *m) {
+    struct Object *obj = m->marioObj;
+    const Quat *frame = &obj->gravityFrame;
+    Quat pose;
+    f32 t = 1.f / m->gravityTurnFrames;
+    quat_nlerp(&m->drawGravity, &m->drawGravity, frame, t);
+    if (--m->gravityTurnFrames == 0) {
+        m->gravityTurnBraked = FALSE;
+        return;
+    }
+    // Move the body center between its two poses. The feet swing around that center.
+    Vec3f drawUp;
+    quat_rotate_vec3f(drawUp, &m->drawGravity, gVec3fY);
+    for (s32 i = 0; i < 3; i++) {
+        m->drawCenter[i] = lerpf(m->drawCenter[i], -obj->gravityDir[i], t);
+        obj->header.gfx.pos[i] += MARIO_BODY_RADIUS * (m->drawCenter[i] - drawUp[i]);
+    }
+    if (obj->header.gfx.rotation != NULL) {
+        Quat inverse = { -frame->x, -frame->y, -frame->z, frame->w };
+        quat_mul(&pose, &inverse, obj->header.gfx.rotation);
+    } else {
+        quat_from_zxy(&pose, obj->header.gfx.angle);
+    }
+    quat_mul(&obj->orientation, &m->drawGravity, &pose);
+    obj->header.gfx.rotation = &obj->orientation;
 }
 
 /**
@@ -628,16 +712,6 @@ void set_mario_wall(struct MarioState *m, const struct SurfaceContact *wall) {
     }
 }
 
-Bool32 set_mario_ceil(struct MarioState *m, struct Surface *ceil, f32 ceilHeight) {
-    if (ceil != NULL && (m->ceil != ceil || (ceil->flags & SURFACE_FLAG_DYNAMIC))) {
-        struct Normal n = obj_local_normal(m->marioObj, ceil->normal);
-        m->ceilYaw = atan2s(n.z, n.x);
-    }
-    m->ceil = ceil;
-    m->ceilHeight = ceilHeight;
-    return (m->ceil != NULL);
-}
-
 void set_mario_floor(struct MarioState *m, const struct SurfaceContact *floor, f32 height) {
     m->floorHeight = height;
     if (floor->surface != NULL) {
@@ -700,9 +774,7 @@ void set_steep_jump_action(struct MarioState *m) {
  * Sets Mario's vertical speed from his forward speed.
  */
 void set_mario_y_vel_based_on_fspeed(struct MarioState *m, f32 initialVelY, f32 multiplier) {
-    // get_additive_y_vel_for_jumps is always 0 and a stubbed function.
-    // It was likely trampoline related based on code location.
-    m->vel[1] = initialVelY + get_additive_y_vel_for_jumps() + m->forwardVel * multiplier;
+    m->vel[1] = initialVelY + m->forwardVel * multiplier;
 
     if (m->squishTimer != 0 || m->quicksandDepth > 1.0f) {
         m->vel[1] *= 0.5f;
@@ -713,8 +785,6 @@ void set_mario_y_vel_based_on_fspeed(struct MarioState *m, f32 initialVelY, f32 
  * Transitions for a variety of airborne actions.
  */
 u32 set_mario_action_airborne(struct MarioState *m, u32 action, u32 actionArg) {
-    f32 forwardVel;
-
     if ((m->squishTimer != 0 || m->quicksandDepth >= 1.0f)
         && (action == ACT_DOUBLE_JUMP || action == ACT_TWIRLING)) {
         action = ACT_JUMP;
@@ -723,18 +793,18 @@ u32 set_mario_action_airborne(struct MarioState *m, u32 action, u32 actionArg) {
     switch (action) {
         case ACT_DOUBLE_JUMP:
             set_mario_y_vel_based_on_fspeed(m, 52.0f, 0.25f);
-            m->forwardVel *= 0.8f;
+            mario_set_forward_vel(m, m->forwardVel * 0.8f);
             break;
 
         case ACT_BACKFLIP:
             m->marioObj->header.gfx.animInfo.animID = -1;
-            m->forwardVel = -16.0f;
+            mario_set_forward_vel(m, -16.0f);
             set_mario_y_vel_based_on_fspeed(m, 62.0f, 0.0f);
             break;
 
         case ACT_TRIPLE_JUMP:
             set_mario_y_vel_based_on_fspeed(m, 69.0f, 0.0f);
-            m->forwardVel *= 0.8f;
+            mario_set_forward_vel(m, m->forwardVel * 0.8f);
             break;
 
         case ACT_FLYING_TRIPLE_JUMP:
@@ -750,7 +820,7 @@ u32 set_mario_action_airborne(struct MarioState *m, u32 action, u32 actionArg) {
 
         case ACT_BURNING_JUMP:
             m->vel[1] = 31.5f;
-            m->forwardVel = 8.0f;
+            mario_set_forward_vel(m, 8.0f);
             break;
 
         case ACT_RIDING_SHELL_JUMP:
@@ -761,22 +831,20 @@ u32 set_mario_action_airborne(struct MarioState *m, u32 action, u32 actionArg) {
         case ACT_HOLD_JUMP:
             m->marioObj->header.gfx.animInfo.animID = -1;
             set_mario_y_vel_based_on_fspeed(m, 42.0f, 0.25f);
-            m->forwardVel *= 0.8f;
+            mario_set_forward_vel(m, m->forwardVel * 0.8f);
             break;
 
         case ACT_WALL_KICK_AIR:
         case ACT_TOP_OF_POLE_JUMP:
             set_mario_y_vel_based_on_fspeed(m, 62.0f, 0.0f);
-            if (m->forwardVel < 24.0f) {
-                m->forwardVel = 24.0f;
-            }
+            mario_set_forward_vel(m, MAX(m->forwardVel, 24.0f));
             m->wallKickTimer = 0;
             break;
 
         case ACT_SIDE_FLIP:
             set_mario_y_vel_based_on_fspeed(m, 62.0f, 0.0f);
-            m->forwardVel = 8.0f;
             m->faceAngle[1] = m->intendedYaw;
+            mario_set_forward_vel(m, 8.0f);
             break;
 
         case ACT_STEEP_JUMP:
@@ -788,15 +856,12 @@ u32 set_mario_action_airborne(struct MarioState *m, u32 action, u32 actionArg) {
         case ACT_LAVA_BOOST:
             m->vel[1] = 84.0f;
             if (actionArg == 0) {
-                m->forwardVel = 0.0f;
+                mario_set_forward_vel(m, 0.0f);
             }
             break;
 
         case ACT_DIVE:
-            if ((forwardVel = m->forwardVel + 15.0f) > 48.0f) {
-                forwardVel = 48.0f;
-            }
-            mario_set_forward_vel(m, forwardVel);
+            mario_set_forward_vel(m, MIN(m->forwardVel + 15.0f, 48.0f));
             break;
 
         case ACT_LONG_JUMP:
@@ -806,16 +871,12 @@ u32 set_mario_action_airborne(struct MarioState *m, u32 action, u32 actionArg) {
 
             //! (BLJ's) This properly handles long jumps from getting forward speed with
             //  too much velocity, but misses backwards longs allowing high negative speeds.
-            if ((m->forwardVel *= 1.5f) > 48.0f) {
-                m->forwardVel = 48.0f;
-            }
+            mario_set_forward_vel(m, MIN(m->forwardVel * 1.5f, 48.0f));
             break;
 
         case ACT_SLIDE_KICK:
             m->vel[1] = 12.0f;
-            if (m->forwardVel < 32.0f) {
-                m->forwardVel = 32.0f;
-            }
+            mario_set_forward_vel(m, MAX(m->forwardVel, 32.0f));
             break;
 
         case ACT_JUMP_KICK:
@@ -1218,6 +1279,7 @@ void update_mario_button_inputs(struct MarioState *m) {
  */
 void update_mario_joystick_inputs(struct MarioState *m) {
     struct Controller *controller = m->controller;
+    s32 held = m->intendedMag > 0.f;
     f32 mag = ((controller->stickMag / 64.0f) * (controller->stickMag / 64.0f)) * 64.0f;
 
     if (m->squishTimer == 0) {
@@ -1227,7 +1289,8 @@ void update_mario_joystick_inputs(struct MarioState *m) {
     }
 
     if (m->intendedMag > 0.0f) {
-        m->intendedYaw = camera_yaw_for_object(m->marioObj, atan2s(-controller->stickY, controller->stickX));
+        m->controlYaw = camera_control_yaw(m->marioObj, held ? &m->controlYaw : NULL);
+        m->intendedYaw = m->controlYaw + atan2s(-controller->stickY, controller->stickX);
         m->input |= INPUT_NONZERO_ANALOG;
     } else {
         m->intendedYaw = m->faceAngle[1];
@@ -1244,8 +1307,8 @@ void update_mario_geometry_inputs(struct MarioState *m) {
     m->waterLevel = find_water_level(m->pos[0], m->pos[1], m->pos[2]);
     floorHeight = mario_floor_with_water(m, m->pos, m->waterLevel, floorHeight, &floor);
     set_mario_floor(m, &floor, floorHeight);
-    f32 ceilHeight = find_actor_ceil(m->marioObj, m->pos, floorHeight, LEVEL_RAY_LENGTH, &ceil);
-    set_mario_ceil(m, ceil.surface, ceilHeight);
+    m->ceilHeight = find_actor_ceil(m->marioObj, m->pos, floorHeight, LEVEL_RAY_LENGTH, &ceil);
+    m->ceil = ceil.surface;
     m->terrainSoundAddend = mario_get_terrain_sound_addend(m);
 
     if (floor.surface != NULL) {
@@ -1253,7 +1316,7 @@ void update_mario_geometry_inputs(struct MarioState *m) {
             m->input |= INPUT_ABOVE_SLIDE;
         }
         if (ceil.surface != NULL && ((floor.surface->flags | ceil.surface->flags) & SURFACE_FLAG_DYNAMIC)) {
-            f32 clearance = ceilHeight - floorHeight;
+            f32 clearance = m->ceilHeight - floorHeight;
             if (clearance >= 0.0f && clearance <= 150.0f) m->input |= INPUT_SQUISHED;
         }
     }
@@ -1294,10 +1357,6 @@ void update_mario_inputs(struct MarioState *m) {
         & (INT_STATUS_MARIO_STUNNED | INT_STATUS_MARIO_KNOCKBACK_DMG | INT_STATUS_MARIO_SHOCKWAVE)) {
         m->input |= INPUT_STOMPED;
     }
-
-    // This function is located near other unused trampoline functions,
-    // perhaps logically grouped here with the timers.
-    stub_mario_step_1(m);
 
     if (m->wallKickTimer > 0) {
         m->wallKickTimer--;
@@ -1634,9 +1693,6 @@ static void queue_rumble_particles(struct MarioState *m) {
 s32 execute_mario_action(UNUSED struct Object *obj) {
     s32 inLoop = TRUE;
 
-    // Updates once per frame:
-    vec3f_get_dist_and_angle(gMarioState->prevPos, gMarioState->pos, &gMarioState->moveSpeed, &gMarioState->movePitch, &gMarioState->moveYaw);
-    vec3f_get_lateral_dist(gMarioState->prevPos, gMarioState->pos, &gMarioState->lateralSpeed);
     vec3f_copy(gMarioState->prevPos, gMarioState->pos);
 
     if (gMarioState->action) {
@@ -1703,6 +1759,7 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
 
         sink_mario_in_quicksand(gMarioState);
         squish_mario_model(gMarioState);
+        if (gMarioState->gravityTurnFrames) update_mario_gravity_turn(gMarioState);
         set_submerged_cam_preset_and_spawn_bubbles(gMarioState);
         update_mario_health(gMarioState);
 #ifdef BREATH_METER
@@ -1727,14 +1784,6 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
         gMarioState->marioObj->oInteractStatus = INT_STATUS_NONE;
         queue_rumble_particles(gMarioState);
 
-        u32 actGroup = gMarioState->action & ACT_GROUP_MASK;
-        if ((actGroup == ACT_GROUP_STATIONARY || actGroup == ACT_GROUP_MOVING) && 
-            gMarioState->floor != NULL && 
-            !SURFACE_IS_UNSAFE(gMarioState->floorType) &&
-            !mario_floor_is_slippery(gMarioState)) {
-            vec3f_copy(gMarioState->lastSafePos, gMarioState->pos);
-        }
-
         return gMarioState->particleFlags;
     }
 
@@ -1746,6 +1795,10 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
  **************************************************/
 
 void init_mario(void) {
+    gMarioState->action = ACT_UNINITIALIZED;
+    gMarioState->intendedMag = 0.f;
+    gMarioState->gravityTurnFrames = 0;
+    gMarioState->gravityTurnBraked = FALSE;
     gMarioState->actionTimer = 0;
     gMarioState->framesSinceA = 0xFF;
     gMarioState->framesSinceB = 0xFF;

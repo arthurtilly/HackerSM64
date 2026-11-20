@@ -184,6 +184,7 @@ struct Object *get_destination_warp_object(u8 warpDestId) {
 void clear_areas(void) {
     gCurrentArea = NULL;
     gZoneGravity = NULL;
+    sZoneGravityCount = 0;
     gWarpTransition.isActive = FALSE;
     gWarpTransition.pauseRendering = FALSE;
     gMarioSpawnInfo->areaIndex = -1;
@@ -205,36 +206,146 @@ static void *read_zone_table(const struct ZoneTable *table, s32 side) {
     return data;
 }
 
-void apply_zone_gravity(struct Object *obj) {
-    Vec3f sum = { 0, 0, 0 };
-    s32 priority = -0x8001;
-    for (s32 i = 0; i < sZoneGravityCount; i++) {
-        const struct ZoneGravity *field = &gZoneGravity[i];
-        if (field->priority < priority) continue;
-        Vec3f down;
-        vec3_diff(down, field->center, &obj->oPosVec);
-        f32 distSq = vec3_sumsq(down);
-        if (field->radius > 0 && distSq > sqr(field->radius)) continue;
-        if (field->type == ZONE_GRAVITY_POINT) {
-            if (distSq < NEAR_ZERO) continue;
-            vec3_scale(down, 1.0f / sqrtf(distSq));
-        } else {
-            vec3_copy(down, field->down);
-        }
-        if (field->priority > priority) {
-            vec3_copy(sum, down);
-            priority = field->priority;
-        } else {
-            vec3_add(sum, down);
+static void prepare_gravity_field(struct ZoneGravity *field) {
+    f32 range = field->radius;
+    if (field->type != ZONE_GRAVITY_PARALLEL) range += field->distant;
+    field->rangeSq = field->radius > 0.f ? sqr(range) : 0.f;
+    if (field->type == ZONE_GRAVITY_POINT) return;
+    if (field->type == ZONE_GRAVITY_PARALLEL) {
+        vec3_normalize(field->down);
+        return;
+    }
+
+    Mat4 frame;
+    mtxf_rotate_xyz_and_translate(frame, gVec3fZero, field->angle);
+    quat_from_up_forward(&field->rotation, frame[1], frame[2]);
+    if (field->type == ZONE_GRAVITY_PARALLEL_BOX) {
+        for (s32 i = 0; i < 3; i++) field->center[i] += frame[1][i] * field->box.halfSize[1];
+        field->rangeSq = vec3_sumsq(field->box.halfSize);
+        if (field->box.baseDistance < 0) field->box.baseDistance = 2000;
+    } else {
+        // Put local +X on the sector bisector. Its signed squared cosine avoids normalizing each sample.
+        s32 arc = field->arcDegrees;
+        field->sectorCosSq = -1.f;
+        if (arc > 0 && arc < 360) {
+            s16 half = DEGREES(arc) / 2;
+            Quat turn;
+            quat_from_yaw(&turn, half);
+            quat_mul(&field->rotation, &field->rotation, &turn);
+            f32 cosine = coss(half);
+            field->sectorCosSq = cosine * absf(cosine);
         }
     }
-    obj_set_gravity_direction(obj, vec3_sumsq(sum) > NEAR_ZERO ? sum : gVec3fNY);
+}
+
+static void load_zone_gravity(const struct ZoneTable *table) {
+    struct ZoneGravity *fields = read_zone_table(table, MEMORY_POOL_LEFT);
+    sZoneGravityCount = table->size / sizeof(*fields);
+    gZoneGravity = fields;
+    // Keep the highest priorities first so each actor can stop after the first matching group.
+    for (s32 i = 0; i < sZoneGravityCount; i++) {
+        struct ZoneGravity field = fields[i];
+        prepare_gravity_field(&field);
+        s32 j = i;
+        while (j > 0 && fields[j - 1].priority < field.priority) {
+            fields[j] = fields[j - 1];
+            j--;
+        }
+        fields[j] = field;
+    }
+}
+
+static f32 radial_gravity(const struct ZoneGravity *field, Vec3f down) {
+    f32 distSq = vec3_sumsq(down);
+    if (distSq < NEAR_ZERO || (field->rangeSq && distSq > field->rangeSq)) return -1.f;
+    f32 distance = sqrtf(distSq);
+    vec3_scale(down, 1.f / distance);
+    return distance;
+}
+
+static f32 axial_gravity(const struct ZoneGravity *field, const Vec3f local, Vec3f down) {
+    f32 x = local[0], y = local[1], z = local[2];
+    f32 radialSq = sqr(x) + sqr(z);
+    if (x * absf(x) < field->sectorCosSq * MAX(radialSq, NEAR_ZERO)) return -1.f;
+    if (field->type == ZONE_GRAVITY_DISC) {
+        if (y < 0.f && (field->flags & ZONE_GRAVITY_ONE_SIDED)) return -1.f;
+        if (radialSq <= sqr(field->extent)) {
+            if (field->rangeSq && sqr(y) > field->rangeSq) return -1.f;
+            vec3_set(down, 0.f, y >= 0.f ? -1.f : 1.f, 0.f);
+            return absf(y);
+        }
+        if (field->flags & ZONE_GRAVITY_NO_RIM) return -1.f;
+        f32 rim = field->extent / sqrtf(radialSq) - 1.f;
+        vec3_set(down, x * rim, -y, z * rim);
+    } else {
+        if ((y < 0.f && (field->flags & ZONE_GRAVITY_NO_START_CAP))
+            || (y > field->extent && (field->flags & ZONE_GRAVITY_NO_END_CAP))) return -1.f;
+        vec3_set(down, -x, CLAMP(y, 0.f, field->extent) - y, -z);
+    }
+    return radial_gravity(field, down);
+}
+
+// Return the distance used for blending, or a negative distance outside the field.
+static f32 sample_gravity_field(const struct ZoneGravity *field, const Vec3f pos, Vec3f down) {
+    Vec3f local;
+    vec3_diff(local, pos, field->center);
+    if (field->type == ZONE_GRAVITY_POINT) {
+        vec3_scale_dest(down, local, -1.f);
+        return radial_gravity(field, down);
+    }
+    if (field->type == ZONE_GRAVITY_PARALLEL) {
+        if (field->rangeSq && vec3_sumsq(local) > field->rangeSq) return -1.f;
+        vec3_copy(down, field->down);
+        return 2000.f;
+    }
+    if (field->type == ZONE_GRAVITY_PARALLEL_BOX && vec3_sumsq(local) > field->rangeSq) return -1.f;
+    if (field->rotation.w != 1.f) quat_unrotate_vec3f(local, &field->rotation, local);
+    f32 distance;
+    if (field->type == ZONE_GRAVITY_PARALLEL_BOX) {
+        for (s32 i = 0; i < 3; i++) {
+            if (absf(local[i]) > field->box.halfSize[i]) return -1.f;
+        }
+        distance = field->box.baseDistance;
+        u32 axis = field->box.distanceAxis - 1;
+        if (axis < 3) distance += absf(local[axis]);
+        vec3_copy(down, gVec3fNY);
+    } else {
+        distance = axial_gravity(field, local, down);
+        if (distance < 0.f) return -1.f;
+    }
+    if (field->rotation.w != 1.f) quat_rotate_vec3f(down, &field->rotation, down);
+    return distance;
+}
+
+void apply_zone_gravity(struct Object *obj) {
+    Vec3f sum = { 0.0f, -1.0f, 0.0f };
+    s32 priority = S32_MIN;
+    f32 firstDistance = 0.f;
+    for (s32 i = 0; i < sZoneGravityCount; i++) {
+        const struct ZoneGravity *field = &gZoneGravity[i];
+        if (field->priority < priority) break;
+        Vec3f down;
+        f32 distance = sample_gravity_field(field, &obj->oPosVec, down);
+        if (distance < 0.f) continue;
+        distance = MAX(1.f, distance - field->distant);
+        f32 sign = (field->flags & ZONE_GRAVITY_INVERSE) ? -1.f : 1.f;
+        if (field->priority != priority) {
+            priority = field->priority;
+            firstDistance = distance;
+            vec3_scale_dest(sum, down, sign);
+        } else {
+            // Only the direction matters. Use the first field as the unit of inverse-square strength.
+            f32 ratio = firstDistance / distance;
+            f32 weight = sign * sqr(ratio);
+            for (s32 j = 0; j < 3; j++) sum[j] += weight * down[j];
+        }
+    }
+    obj_set_gravity_direction(obj, sum);
 }
 
 static void load_zone(struct Area *area) {
     const struct LevelZone *zone = area->zone;
-    sZoneGravityCount = zone->gravity.size / sizeof(struct ZoneGravity);
-    gZoneGravity = read_zone_table(&zone->gravity, MEMORY_POOL_LEFT);
+    load_zone_gravity(&zone->gravity);
 
     if (area->camera && zone->cameras.size) {
         struct ZoneCamera *zones = read_zone_table(&zone->cameras, MEMORY_POOL_LEFT);

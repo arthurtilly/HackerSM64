@@ -468,16 +468,15 @@ struct MarioState {
 #ifdef PREVENT_DEATH_LOOP
              u8  isDead : 1;
 #endif
-           Vec3f lastSafePos;
            Vec3f prevPos;
-             f32 lateralSpeed;
-             f32 moveSpeed;
-             s16 movePitch;
-             s16 moveYaw;
-             s16 ceilYaw;
              s16 wallYaw;
      SurfaceType floorType; // SURFACE_NULL over open space.
    struct Normal floorNormal; // Gravity-local, unlike Surface.normal.
+             s16 controlYaw; // Camera bearing in the transported walking frame.
+              u8 gravityTurnFrames;
+              u8 gravityTurnBraked;
+            Quat drawGravity;
+           Vec3f drawCenter;
     // -- HackerSM64 MarioState fields end --
 };
 

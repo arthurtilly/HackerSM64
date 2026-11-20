@@ -417,9 +417,7 @@ static void spawn_area_object(struct SpawnInfo *spawn, u8 *respawnBits) {
     vec3s_to_vec3i(&obj->oFaceAngleVec, spawn->startAngle);
     vec3s_to_vec3i(&obj->oMoveAngleVec, spawn->startAngle);
     if (gZoneGravity) apply_zone_gravity(obj);
-    struct SurfaceContact floor;
-    obj->oFloorHeight = find_actor_floor(obj, &obj->oPosVec, 0.0f, &floor);
-    obj->oFloor = floor.surface;
+    obj_update_floor(obj, 0.0f);
 }
 
 void spawn_objects_from_info(struct SpawnInfo *spawn) {

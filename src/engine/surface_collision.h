@@ -42,11 +42,6 @@ struct SurfaceContact {
     struct Surface *surface;
 };
 
-struct WallSphere {
-    f32 offset; // Along the actor's unit up vector, measured from its position.
-    f32 radius;
-};
-
 // Limits on the absolute dot product of the face normal and the actor's up vector.
 #define WALL_MAX_UP      0.30f
 #define WALL_KICK_MAX_UP 0.01f
@@ -76,14 +71,9 @@ f32 find_actor_ceil(const struct Object *obj, const Vec3f pos, f32 floorHeight, 
 
 // Steep faces push the actor. maxContactUp tests both the face and the direction
 // of edge contact. Use 1 to report every push or WALL_KICK_MAX_UP for a vertical wall.
-// hits may be NULL or an array of count contacts. Corrections stay perpendicular to up.
-s32 resolve_wall_spheres(Vec3f pos, const Vec3f up, const struct WallSphere *spheres, s32 count,
-                         f32 maxContactUp, struct SurfaceContact *hits);
-static ALWAYS_INLINE s32 resolve_wall_sphere(Vec3f pos, const Vec3f up, f32 offset, f32 radius,
-                                             f32 maxContactUp, struct SurfaceContact *hit) {
-    const struct WallSphere sphere = { offset, radius };
-    return resolve_wall_spheres(pos, up, &sphere, 1, maxContactUp, hit);
-}
+// offset is measured along unit up. Corrections stay perpendicular to up.
+s32 resolve_wall_sphere(Vec3f pos, const Vec3f up, f32 offset, f32 radius,
+                        f32 maxContactUp, struct SurfaceContact *hit);
 
 static ALWAYS_INLINE s32 resolve_actor_wall(const struct Object *obj, Vec3f pos, f32 offset, f32 radius,
                                            f32 maxContactUp, struct SurfaceContact *hit) {

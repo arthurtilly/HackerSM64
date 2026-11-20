@@ -5,15 +5,10 @@
 
 #include "types.h"
 
-f32 get_additive_y_vel_for_jumps(void);
-void stub_mario_step_1(struct MarioState *m);
-void stub_mario_step_2(void);
-
 void mario_bonk_reflection(struct MarioState *m, u32 negateSpeed);
 u32 mario_update_quicksand(struct MarioState *m, f32 sinkingSpeed);
 u32 mario_push_off_steep_floor(struct MarioState *m, u32 action, u32 actionArg);
-u32 mario_update_moving_sand(struct MarioState *m);
-u32 mario_update_windy_ground(struct MarioState *m);
+s32 mario_apply_floor_force(struct MarioState *m);
 void stop_and_set_height_to_floor(struct MarioState *m);
 s32 stationary_ground_step(struct MarioState *m);
 struct SurfaceContact;

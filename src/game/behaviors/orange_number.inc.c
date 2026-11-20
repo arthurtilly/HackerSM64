@@ -17,7 +17,7 @@ void bhv_orange_number_loop(void) {
             o->oVelY = 14.0f;
         }
 
-        s16 rightYaw = camera_yaw_for_object(o, 0x4000);
+        s16 rightYaw = camera_control_yaw(o, NULL) + 0x4000;
         obj_offset_forward(o, &o->oPosVec, &o->oHomeVec, rightYaw, o->oOrangeNumberOffset,
                            obj_height_difference(o, &o->oPosVec, &o->oHomeVec));
 

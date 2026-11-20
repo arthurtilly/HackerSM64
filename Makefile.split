@@ -217,9 +217,9 @@ $(BUILD_DIR)/bin/eu/translation_fr.elf:  SEGMENT_ADDRESS := 0x19000000
 # Skybox Rules
 # --------------------------------------
 
-$(BUILD_DIR)/bin/%_skybox.c: textures/skyboxes/%.png
+$(BUILD_DIR)/bin/%_skybox.c: textures/skyboxes/%.png $(SKYCONV)
 	$(call print,Splitting:,$<,$@)
-	$(V)$(SKYCONV) --type sky --split $^ $(BUILD_DIR)/bin
+	$(V)$(SKYCONV) --type sky --split $< $(BUILD_DIR)/bin
 
 $(BUILD_DIR)/bin/%_skybox.elf: SEGMENT_ADDRESS := 0x0A000000
 

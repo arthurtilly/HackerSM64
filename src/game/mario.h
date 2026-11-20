@@ -26,6 +26,7 @@ void play_mario_heavy_landing_sound(struct MarioState *m, u32 soundBits);
 void play_mario_heavy_landing_sound_once(struct MarioState *m, u32 soundBits);
 void play_mario_sound(struct MarioState *m, s32 primarySoundBits, s32 scondarySoundBits);
 void mario_set_forward_vel(struct MarioState *m, f32 speed);
+void mario_change_gravity(struct MarioState *m, const Quat *oldFrame, f32 gravityDot);
 s32 mario_get_floor_class(struct MarioState *m);
 u32 mario_get_terrain_sound_addend(struct MarioState *m);
 s32 mario_facing_downhill(struct MarioState *m, s32 turnYaw);
@@ -36,7 +37,6 @@ f32 find_floor_height_relative_polar(struct MarioState *m, s16 angleFromMario, f
 s16 find_floor_slope(struct MarioState *m, s16 yawOffset);
 struct SurfaceContact;
 void set_mario_wall(struct MarioState *m, const struct SurfaceContact *wall);
-Bool32 set_mario_ceil(struct MarioState *m, struct Surface *ceil,  f32 ceilHeight);
 void set_mario_floor(struct MarioState *m, const struct SurfaceContact *floor, f32 floorHeight);
 void update_mario_sound_and_camera(struct MarioState *m);
 void set_steep_jump_action(struct MarioState *m);

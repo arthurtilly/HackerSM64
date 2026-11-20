@@ -655,7 +655,7 @@ void general_star_dance_handler(struct MarioState *m, s32 isInWater) {
 }
 
 s32 act_star_dance(struct MarioState *m) {
-    m->faceAngle[1] = camera_yaw_for_object(m->marioObj, 0);
+    m->faceAngle[1] = camera_control_yaw(m->marioObj, NULL);
     set_mario_animation(m, m->actionState == ACT_STATE_STAR_DANCE_RETURN ? MARIO_ANIM_RETURN_FROM_STAR_DANCE
                                                                          : MARIO_ANIM_STAR_DANCE);
     general_star_dance_handler(m, FALSE);
@@ -667,7 +667,7 @@ s32 act_star_dance(struct MarioState *m) {
 }
 
 s32 act_star_dance_water(struct MarioState *m) {
-    m->faceAngle[1] = camera_yaw_for_object(m->marioObj, 0);
+    m->faceAngle[1] = camera_control_yaw(m->marioObj, NULL);
     set_mario_animation(m, m->actionState == ACT_STATE_STAR_DANCE_RETURN ? MARIO_ANIM_RETURN_FROM_WATER_STAR_DANCE
                                                                          : MARIO_ANIM_WATER_STAR_DANCE);
     vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
@@ -1502,7 +1502,7 @@ s32 act_squished(struct MarioState *m) {
     f32 squishAmount;
     f32 spaceUnderCeil;
     s16 surfAngle;
-    s32 underSteepSurf = FALSE; // seems to be responsible for setting velocity?
+    s32 underSteepSurf = FALSE;
 
     if ((spaceUnderCeil = m->ceilHeight - m->floorHeight) < 0) {
         spaceUnderCeil = 0;
@@ -1562,9 +1562,12 @@ s32 act_squished(struct MarioState *m) {
         underSteepSurf = TRUE;
     }
     // steep ceiling
-    if (m->ceil != NULL && -0.5f < obj_normal_up(m->marioObj, m->ceil->normal)) {
-        surfAngle = m->ceilYaw;
-        underSteepSurf = TRUE;
+    if (m->ceil != NULL) {
+        struct Normal normal = obj_local_normal(m->marioObj, m->ceil->normal);
+        if (normal.y > -0.5f) {
+            surfAngle = atan2s(normal.z, normal.x);
+            underSteepSurf = TRUE;
+        }
     }
 
     if (underSteepSurf) {

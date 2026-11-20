@@ -42,21 +42,63 @@ struct ZoneObject {
 
 enum ZoneGravityType {
     ZONE_GRAVITY_PARALLEL,
-    ZONE_GRAVITY_POINT
+    ZONE_GRAVITY_POINT,
+    ZONE_GRAVITY_DISC,
+    ZONE_GRAVITY_PARALLEL_BOX,
+    ZONE_GRAVITY_SEGMENT,
+};
+
+enum ZoneGravityFlags {
+    ZONE_GRAVITY_INVERSE       = 1 << 0,
+    ZONE_GRAVITY_ONE_SIDED     = 1 << 1,
+    ZONE_GRAVITY_NO_RIM        = 1 << 2,
+    ZONE_GRAVITY_NO_START_CAP  = 1 << 3,
+    ZONE_GRAVITY_NO_END_CAP    = 1 << 4,
+};
+
+enum ZoneGravityDistanceAxis {
+    ZONE_GRAVITY_CONSTANT,
+    ZONE_GRAVITY_DISTANCE_X,
+    ZONE_GRAVITY_DISTANCE_Y,
+    ZONE_GRAVITY_DISTANCE_Z,
 };
 
 struct ZoneGravity {
-    Vec3f center;
-    f32 radius;    // Zero covers the whole zone.
-    Vec3f down;    // Unit direction for parallel fields.
-    s16 priority;  // Equal priorities combine.
-    u8 type;
+    union { Vec3f center, base; }; // Boxes and segments start at their base and extend along local +Y.
+    union { f32 radius, rangeSq; }; // Zero radius is unbounded. Prepared in place on load.
+    f32 distant; // Galaxy's distance offset for range and falloff.
+    s16 priority;
+    u8 type, flags;
+    union {
+        Vec3f down;    // Direction for parallel fields.
+        Vec3s angle;   // X-Y-Z placement rotation in engine angles.
+        Quat rotation; // Prepared local-to-area rotation.
+    };
+    union {
+        struct {
+            f32 extent; // Disc radius or segment length.
+            union { s16 arcDegrees; f32 sectorCosSq; }; // Zero or 360 degrees covers all sides.
+        };
+        struct {
+            Vec3f halfSize;
+            s16 baseDistance;
+            u8 distanceAxis;
+        } box;
+    };
 };
 
 enum ZoneCameraType {
     CAM_TYPE_FOLLOW,
     CAM_TYPE_WONDER_PLANET,
     CAM_TYPE_TOWER,
+    CAM_TYPE_EYEPOS_FIX,
+    CAM_TYPE_XZ_PARA,
+};
+
+enum CameraEyeUp {
+    CAM_EYE_UP_ZONE,
+    CAM_EYE_UP_TURN,
+    CAM_EYE_UP_PLAYER,
 };
 
 struct ZoneCamera {
@@ -69,9 +111,22 @@ struct ZoneCamera {
     Vec3s angle; // Orientation of the camera's frame, independent of the box.
     s16 priority;
     u16 nearDistance, farDistance; // Zero uses the normal zoom settings.
-    Vec3s towerPoint; // A point on the tower axis in area coordinates.
-    Vec3s towerAxis;  // Direction in the camera frame. Zero uses its +Y axis.
-    s16 pitch;        // Tower elevation or minimum planet elevation, in engine angles.
+    union {
+        struct {
+            Vec3s towerPoint; // A point on the tower axis in area coordinates.
+            Vec3s towerAxis;  // Direction in the camera frame. Zero uses its +Y axis.
+        };
+        struct {
+            Vec3s eyePos; // Area coordinates, independent of the trigger box.
+            u8 eyeUp;     // CameraEyeUp.
+        };
+        struct {
+            s16 azimuth;  // Galaxy angleA. Zero places the eye on local -X.
+            u16 distance;
+            u8 allowTurn;
+        };
+    };
+    s16 pitch; // Tower or Parallel elevation, or minimum planet elevation, in engine angles.
     u8 type;
     u8 transitionFrames; // Zero uses the normal 16-frame blend.
 };

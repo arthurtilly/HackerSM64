@@ -14,7 +14,6 @@
 #include "game/object_list_processor.h"
 #include "math_util.h"
 #include "graph_node.h"
-#include "surface_collision.h"
 
 // Macros for retrieving arguments from behavior scripts.
 #define BHV_CMD_GET_1ST_U8(index)     (u8)((gCurBhvCommand[index] >> 24) & 0xFF) // unused
@@ -504,10 +503,9 @@ static s32 bhv_cmd_animate(void) {
 // Usage: DROP_TO_FLOOR()
 static s32 bhv_cmd_drop_to_floor(void) {
     struct Object *obj = gCurrentObject;
-    struct SurfaceContact floor;
-    f32 height = find_actor_floor(obj, &obj->oPosVec, 200.0f, &floor);
-    if (floor.surface != NULL) {
-        obj_set_height(obj, &obj->oPosVec, height);
+    obj_update_floor(obj, 200.0f);
+    if (obj->oFloor != NULL) {
+        obj_set_height(obj, &obj->oPosVec, obj->oFloorHeight);
         obj->oMoveFlags |= OBJ_MOVE_ON_GROUND;
     }
 

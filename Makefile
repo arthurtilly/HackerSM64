@@ -330,6 +330,7 @@ COLOR ?= 1
 #==============================================================================#
 
 TOOLS_DIR := tools
+SKYCONV := $(TOOLS_DIR)/skyconv
 
 
 # (This is a bit hacky, but a lot of rules implicitly depend
@@ -542,7 +543,6 @@ TEXTCONV              := $(TOOLS_DIR)/textconv
 AIFF_EXTRACT_CODEBOOK := $(TOOLS_DIR)/aiff_extract_codebook
 VADPCM_ENC            := $(TOOLS_DIR)/vadpcm_enc
 EXTRACT_DATA_FOR_MIO  := $(TOOLS_DIR)/extract_data_for_mio
-SKYCONV               := $(TOOLS_DIR)/skyconv
 FIXLIGHTS_PY          := $(TOOLS_DIR)/fixlights.py
 FLIPS                 := $(TOOLS_DIR)/flips
 # Use the system installed armips if available. Otherwise use the one provided with this repository.
@@ -863,7 +863,7 @@ $(BUILD_DIR)/text/%/define_text.inc.c: text/define_text.inc.c text/%/courses.h t
 	$(V)$(CPP) $(CPPFLAGS) $< -o - -I text/$*/ | $(TEXTCONV) charmap.txt - $@
 
 # Level headers
-$(BUILD_DIR)/include/level_headers.h: levels/level_headers.h.in
+$(BUILD_DIR)/include/level_headers.h: levels/level_headers.h.in levels/level_defines.h
 	$(call print,Preprocessing level headers:,$<,$@)
 	$(V)$(CPP) $(CPPFLAGS) -I . $< | sed -E 's|(.+)|#include "\1"|' > $@
 

@@ -771,24 +771,24 @@ void cur_obj_unrender_set_action_and_anim(s32 animIndex, s32 action) {
     o->oAction = action;
 }
 
-static void set_object_floor(const struct SurfaceContact *floor, f32 height) {
-    o->oFloorHeight = height;
-    o->oFloor = floor->surface;
-    o->oFloorType = floor->surface != NULL ? floor->type : SURFACE_DEFAULT;
+static void set_object_floor(struct Object *obj, struct Surface *floor, f32 height) {
+    obj->oFloor = floor;
+    obj->oFloorHeight = height;
+    obj->oFloorType = floor != NULL ? floor->type : SURFACE_DEFAULT;
 }
 
-static void cur_obj_update_floor(f32 offset) {
+void obj_update_floor(struct Object *obj, f32 offset) {
     struct SurfaceContact floor;
-    f32 height = find_actor_floor(o, &o->oPosVec, offset, &floor);
-    set_object_floor(&floor, height);
+    f32 height = find_actor_floor(obj, &obj->oPosVec, offset, &floor);
+    set_object_floor(obj, floor.surface, height);
 }
 
 static void cur_obj_move_after_thrown_or_dropped(f32 forwardVel, f32 velY) {
     o->oMoveFlags = 0;
-    cur_obj_update_floor(160.0f);
+    obj_update_floor(o, 160.0f);
     if (o->oFloor == NULL && is_outside_level_bounds(o->oPosX, o->oPosZ)) {
         obj_copy_pos(o, gMarioObject);
-        cur_obj_update_floor(0.0f);
+        cur_obj_update_floor_height();
     }
     if (o->oFloor != NULL && o->oFloorHeight > obj_height(o, &o->oPosVec)) {
         obj_set_height(o, &o->oPosVec, o->oFloorHeight);
@@ -902,38 +902,19 @@ void obj_become_tangible(struct Object *obj) {
 }
 
 void cur_obj_update_floor_height(void) {
-    cur_obj_update_floor(0.0f);
+    obj_update_floor(o, 0.0f);
 }
 
-struct Surface *cur_obj_update_floor_height_and_get_floor(void) {
-    cur_obj_update_floor(0.0f);
-    return o->oFloor;
-}
-
-static void apply_drag_to_value(f32 *value, f32 dragStrength) {
-    f32 decel;
-
-    if (*value != 0) {
-        //! Can overshoot if |*value| > 1 / (dragStrength * 0.0001)
-        decel = sqr(*value) * (dragStrength * 0.0001f);
-
-        if (*value > 0) {
-            *value -= decel;
-            if (*value < 0.001f) {
-                *value = 0;
-            }
-        } else {
-            *value += decel;
-            if (*value > -0.001f) {
-                *value = 0;
-            }
-        }
-    }
+static f32 apply_drag(f32 velocity, f32 drag) {
+    f32 speed = absf(velocity) - sqr(velocity) * drag;
+    if (speed < 0.001f) return 0.0f;
+    return velocity < 0.0f ? -speed : speed;
 }
 
 void cur_obj_apply_drag_xz(f32 dragStrength) {
-    apply_drag_to_value(&o->oVelX, dragStrength);
-    apply_drag_to_value(&o->oVelZ, dragStrength);
+    f32 drag = dragStrength * 0.0001f;
+    o->oVelX = apply_drag(o->oVelX, drag);
+    o->oVelZ = apply_drag(o->oVelZ, drag);
 }
 
 static void cur_obj_move_xz(f32 steepSlopeNormalY, s32 careAboutEdgesAndSteepSlopes) {
@@ -948,42 +929,21 @@ static void cur_obj_move_xz(f32 steepSlopeNormalY, s32 careAboutEdgesAndSteepSlo
         o->oMoveFlags |= OBJ_MOVE_HIT_EDGE;
         return;
     }
-    if (floor.surface == NULL) {
-        vec3_copy(&o->oPosVec, pos);
-        set_object_floor(&floor, height);
-        return;
-    }
-    f32 normalUp = obj_normal_up(o, floor.normal);
-    RoomData room = floor.surface->room;
-    if (o->oRoom != -1 && room != 0 && o->oRoom != room && room != 18) return;
-
-    f32 rise = height - o->oFloorHeight;
-    if (rise < 5.0f) {
-        if (careAboutEdgesAndSteepSlopes
+    if (floor.surface != NULL) {
+        RoomData room = floor.surface->room;
+        if (o->oRoom != -1 && room != 0 && o->oRoom != room && room != 18) return;
+        f32 normalUp = obj_normal_up(o, floor.normal);
+        f32 rise = height - o->oFloorHeight;
+        if (rise < 5.0f && careAboutEdgesAndSteepSlopes
             && (normalUp <= steepSlopeNormalY || (rise < -50.0f && (o->oMoveFlags & OBJ_MOVE_ON_GROUND)))) {
             o->oMoveFlags |= OBJ_MOVE_HIT_EDGE;
             return;
         }
-    } else if (normalUp <= steepSlopeNormalY && obj_height(o, pos) <= height) {
-        return;
+        if (rise >= 5.0f && normalUp <= steepSlopeNormalY && obj_height(o, pos) <= height) return;
     }
 
     vec3_copy(&o->oPosVec, pos);
-    set_object_floor(&floor, height);
-}
-
-static void cur_obj_land(f32 bounciness, u32 previousFlags) {
-    if (o->oFloor != NULL && obj_height(o, &o->oPosVec) <= o->oFloorHeight) {
-        obj_set_height(o, &o->oPosVec, o->oFloorHeight);
-        o->oMoveFlags |= (previousFlags & OBJ_MOVE_MASK_ON_GROUND) ? OBJ_MOVE_ON_GROUND : OBJ_MOVE_LANDED;
-        if (o->oVelY < 0.0f) {
-            o->oVelY *= bounciness;
-            if (o->oVelY > 5.0f) o->oMoveFlags |= OBJ_MOVE_BOUNCE;
-        }
-    } else {
-        o->oMoveFlags |= OBJ_MOVE_IN_AIR;
-        if (previousFlags & OBJ_MOVE_ON_GROUND) o->oMoveFlags |= OBJ_MOVE_LEFT_GROUND;
-    }
+    set_object_floor(o, floor.surface, height);
 }
 
 void cur_obj_move_y(f32 gravity, f32 bounciness, f32 buoyancy) {
@@ -991,8 +951,8 @@ void cur_obj_move_y(f32 gravity, f32 bounciness, f32 buoyancy) {
     f32 waterLevel = (o->activeFlags & ACTIVE_FLAG_IGNORE_ENV_BOXES) ? FLOOR_LOWER_LIMIT
                                                                     : find_water_level(o->oPosX, o->oPosY, o->oPosZ);
     // Water boxes are world-horizontal. Compare their surface to the world Y of the support point.
-    f32 floorY = obj_world_y_at_height(o, &o->oPosVec, o->oFloorHeight);
-    s32 waterAboveFloor = waterLevel > FLOOR_LOWER_LIMIT && (o->oFloor == NULL || waterLevel > floorY || o->gravityDir[1] >= 0.0f);
+    s32 waterAboveFloor = waterLevel > FLOOR_LOWER_LIMIT && (o->oFloor == NULL || o->gravityDir[1] >= 0.0f
+                          || waterLevel > obj_world_y_at_height(o, &o->oPosVec, o->oFloorHeight));
     s32 inWater = waterAboveFloor && o->oPosY <= waterLevel && (previousFlags & OBJ_MOVE_MASK_IN_WATER);
 
     o->oMoveFlags &= ~(OBJ_MOVE_MASK_ON_GROUND | OBJ_MOVE_MASK_IN_WATER | OBJ_MOVE_IN_AIR
@@ -1013,16 +973,23 @@ void cur_obj_move_y(f32 gravity, f32 bounciness, f32 buoyancy) {
         o->oMoveFlags |= OBJ_MOVE_ABOVE_DEATH_BARRIER;
     }
 
-    if (!waterAboveFloor || (!inWater && o->oPosY > waterLevel)) {
-        cur_obj_land(bounciness, previousFlags);
-        return;
-    }
-
-    if (!inWater) o->oMoveFlags |= OBJ_MOVE_ENTERED_WATER;
+    s32 wet = waterAboveFloor && (inWater || o->oPosY <= waterLevel);
+    if (wet && !inWater) o->oMoveFlags |= OBJ_MOVE_ENTERED_WATER;
     if (o->oFloor != NULL && obj_height(o, &o->oPosVec) <= o->oFloorHeight) {
         obj_set_height(o, &o->oPosVec, o->oFloorHeight);
-        o->oVelY = 0.0f;
-        o->oMoveFlags |= OBJ_MOVE_UNDERWATER_ON_GROUND;
+        if (wet) {
+            o->oVelY = 0.0f;
+            o->oMoveFlags |= OBJ_MOVE_UNDERWATER_ON_GROUND;
+        } else {
+            o->oMoveFlags |= (previousFlags & OBJ_MOVE_MASK_ON_GROUND) ? OBJ_MOVE_ON_GROUND : OBJ_MOVE_LANDED;
+            if (o->oVelY < 0.0f) {
+                o->oVelY *= bounciness;
+                if (o->oVelY > 5.0f) o->oMoveFlags |= OBJ_MOVE_BOUNCE;
+            }
+        }
+    } else if (!wet) {
+        o->oMoveFlags |= OBJ_MOVE_IN_AIR;
+        if (previousFlags & OBJ_MOVE_ON_GROUND) o->oMoveFlags |= OBJ_MOVE_LEFT_GROUND;
     } else if (o->oPosY >= waterLevel && o->gravityDir[1] < -0.001f) {
         obj_add_up(o, &o->oPosVec, (o->oPosY - waterLevel) / o->gravityDir[1]);
         o->oVelY = 0.0f;
@@ -1218,11 +1185,11 @@ s32 cur_obj_resolve_wall_collisions(void) {
 
 void cur_obj_update_floor_and_walls(void) {
     if (o->activeFlags & (ACTIVE_FLAG_FAR_AWAY | ACTIVE_FLAG_IN_DIFFERENT_ROOM)) {
-        cur_obj_update_floor(0.0f);
+        cur_obj_update_floor_height();
         o->oMoveFlags &= ~(OBJ_MOVE_HIT_WALL | OBJ_MOVE_MASK_IN_WATER);
     } else {
         s32 hitWall = cur_obj_resolve_wall_collisions();
-        cur_obj_update_floor(0.0f);
+        cur_obj_update_floor_height();
         COND_BIT(hitWall || cur_obj_detect_steep_floor(), o->oMoveFlags, OBJ_MOVE_HIT_WALL);
     }
     if (o->oFloor == NULL || obj_height(o, &o->oPosVec) > o->oFloorHeight) o->oMoveFlags |= OBJ_MOVE_IN_AIR;
@@ -1250,13 +1217,6 @@ void cur_obj_move_standard(s16 steepSlopeAngleDegrees) {
     }
     cur_obj_move_xz(normalY, avoidEdges);
     cur_obj_move_y(o->oGravity, o->oBounciness, o->oBuoyancy);
-}
-
-UNUSED static s32 cur_obj_within_bounds(f32 bounds) {
-    if (o->oPosX < -bounds || bounds < o->oPosX) return FALSE;
-    if (o->oPosY < -bounds || bounds < o->oPosY) return FALSE;
-    if (o->oPosZ < -bounds || bounds < o->oPosZ) return FALSE;
-    return TRUE;
 }
 
 void cur_obj_move_using_vel_and_gravity(void) {
@@ -1332,33 +1292,48 @@ void cur_obj_set_throw_velocity(f32 forward, f32 up) {
     o->oVelY = up;
 }
 
-// Carry yaw zero along with gravity. At exactly opposite directions, turn about the actor's heading.
+// Carry yaw zero along with gravity.
 void obj_set_gravity_direction(struct Object *obj, const Vec3f down) {
     Vec3f direction, heading;
     Quat turn;
     if (down[0] == obj->gravityDir[0] && down[1] == obj->gravityDir[1] && down[2] == obj->gravityDir[2]) return;
-    f32 length = vec3_mag(down);
-    if (length < NEAR_ZERO) return;
-    vec3_scale_dest(direction, down, 1.0f / length);
+    // Opposing fields can cancel at a saddle. Keep the last down there.
+    f32 lengthSq = vec3_sumsq(down);
+    if (lengthSq <= NEAR_ZERO) return;
+    vec3_scale_dest(direction, down, 1.0f / sqrtf(lengthSq));
+    if (direction[0] == obj->gravityDir[0] && direction[1] == obj->gravityDir[1] && direction[2] == obj->gravityDir[2]) return;
     f32 oldHeight = obj_height(obj, &obj->oPosVec);
-    s32 reversed = vec3_dot(direction, obj->gravityDir) <= 0.0f;
-    obj_yaw_direction(obj, heading, obj->oFaceAngleYaw);
-    quat_from_to(&turn, obj->gravityDir, direction, heading);
-    quat_mul(&obj->gravityFrame, &turn, &obj->gravityFrame);
+    f32 gravityDot = vec3_dot(direction, obj->gravityDir);
+    s32 mario = obj == gMarioObject && gMarioState && gMarioState->marioObj == obj;
+    Quat oldFrame = obj->gravityFrame;
+    if (mario && gravityDot < -0.98f) {
+        // Near a half turn the cross product has no reliable axis. Flip end over end.
+        Vec3f up;
+        obj_yaw_direction(obj, heading, gMarioState->faceAngle[1] + 0x4000);
+        Quat flip = { heading[0], heading[1], heading[2], 0.f };
+        vec3_scale_dest(up, obj->gravityDir, -1.f);
+        quat_from_to(&turn, up, direction, heading);
+        quat_mul(&turn, &turn, &flip);
+    } else {
+        obj_yaw_direction(obj, heading, obj->oFaceAngleYaw);
+        quat_from_to(&turn, obj->gravityDir, direction, heading);
+    }
+    quat_mul(&obj->gravityFrame, &turn, &oldFrame);
     quat_normalize(&obj->gravityFrame);
     vec3_copy(obj->gravityDir, direction);
     COND_BIT(obj->gravityFrame.x != 0 || obj->gravityFrame.y != 0 || obj->gravityFrame.z != 0,
              obj->header.gfx.transformFlags, GRAPH_OBJ_GRAVITY_FRAME);
     f32 height = obj_height(obj, &obj->oPosVec);
-    if (reversed || (obj->oFloor && obj_normal_up(obj, obj->oFloor->normal) <= 0.0f)) {
-        obj->oFloor = NULL;
+    if (gravityDot <= 0.f || (obj->oFloor && obj_normal_up(obj, obj->oFloor->normal) <= 0.0f)) {
+        set_object_floor(obj, NULL, FLOOR_LOWER_LIMIT);
         obj->oMoveFlags &= ~(OBJ_MOVE_MASK_ON_GROUND | OBJ_MOVE_HIT_WALL);
         obj->platform = NULL;
     } else if (obj->oFloor) {
         obj->oFloorHeight += height - oldHeight;
     }
-    if (obj == gMarioObject && gMarioState != NULL && gMarioState->marioObj == obj) {
-        if (reversed) {
+    if (mario) {
+        mario_change_gravity(gMarioState, &oldFrame, gravityDot);
+        if (gravityDot <= 0.f) {
             gMarioState->floor = gMarioState->ceil = NULL;
             gMarioState->hasWall = FALSE;
             gMarioState->peakHeight = height;

@@ -157,7 +157,7 @@ s16 sCUpCameraPitch;
  */
 s16 sModeOffsetYaw;
 
-// Player-selected orbit yaw, measured relative to the radial bearing on a tower.
+// Player-selected orbit yaw, relative to the base bearing for Tower and Parallel.
 s16 s8DirYaw;
 
 /**
@@ -394,6 +394,15 @@ static struct {
 } sZoneBlend;
 static s16 sTowerBearing;
 
+static s32 zone_has_fixed_zoom(const struct ZoneCamera *zone) {
+    return zone->type == CAM_TYPE_EYEPOS_FIX || zone->type == CAM_TYPE_XZ_PARA;
+}
+
+static s32 zone_carries_horizon(const struct ZoneCamera *zone) {
+    return zone->type == CAM_TYPE_WONDER_PLANET
+        || (zone->type == CAM_TYPE_EYEPOS_FIX && zone->eyeUp == CAM_EYE_UP_TURN);
+}
+
 static const struct ZoneCamera *camera_zone_at(const struct Camera *c, const Vec3f pos) {
     const struct ZoneCamera *best = NULL;
     for (s32 i = 0; i < c->zoneCount; i++) {
@@ -427,20 +436,26 @@ static void camera_screen_up(Vec3f up, const Vec3f back, const Vec3f reference) 
     Vec3f right;
     vec3_cross(right, reference, back);
     if (vec3_sumsq(right) < NEAR_ZERO) {
-        vec3_cross(right, (absf(back[2]) < 0.9f ? gVec3fZ : gVec3fX), back);
+        if (absf(vec3_dot(back, gCamera->frame[1])) > 0.99f) {
+            // A top-down placement still has an authored screen-right direction.
+            Vec3f local = { coss(gCamera->nextYaw), 0.f, -sins(gCamera->nextYaw) };
+            linear_mtxf_mul_vec3f(gCamera->frame, right, local);
+        } else {
+            vec3_cross(right, gCamera->frame[1], back);
+        }
     }
     vec3_normalize(right);
     vec3_cross(up, back, right);
 }
 
-static void update_camera_zone(struct Camera *c, s32 recenter) {
-    const struct ZoneCamera *zone = camera_zone_at(c, gMarioState->pos);
+static void update_camera_zone(struct Camera *c, const struct ZoneCamera *zone, s32 recenter) {
     s32 init = gCameraMovementFlags & CAM_MOVE_INIT_CAMERA;
     s32 changed = zone != c->zone || init;
     if (zone->type == CAM_TYPE_WONDER_PLANET) {
-        if (changed || vec3_dot(c->frame[1], gMarioObject->gravityDir) > -0.999999f) {
-            mtxf_from_quat(c->frame, &gMarioObject->gravityFrame, gVec3fZero);
-        }
+        mtxf_from_quat(c->frame, &gMarioObject->gravityFrame, gVec3fZero);
+    } else if (zone->type == CAM_TYPE_EYEPOS_FIX && zone->eyeUp == CAM_EYE_UP_PLAYER) {
+        const Quat *frame = gMarioState->gravityTurnFrames ? &gMarioState->drawGravity : &gMarioObject->gravityFrame;
+        mtxf_from_quat(c->frame, frame, gVec3fZero);
     } else if (changed) {
         Quat rotation;
         quat_from_zxy(&rotation, zone->angle);
@@ -449,6 +464,8 @@ static void update_camera_zone(struct Camera *c, s32 recenter) {
     recenter = recenter && zone->type == CAM_TYPE_WONDER_PLANET && c->mode == c->defMode;
     if (!changed && !recenter) return;
     c->zone = zone;
+    sCSideButtonYaw = 0;
+    if (zone_has_fixed_zoom(zone)) sPanDistance = 0.f;
     if (init) {
         sZoneBlend.left = 0;
         vec3_copy(c->viewUp, c->frame[1]);
@@ -462,7 +479,7 @@ static void update_camera_zone(struct Camera *c, s32 recenter) {
     quat_from_up_forward(&sZoneBlend.view, up, back);
     vec3_diff(sZoneBlend.focusOffset, gLakituState.focus, sModeTransition.marioPos);
     sZoneBlend.left = sZoneBlend.duration = zone->transitionFrames ? zone->transitionFrames : 16;
-    sZoneBlend.alignHorizon = zone->type != CAM_TYPE_WONDER_PLANET || recenter;
+    sZoneBlend.alignHorizon = !zone_carries_horizon(zone) || recenter;
 
     f32 x = vec3_dot(back, c->frame[0]), z = vec3_dot(back, c->frame[2]);
     if (sqr(x) + sqr(z) < NEAR_ZERO) {
@@ -471,9 +488,8 @@ static void update_camera_zone(struct Camera *c, s32 recenter) {
         x = -vec3_dot(right, c->frame[2]);
         z = vec3_dot(right, c->frame[0]);
     }
-    sCSideButtonYaw = 0;
     sTowerBearing = gLakituState.yaw = gLakituState.nextYaw = atan2s(z, x);
-    s8DirYaw = zone->type == CAM_TYPE_TOWER ? 0 : gLakituState.nextYaw;
+    s8DirYaw = (zone->type == CAM_TYPE_TOWER || zone->type == CAM_TYPE_XZ_PARA) ? 0 : gLakituState.nextYaw;
 }
 
 // Blend the view rotation and arm length separately so opposite views orbit around Mario.
@@ -513,6 +529,24 @@ static void camera_offset_up(const struct Camera *c, Vec3f dst, const Vec3f from
     for (s32 i = 0; i < 3; i++) dst[i] = from[i] + height * c->frame[1][i];
 }
 
+static void camera_mario_focus(Vec3f focus, f32 height) {
+    if (gMarioState->gravityTurnFrames) {
+        for (s32 i = 0; i < 3; i++) focus[i] = sMarioCamState->pos[i] + height * gMarioState->drawCenter[i];
+    } else {
+        obj_offset_up(gMarioObject, focus, sMarioCamState->pos, height);
+    }
+}
+
+static void camera_ground_focus(struct Camera *c) {
+    Vec3f probe, down;
+    camera_offset_up(c, probe, sMarioCamState->pos, 20.f);
+    vec3_scale_dest(down, c->frame[1], -1.f);
+    f32 ground = collision_raycast(probe, down, 200.f, 0.f, COLLISION_FLAG_CAMERA, NULL);
+    f32 drop = ground < 0.f ? 180.f : CLAMP(ground - 20.f, 0.f, 180.f);
+    camera_mario_focus(c->focus, 125.f);
+    camera_offset_up(c, c->focus, c->focus, -drop);
+}
+
 static void camera_orbit(const struct Camera *c, Vec3f dst, const Vec3f from, f32 distance, s16 pitch, s16 yaw) {
     Vec3f offset;
     vec3f_set_dist_and_angle(gVec3fZero, offset, distance, pitch, yaw);
@@ -527,6 +561,33 @@ static void camera_orbit_angles(const struct Camera *c, const Vec3f from, const 
     linear_mtxf_transpose_mul_vec3f(c->frame, delta, delta);
     vec3f_get_dist_and_angle(gVec3fZero, delta, dist, pitch, yaw);
     if (sqr(delta[0]) + sqr(delta[2]) < NEAR_ZERO) *yaw = c->yaw;
+}
+
+static void set_fixed_zone_view(struct Camera *c) {
+    const struct ZoneCamera *zone = c->zone;
+    if (zone->type == CAM_TYPE_EYEPOS_FIX) {
+        Vec3f back;
+        camera_mario_focus(c->focus, 125.f);
+        vec3s_to_vec3f(c->pos, zone->eyePos);
+        vec3_diff(back, c->pos, c->focus);
+        f32 x = vec3_dot(back, c->frame[0]), z = vec3_dot(back, c->frame[2]);
+        if (sqr(x) + sqr(z) > NEAR_ZERO) {
+            c->nextYaw = atan2s(z, x);
+        } else if (vec3_sumsq(back) < NEAR_ZERO) {
+            // Keep looking in the last direction when Mario crosses the eye itself.
+            camera_back(back, gLakituState.pos, gLakituState.focus);
+            vec3_diff(c->focus, c->pos, back);
+        }
+    } else {
+        s16 yaw = zone->azimuth - DEGREES(90) + s8DirYaw;
+        if (zone->allowTurn && !sZoneBlend.left && !(gCameraMovementFlags & CAM_MOVE_INIT_CAMERA)) {
+            yaw = approach_s16_symmetric(c->nextYaw, yaw, DEGREES(4.5f));
+        }
+        f32 distance = zone->distance ? MAX(zone->distance, 300) : 1200;
+        camera_ground_focus(c);
+        camera_orbit(c, c->pos, c->focus, distance, zone->pitch, yaw);
+        c->nextYaw = yaw;
+    }
 }
 
 static s16 mario_yaw_in_camera(const struct Camera *c) {
@@ -585,7 +646,7 @@ static void mode_behind_mario_camera(struct Camera *c) {
     }
 
     // Focus on Mario
-    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, focYOff);
+    camera_mario_focus(c->focus, focYOff);
     camera_orbit_angles(c, c->focus, c->pos, &dist, &pitch, &yaw);
     if (dist > maxDist) {
         dist = maxDist;
@@ -752,12 +813,17 @@ static s16 update_mario_follow(const struct Camera *c, s16 facing, s16 pitch, f3
 
 static void update_zone_camera(struct Camera *c) {
     const struct ZoneCamera *zone = c->zone;
-    s32 marioView = sSelectionFlags & CAM_MODE_MARIO_ACTIVE;
-    s32 marioFollow = marioView && zone->type == CAM_TYPE_FOLLOW;
     s32 wasWide = gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT;
-    s16 facing = mario_yaw_in_camera(c);
     gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
     handle_c_button_movement(c);
+    set_fov_function(CAM_FOV_DEFAULT);
+    if (zone_has_fixed_zoom(zone)) {
+        set_fixed_zone_view(c);
+        return;
+    }
+    s32 marioView = sSelectionFlags & CAM_MODE_MARIO_ACTIVE;
+    s32 marioFollow = marioView && zone->type == CAM_TYPE_FOLLOW;
+    s16 facing = mario_yaw_in_camera(c);
 
 #ifdef PARALLEL_LAKITU_CAM
     if (!marioView
@@ -781,14 +847,11 @@ static void update_zone_camera(struct Camera *c) {
     s16 pitch = wide ? (marioView ? DEGREES(25) : DEGREES(16)) : DEGREES(10);
     s16 yaw = c->nextYaw;
 
-    // Absorb small jumps in the orbit frame while keeping the target at Mario's physical head.
-    Vec3f probe, down;
-    camera_offset_up(c, probe, sMarioCamState->pos, 20.f);
-    vec3_scale_dest(down, c->frame[1], -1.f);
-    f32 ground = collision_raycast(probe, down, 200.f, 0.f, COLLISION_FLAG_CAMERA, NULL);
-    f32 drop = ground < 0.f ? 180.f : CLAMP(ground - 20.f, 0.f, 180.f);
-    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
-    camera_offset_up(c, c->focus, c->focus, -drop);
+    if (zone->type == CAM_TYPE_WONDER_PLANET) {
+        camera_mario_focus(c->focus, MARIO_BODY_RADIUS);
+    } else {
+        camera_ground_focus(c);
+    }
 
     if (zone->type == CAM_TYPE_TOWER) {
         tower_camera_angles(c, c->focus, &pitch, &yaw);
@@ -807,10 +870,9 @@ static void update_zone_camera(struct Camera *c) {
             if (sZoneBlend.left && sZoneBlend.alignHorizon) {
                 yaw = facing + 0x8000;
                 pitch = minPitch;
-            } else if (pitch < minPitch) {
-                approach_s16_asymptotic_bool(&pitch, minPitch, 10);
             }
-            pitch = CLAMP(pitch, -DEGREES(80), DEGREES(80));
+            // Keep the orbit clear of the ground. The rendered eye turns toward it at a bounded rate.
+            pitch = CLAMP(MAX(pitch, minPitch), -DEGREES(80), DEGREES(80));
         } else if (marioFollow) {
             yaw = update_mario_follow(c, facing, pitch, &distance, wide != wasWide);
         }
@@ -832,7 +894,6 @@ static void update_zone_camera(struct Camera *c) {
     f32 x = coss(yaw) * sPanDistance, z = -sins(yaw) * sPanDistance;
     for (s32 i = 0; i < 3; i++) c->focus[i] += x * c->frame[0][i] + z * c->frame[2][i];
     c->nextYaw = yaw;
-    set_fov_function(CAM_FOV_DEFAULT);
 }
 
 void store_lakitu_cam_info_for_c_up(struct Camera *c) {
@@ -855,7 +916,7 @@ void set_mode_c_up(struct Camera *c) {
 
 static void update_c_up(struct Camera *c, Vec3f focus, Vec3f pos) {
     s16 yaw = mario_yaw_in_camera(c) + sModeOffsetYaw + 0x8000;
-    obj_offset_up(gMarioObject, focus, sMarioCamState->pos, 125.f);
+    camera_mario_focus(focus, 125.f);
     camera_orbit(c, pos, focus, 250.f, sCUpCameraPitch, yaw);
 }
 
@@ -864,7 +925,7 @@ static void update_c_up(struct Camera *c, Vec3f focus, Vec3f pos) {
  */
 void move_mario_head_c_up(struct Camera *c) {
     f32 yaw = -gPlayer1Controller->stickX, pitch = gPlayer1Controller->stickY;
-    if ((yaw || pitch) && (c->zone->type == CAM_TYPE_WONDER_PLANET || sZoneBlend.left)) {
+    if ((yaw || pitch) && (zone_carries_horizon(c->zone) || sZoneBlend.left)) {
         // Express screen-relative stick input in the orbit frame when the horizon is banked.
         Vec3f back, orbitUp, right, screenUp;
         camera_back(back, gLakituState.pos, gLakituState.focus);
@@ -1009,7 +1070,9 @@ void set_camera_mode(struct Camera *c, s16 mode, s16 frames) {
     if (mode == -1) mode = sModeInfo.lastMode;
     if (mode == CAMERA_MODE_NONE) mode = c->defMode;
     if (mode == CAMERA_MODE_8_DIRECTIONS && c->mode != CAMERA_MODE_C_UP
-        && (!c->zone || c->zone->type != CAM_TYPE_TOWER)) s8DirYaw = snap_to_45_degrees(c->yaw);
+        && (!c->zone || (c->zone->type != CAM_TYPE_TOWER && c->zone->type != CAM_TYPE_XZ_PARA))) {
+        s8DirYaw = snap_to_45_degrees(c->yaw);
+    }
     sModeInfo.lastMode = c->mode;
     c->mode = gLakituState.mode = mode;
     gCameraMovementFlags |= CAM_MOVING_INTO_MODE;
@@ -1031,32 +1094,40 @@ void set_camera_mode(struct Camera *c, s16 mode, s16 frames) {
     camera_orbit_angles(c, end->focus, end->pos, &end->dist, &end->pitch, &end->yaw);
 }
 
-// Fit screen right and screen up to the actor's walking plane, even if its gravity
-// differs from the zone's up. Stick yaw zero points toward the camera.
-s16 camera_yaw_for_object(const struct Object *obj, s16 stickYaw) {
+// Bearing for stick down. Rotate the screen plane onto the walking plane, keeping its handedness.
+s16 camera_control_yaw(const struct Object *obj, const s16 *heldYaw) {
     const struct Camera *c = gCamera;
-    Vec3f view, right, top;
+    Vec3f view;
+    s16 yaw;
     vec3_diff(view, gLakituState.pos, gLakituState.focus);
-    if (c->viewUp[1] == 1.f && !(obj->header.gfx.transformFlags & GRAPH_OBJ_GRAVITY_FRAME)
+    if (view[1] >= 0.f && c->viewUp[1] == 1.f && !(obj->header.gfx.transformFlags & GRAPH_OBJ_GRAVITY_FRAME)
         && sqr(view[0]) + sqr(view[2]) > NEAR_ZERO) {
-        return atan2s(view[2], view[0]) + stickYaw;
-    }
-    vec3_normalize(view);
-    vec3_cross(right, c->viewUp, view);
-    if (vec3_sumsq(right) < NEAR_ZERO) {
-        Vec3f tangent = { coss(c->yaw), 0.f, -sins(c->yaw) };
-        linear_mtxf_mul_vec3f(c->frame, right, tangent);
+        yaw = atan2s(view[2], view[0]);
     } else {
-        vec3_normalize(right);
+        Vec3f right, top;
+        vec3_normalize(view);
+        vec3_cross(right, c->viewUp, view);
+        if (vec3_sumsq(right) < NEAR_ZERO) {
+            Vec3f tangent = { coss(c->yaw), 0.f, -sins(c->yaw) };
+            linear_mtxf_mul_vec3f(c->frame, right, tangent);
+        } else {
+            vec3_normalize(right);
+        }
+        vec3_cross(top, view, right);
+        obj_world_to_local(obj, right, right);
+        obj_world_to_local(obj, top, top);
+
+        // Both axes give a bearing for stick right. Their sum vanishes looking straight up
+        // at Mario's feet. Carry a held stick through that view, or start along screen right.
+        f32 x = right[0] - top[2], z = right[2] + top[0];
+        if (sqr(x) + sqr(z) < 0.0625f) {
+            if (heldYaw != NULL) return *heldYaw;
+            x = right[0];
+            z = right[2];
+        }
+        yaw = atan2s(z, x) - 0x4000;
     }
-    vec3_cross(top, view, right);
-    obj_world_to_local(obj, right, right);
-    obj_world_to_local(obj, top, top);
-    s32 mirrored = right[0] * top[2] > right[2] * top[0];
-    f32 sign = mirrored ? 1.f : -1.f;
-    s16 rightYaw = atan2s(right[2] - sign * top[0], right[0] + sign * top[2]);
-    s16 offset = stickYaw - 0x4000;
-    return rightYaw + (mirrored ? -offset : offset);
+    return heldYaw ? approach_s16_symmetric(*heldYaw, yaw, DEGREES(15)) : yaw;
 }
 
 static void approach_camera_point(const struct Camera *c, Vec3f dst, const Vec3f goal, f32 lateral, f32 vertical) {
@@ -1073,7 +1144,8 @@ static void approach_camera_point(const struct Camera *c, Vec3f dst, const Vec3f
 // Pull the rendered view in front of the first obstruction without changing the orbit.
 static void clip_camera_to_mario(Vec3f pos, Vec3f focus) {
     Vec3f eye, dir;
-    obj_offset_up(gMarioObject, eye, sMarioCamState->pos, 125.f);
+    s32 planet = gCamera->zone->type == CAM_TYPE_WONDER_PLANET;
+    camera_mario_focus(eye, planet ? MARIO_BODY_RADIUS : 125.f);
     vec3_diff(dir, pos, eye);
     f32 distance = vec3_mag(dir);
     if (distance < 1.f) return;
@@ -1086,9 +1158,50 @@ static void clip_camera_to_mario(Vec3f pos, Vec3f focus) {
         scale_along_line(pos, eye, pos, scale);
         scale_along_line(focus, eye, focus, scale);
         // Resume normal tracking from the obstruction when the line of sight clears.
-        scale_along_line(gLakituState.curPos, eye, gLakituState.curPos, scale);
-        scale_along_line(gLakituState.curFocus, eye, gLakituState.curFocus, scale);
+        if (!planet) {
+            scale_along_line(gLakituState.curPos, eye, gLakituState.curPos, scale);
+            scale_along_line(gLakituState.curFocus, eye, gLakituState.curFocus, scale);
+        }
     }
+}
+
+// Keep a changing gravity frame or a clearing obstruction from whipping the eye around Mario.
+static void approach_planet_eye(Vec3f pos, const Vec3f focus, const Vec3f oldBack, f32 oldDist) {
+    Vec3f back;
+    f32 distance = camera_back(back, pos, focus);
+    // Check where this line of sight is headed. Start moving around an occluder
+    // while Mario can still be seen from the current eye.
+    Vec3f travel;
+    vec3_diff(travel, gMarioState->pos, gMarioState->prevPos);
+    if (vec3_sumsq(travel) > 1.f || vec3_dot(oldBack, back) < COS1) {
+        Vec3f ahead, eye;
+        camera_mario_focus(eye, MARIO_BODY_RADIUS);
+        for (s32 i = 0; i < 3; i++) {
+            eye[i] += 10.f * travel[i];
+            ahead[i] = back[i] + 10.f * (back[i] - oldBack[i]);
+        }
+        vec3_normalize(ahead);
+        struct SurfaceContact hit;
+        f32 clear = collision_raycast(eye, ahead, distance, 0.f, COLLISION_FLAG_CAMERA, &hit);
+        if (clear >= 0.f) {
+            back[0] += 0.12f * hit.normal.x;
+            back[1] += 0.12f * hit.normal.y;
+            back[2] += 0.12f * hit.normal.z;
+            vec3_normalize(back);
+            for (s32 i = 0; i < 3; i++) gLakituState.goalPos[i] = gLakituState.goalFocus[i] + distance * back[i];
+            distance = MIN(distance, MAX(MAX(clear - 20.f, 1.f), oldDist - 90.f));
+        }
+    }
+    f32 dot = vec3_dot(oldBack, back);
+    if (dot < COS5) {
+        Vec3f tangent;
+        for (s32 i = 0; i < 3; i++) tangent[i] = back[i] - dot * oldBack[i];
+        if (vec3_sumsq(tangent) < NEAR_ZERO) camera_screen_up(tangent, oldBack, gCamera->viewUp);
+        else vec3_normalize(tangent);
+        for (s32 i = 0; i < 3; i++) back[i] = COS5 * oldBack[i] + sins(DEGREES(5)) * tangent[i];
+    }
+    distance = MIN(distance, oldDist + 60.f);
+    for (s32 i = 0; i < 3; i++) pos[i] = focus[i] + distance * back[i];
 }
 
 /**
@@ -1099,9 +1212,9 @@ void update_lakitu(struct Camera *c) {
     Vec3f newFoc;
     s16 newYaw;
     Vec3f oldBack;
-    s32 carryHorizon = c->zone->type == CAM_TYPE_WONDER_PLANET && !sZoneBlend.left
+    s32 carryHorizon = zone_carries_horizon(c->zone) && !sZoneBlend.left
                     && !(gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN);
-    if (carryHorizon) camera_back(oldBack, gLakituState.pos, gLakituState.focus);
+    f32 oldDist = carryHorizon ? camera_back(oldBack, gLakituState.pos, gLakituState.focus) : 0.f;
 
     if (!(gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN)) {
         newYaw = next_lakitu_state(newPos, newFoc, c->pos, c->focus, sOldPosition, sOldFocus,
@@ -1125,7 +1238,13 @@ void update_lakitu(struct Camera *c) {
 
         // Simulate Lakitu flying to the new position and turning towards the new focus
         approach_camera_point(c, gLakituState.curPos, newPos, gLakituState.posHSpeed, gLakituState.posVSpeed);
-        approach_camera_point(c, gLakituState.curFocus, newFoc, gLakituState.focHSpeed, gLakituState.focVSpeed);
+        if (c->zone->type == CAM_TYPE_XZ_PARA && !c->cutscene
+            && c->mode != CAMERA_MODE_C_UP && c->mode != CAMERA_MODE_INSIDE_CANNON) {
+            // Move both ends at the same rate so walking across the view never pans it.
+            approach_camera_point(c, gLakituState.curFocus, newFoc, gLakituState.posHSpeed, gLakituState.posVSpeed);
+        } else {
+            approach_camera_point(c, gLakituState.curFocus, newFoc, gLakituState.focHSpeed, gLakituState.focVSpeed);
+        }
         // Adjust Lakitu's speed back to normal
         set_or_approach_f32_asymptotic(&gLakituState.focHSpeed, 0.8f, 0.05f);
         set_or_approach_f32_asymptotic(&gLakituState.focVSpeed, 0.3f, 0.05f);
@@ -1167,6 +1286,9 @@ void update_lakitu(struct Camera *c) {
                         f32 ground = collision_raycast(probe, down, 120.f, 0.f, COLLISION_FLAG_CAMERA, NULL);
                         if (ground >= 0.f) camera_offset_up(c, gLakituState.pos, gLakituState.pos, 120.f - ground);
                     }
+                    if (carryHorizon && c->zone->type == CAM_TYPE_WONDER_PLANET && c->mode == c->defMode) {
+                        approach_planet_eye(gLakituState.pos, gLakituState.focus, oldBack, oldDist);
+                    }
                     clip_camera_to_mario(gLakituState.pos, gLakituState.focus);
                 }
                 break;
@@ -1180,21 +1302,26 @@ void update_lakitu(struct Camera *c) {
         }
         vec3f_copy(sModeTransition.marioPos, sMarioCamState->pos);
     }
-    clamp_pitch(gLakituState.pos, gLakituState.focus, 0x3E00, -0x3E00);
     if (carryHorizon) {
-        // Transport the horizon along the rendered sightline as Mario walks around a planet.
+        // Transport the horizon along the rendered sightline.
         Vec3f back, up;
         Quat turn;
         camera_back(back, gLakituState.pos, gLakituState.focus);
         camera_screen_up(up, oldBack, c->viewUp);
         quat_from_to(&turn, oldBack, back, up);
         quat_rotate_vec3f(c->viewUp, &turn, up);
+    } else if (zone_has_fixed_zoom(c->zone)) {
+        Vec3f back;
+        camera_back(back, gLakituState.pos, gLakituState.focus);
+        camera_screen_up(c->viewUp, back, c->viewUp);
+    } else {
+        clamp_pitch(gLakituState.pos, gLakituState.focus, 0x3E00, -0x3E00);
     }
     gLakituState.mode = c->mode;
 }
 
 static void handle_fixed_camera(struct Camera *c) {
-    s32 fixed = c->cutscene == CUTSCENE_NONE && (gPlayer1Controller->buttonDown & R_TRIG)
+    s32 fixed = c->cutscene == CUTSCENE_NONE && !zone_has_fixed_zoom(c->zone) && (gPlayer1Controller->buttonDown & R_TRIG)
              && cam_select_alt_mode(CAM_SELECTION_NONE) == CAM_SELECTION_FIXED;
     if (fixed != !!(sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE)) {
         play_sound_rbutton_changed();
@@ -1230,10 +1357,13 @@ static void update_lakitu_goal(struct Camera *c) {
 
     sYawSpeed = 0x400;
     switch (c->mode) {
-        case CAMERA_MODE_BEHIND_MARIO:
-        case CAMERA_MODE_WATER_SURFACE: mode_behind_mario_camera(c); return;
         case CAMERA_MODE_C_UP:          mode_c_up_camera(c);        return;
         case CAMERA_MODE_INSIDE_CANNON: mode_cannon_camera(c);      return;
+        case CAMERA_MODE_BEHIND_MARIO:
+        case CAMERA_MODE_WATER_SURFACE:
+            if (zone_has_fixed_zoom(c->zone)) break;
+            mode_behind_mario_camera(c);
+            return;
     }
     update_zone_camera(c);
 }
@@ -1241,17 +1371,24 @@ static void update_lakitu_goal(struct Camera *c) {
 void update_camera(struct Camera *c) {
     PROFILER_GET_SNAPSHOT_TYPE(PROFILER_DELTA_COLLISION);
     gCamera = c;
+    const struct ZoneCamera *zone = camera_zone_at(c, gMarioState->pos);
     s32 recenter = FALSE;
     if (c->cutscene == CUTSCENE_NONE && c->mode != CAMERA_MODE_INSIDE_CANNON) {
-        if ((gPlayer1Controller->buttonPressed & R_TRIG)
-            && cam_select_alt_mode(CAM_SELECTION_NONE) == CAM_SELECTION_MARIO) {
-            recenter = !(sSelectionFlags & CAM_MODE_MARIO_ACTIVE);
-            set_cam_angle(recenter ? CAM_ANGLE_MARIO : CAM_ANGLE_LAKITU);
+        if (gPlayer1Controller->buttonPressed & R_TRIG) {
+            if (zone->type == CAM_TYPE_XZ_PARA && zone->allowTurn) {
+                s8DirYaw = 0;
+                play_sound_rbutton_changed();
+            } else if (zone_has_fixed_zoom(zone)) {
+                play_sound_button_change_blocked();
+            } else if (cam_select_alt_mode(CAM_SELECTION_NONE) == CAM_SELECTION_MARIO) {
+                recenter = !(sSelectionFlags & CAM_MODE_MARIO_ACTIVE);
+                set_cam_angle(recenter ? CAM_ANGLE_MARIO : CAM_ANGLE_LAKITU);
+            }
         }
         play_sound_if_cam_switched_to_lakitu_or_mario();
     }
 
-    update_camera_zone(c, recenter);
+    update_camera_zone(c, zone, recenter);
     sStatusFlags &= ~CAM_FLAG_FRAME_AFTER_CAM_INIT;
     if (gCameraMovementFlags & CAM_MOVE_INIT_CAMERA) {
         init_camera(c);
@@ -1350,18 +1487,24 @@ void init_camera(struct Camera *c) {
     c->cutscene = CUTSCENE_NONE;
 
     s16 yaw = mario_yaw_in_camera(c) + 0x8000;
-    s16 pitch = DEGREES(25);
-    f32 distance = c->zone->farDistance ? c->zone->farDistance : MARIO_CAMERA_ZOOMED_OUT_DISTANCE;
-    obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
-    s8DirYaw = snap_to_45_degrees(yaw);
-    if (c->zone->type == CAM_TYPE_TOWER) {
-        s8DirYaw = 0;
-        sTowerBearing = yaw;
-        tower_camera_angles(c, c->focus, &pitch, &yaw);
-    } else if (c->zone->type == CAM_TYPE_WONDER_PLANET) {
-        pitch = c->zone->pitch ? c->zone->pitch : DEGREES(45);
+    s8DirYaw = c->zone->type == CAM_TYPE_XZ_PARA ? 0 : snap_to_45_degrees(yaw);
+    if (zone_has_fixed_zoom(c->zone)) {
+        c->nextYaw = yaw;
+        set_fixed_zone_view(c);
+        yaw = c->nextYaw;
+    } else {
+        s16 pitch = DEGREES(25);
+        f32 distance = c->zone->farDistance ? c->zone->farDistance : MARIO_CAMERA_ZOOMED_OUT_DISTANCE;
+        obj_offset_up(gMarioObject, c->focus, sMarioCamState->pos, 125.f);
+        if (c->zone->type == CAM_TYPE_TOWER) {
+            s8DirYaw = 0;
+            sTowerBearing = yaw;
+            tower_camera_angles(c, c->focus, &pitch, &yaw);
+        } else if (c->zone->type == CAM_TYPE_WONDER_PLANET) {
+            pitch = c->zone->pitch ? c->zone->pitch : DEGREES(45);
+        }
+        camera_orbit(c, c->pos, c->focus, distance, pitch, yaw);
     }
-    camera_orbit(c, c->pos, c->focus, distance, pitch, yaw);
     vec3f_copy(gLakituState.curPos, c->pos);
     vec3f_copy(gLakituState.curFocus, c->focus);
     vec3f_copy(gLakituState.goalPos, c->pos);
@@ -1715,14 +1858,15 @@ s32 find_c_buttons_pressed(u16 currentState, u16 buttonsPressed, u16 buttonsDown
 s32 update_camera_hud_status(struct Camera *c) {
     s16 status = CAM_STATUS_NONE;
 
-    if (c->cutscene != CUTSCENE_NONE || (sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE)) {
+    if (c->cutscene != CUTSCENE_NONE || (sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE)
+        || c->zone->type == CAM_TYPE_EYEPOS_FIX || (c->zone->type == CAM_TYPE_XZ_PARA && !c->zone->allowTurn)) {
         status |= CAM_STATUS_FIXED;
     } else if (set_cam_angle(0) == CAM_ANGLE_MARIO) {
         status |= CAM_STATUS_MARIO;
     } else {
         status |= CAM_STATUS_LAKITU;
     }
-    if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
+    if ((gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) && !zone_has_fixed_zoom(c->zone)) {
         status |= CAM_STATUS_C_DOWN;
     }
     if (gCameraMovementFlags & CAM_MOVE_C_UP_MODE) {
@@ -2223,8 +2367,9 @@ void trigger_cutscene_dialog(s32 trigger) {
  */
 void handle_c_button_movement(struct Camera *c) {
     u16 buttons = gPlayer1Controller->buttonPressed;
+    s32 fixedZoom = zone_has_fixed_zoom(c->zone);
     if (buttons & U_CBUTTONS) {
-        if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
+        if (!fixedZoom && (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT)) {
             gCameraMovementFlags &= ~CAM_MOVE_ZOOMED_OUT;
             play_sound_cbutton_up();
         } else {
@@ -2232,7 +2377,7 @@ void handle_c_button_movement(struct Camera *c) {
         }
     }
     if (buttons & D_CBUTTONS) {
-        if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
+        if (fixedZoom || (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT)) {
             play_sound_button_change_blocked();
         } else {
             gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
@@ -2242,7 +2387,13 @@ void handle_c_button_movement(struct Camera *c) {
     s16 turn = ((buttons & R_CBUTTONS) != 0) - ((buttons & L_CBUTTONS) != 0);
     if (turn) {
         if (vec3_dot(c->viewUp, c->frame[1]) < 0.f) turn = -turn;
-        if (c->zone->type == CAM_TYPE_TOWER) {
+        if (fixedZoom) {
+            if (c->zone->type != CAM_TYPE_XZ_PARA || !c->zone->allowTurn) {
+                play_sound_button_change_blocked();
+                return;
+            }
+            s8DirYaw += turn * DEGREES(45);
+        } else if (c->zone->type == CAM_TYPE_TOWER) {
             s16 next = CLAMP(s8DirYaw + turn * DEGREES(45), -0x4000, 0x4000);
             if (next == s8DirYaw) {
                 play_sound_button_change_blocked();
