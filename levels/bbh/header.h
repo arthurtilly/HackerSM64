@@ -4,6 +4,8 @@
 #include "types.h"
 #include "game/moving_texture.h"
 
+extern const struct LevelZone bbh_zone_1;
+
 // geo
 extern const GeoLayout geo_bbh_0005B0[];
 extern const GeoLayout geo_bbh_0005C8[];
@@ -95,9 +97,6 @@ extern const Gfx bbh_seg7_dl_0701FD28[];
 extern const Gfx bbh_seg7_dl_0701FFE8[];
 extern const Gfx bbh_seg7_dl_070202F0[];
 extern const Gfx bbh_seg7_dl_070206F0[];
-extern const Collision bbh_seg7_collision_level[];
-extern const RoomData bbh_seg7_rooms[];
-extern const MacroObject bbh_seg7_macro_objs[];
 extern const Collision bbh_seg7_collision_staircase_step[];
 extern const Collision bbh_seg7_collision_tilt_floor_platform[];
 extern const Collision bbh_seg7_collision_07026B1C[];

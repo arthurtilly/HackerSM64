@@ -47,7 +47,7 @@ enum LevelCommands {
     /*0x25*/ LEVEL_CMD_INIT_MARIO,
     /*0x26*/ LEVEL_CMD_CREATE_WARP_NODE,
     /*0x27*/ LEVEL_CMD_CREATE_PAINTING_WARP_NODE,
-    /*0x28*/ LEVEL_CMD_CREATE_INSTANT_WARP,
+    /*0x28*/ LEVEL_CMD_28,
     /*0x29*/ LEVEL_CMD_LOAD_AREA,
     /*0x2A*/ LEVEL_CMD_UNLOAD_AREA,
     /*0x2B*/ LEVEL_CMD_SET_MARIO_START_POS,
@@ -64,13 +64,15 @@ enum LevelCommands {
     /*0x36*/ LEVEL_CMD_SET_MUSIC,
     /*0x37*/ LEVEL_CMD_SET_MENU_MUSIC,
     /*0x38*/ LEVEL_CMD_FADEOUT_MUSIC,
-    /*0x39*/ LEVEL_CMD_SET_MACRO_OBJECTS,
+    /*0x39*/ LEVEL_CMD_39,
     /*0x3A*/ LEVEL_CMD_3A,
     /*0x3B*/ LEVEL_CMD_CREATE_WHIRLPOOL,
     /*0x3C*/ LEVEL_CMD_GET_OR_SET_VAR,
     /*0x3D*/ LEVEL_CMD_PUPPYVOLUME,
     /*0x3E*/ LEVEL_CMD_CHANGE_AREA_SKYBOX,
     /*0x3F*/ LEVEL_CMD_SET_ECHO,
+    /*0x40*/ LEVEL_CMD_SET_ZONE,
+    /*0x41*/ LEVEL_CMD_PLACE_PLANET_SYSTEM,
 };
 
 enum LevelActs {
@@ -329,6 +331,14 @@ enum GoddardScene {
 #define END_AREA() \
     CMD_BBH(LEVEL_CMD_END_AREA, 0x04, 0x0000)
 
+#define ZONE(data) \
+    CMD_BBH(LEVEL_CMD_SET_ZONE, 0x08, 0), CMD_PTR(data)
+
+// Systems in the same nonzero sky group can see one another's distant models.
+#define PLANET_SYSTEM(group, x, y, z, rx, ry, rz, distantModel) \
+    CMD_BBH(LEVEL_CMD_PLACE_PLANET_SYSTEM, 0x1C, group), \
+    CMD_W(x), CMD_W(y), CMD_W(z), CMD_HH(rx, ry), CMD_HH(rz, 0), CMD_PTR(distantModel)
+
 #define LOAD_MODEL_FROM_DL(model, dl, layer) \
     CMD_BBH(LEVEL_CMD_LOAD_MODEL_FROM_DL, 0x0C, 0), \
     CMD_PTR(dl), \
@@ -367,12 +377,6 @@ enum GoddardScene {
     CMD_BBBB(LEVEL_CMD_CREATE_PAINTING_WARP_NODE, 0x08, id, destLevel), \
     CMD_BBBB(destArea, destNode, flags, 0x00)
 
-#define INSTANT_WARP(index, destArea, displaceX, displaceY, displaceZ) \
-    CMD_BBBB(LEVEL_CMD_CREATE_INSTANT_WARP, 0x10, index, destArea), \
-    CMD_W(displaceX), \
-    CMD_W(displaceY), \
-    CMD_W(displaceZ)
-
 #define LOAD_AREA(area) \
     CMD_BBBB(LEVEL_CMD_LOAD_AREA, 0x04, area, 0x00)
 
@@ -394,10 +398,6 @@ enum GoddardScene {
 #define TERRAIN(terrainData) \
     CMD_BBH(LEVEL_CMD_SET_TERRAIN_DATA, 0x08, 0x0000), \
     CMD_PTR(terrainData)
-
-#define ROOMS(surfaceRooms) \
-    CMD_BBH(LEVEL_CMD_SET_ROOMS, 0x08, 0x0000), \
-    CMD_PTR(surfaceRooms)
 
 #define SHOW_DIALOG(index, dialogId) \
     CMD_BBBB(LEVEL_CMD_SHOW_DIALOG, 0x04, index, dialogId)
@@ -449,20 +449,11 @@ enum GoddardScene {
 #define SET_ECHO(console, emulator) \
     CMD_BBBB(LEVEL_CMD_SET_ECHO, 0x04, console, emulator)
 
-#define MACRO_OBJECTS(objList) \
-    CMD_BBH(LEVEL_CMD_SET_MACRO_OBJECTS, 0x08, 0x0000), \
-    CMD_PTR(objList)
-
-// unused
-#define CMD3A(unk2, unk4, unk6, unk8, unk10) \
-    CMD_BBH(LEVEL_CMD_3A, 0x0C, unk2), \
-    CMD_HH(unk6, unk8), \
-    CMD_HH(unk10, 0x0000)
-
-#define WHIRLPOOL(index, acts, posX, posY, posZ, strength) \
-    CMD_BBBB(LEVEL_CMD_CREATE_WHIRLPOOL, 0x0C, index, acts), \
+#define WHIRLPOOL(acts, posX, posY, posZ, strength, radius) \
+    CMD_BBBB(LEVEL_CMD_CREATE_WHIRLPOOL, 0x10, acts, 0), \
     CMD_HH(posX, posY), \
-    CMD_HH(posZ, strength)
+    CMD_HH(posZ, strength), \
+    CMD_HH(radius, 0)
 
 #define GET_OR_SET(op, var) \
     CMD_BBBB(LEVEL_CMD_GET_OR_SET_VAR, 0x04, op, var)

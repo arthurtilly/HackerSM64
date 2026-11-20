@@ -227,9 +227,7 @@ static s32 visual_surface_vertices(const struct SurfaceBounds *bounds, Vtx *vert
         while ((surf = next_surface(&it, bounds)) != NULL) {
             if (verts != NULL) {
                 ColorRGB col = COLOR_RGB_GREEN;
-                if (SURFACE_IS_INSTANT_WARP(surf->type)) {
-                    vec3_set(col, 0xFF, 0xA0, 0x00);
-                } else if (SURFACE_IS_NEW_WATER(surf->type)) {
+                if (SURFACE_IS_NEW_WATER(surf->type)) {
                     colorRGB_copy(col, (ColorRGB)COLOR_RGB_YELLOW);
                 } else if (surf->normal.y > WALL_MAX_UP) {
                     colorRGB_copy(col, (ColorRGB)COLOR_RGB_BLUE);
@@ -247,24 +245,22 @@ static s32 visual_surface_vertices(const struct SurfaceBounds *bounds, Vtx *vert
 }
 
 void iterate_surfaces_envbox(Vtx *verts) {
-    TerrainData *p = gEnvironmentRegions;
     ColorRGB col = COLOR_RGB_YELLOW;
     s32 i = 0;
 
-    if (p != NULL) {
-        s32 numRegions = *p++;
-        for (i = 0; i < numRegions; i++) {
-            make_vertex(verts, (gVisualSurfaceCount + 0), p[1], p[5], p[2], 0, 0, col[0], col[1], col[2], 0x80);
-            make_vertex(verts, (gVisualSurfaceCount + 1), p[1], p[5], p[4], 0, 0, col[0], col[1], col[2], 0x80);
-            make_vertex(verts, (gVisualSurfaceCount + 2), p[3], p[5], p[2], 0, 0, col[0], col[1], col[2], 0x80);
+    if (gEnvironmentRegions) {
+        for (i = 0; i < gEnvironmentRegions->count; i++) {
+            const struct EnvironmentRegion *box = &gEnvironmentRegions->boxes[i];
+            make_vertex(verts, (gVisualSurfaceCount + 0), box->x1, box->height, box->z1, 0, 0, col[0], col[1], col[2], 0x80);
+            make_vertex(verts, (gVisualSurfaceCount + 1), box->x1, box->height, box->z2, 0, 0, col[0], col[1], col[2], 0x80);
+            make_vertex(verts, (gVisualSurfaceCount + 2), box->x2, box->height, box->z1, 0, 0, col[0], col[1], col[2], 0x80);
 
-            make_vertex(verts, (gVisualSurfaceCount + 3), p[3], p[5], p[2], 0, 0, col[0], col[1], col[2], 0x80);
-            make_vertex(verts, (gVisualSurfaceCount + 4), p[1], p[5], p[4], 0, 0, col[0], col[1], col[2], 0x80);
-            make_vertex(verts, (gVisualSurfaceCount + 5), p[3], p[5], p[4], 0, 0, col[0], col[1], col[2], 0x80);
+            make_vertex(verts, (gVisualSurfaceCount + 3), box->x2, box->height, box->z1, 0, 0, col[0], col[1], col[2], 0x80);
+            make_vertex(verts, (gVisualSurfaceCount + 4), box->x1, box->height, box->z2, 0, 0, col[0], col[1], col[2], 0x80);
+            make_vertex(verts, (gVisualSurfaceCount + 5), box->x2, box->height, box->z2, 0, 0, col[0], col[1], col[2], 0x80);
 
             gVisualSurfaceCount += 6;
             gVisualOffset       += 6;
-            p                   += 6;
         }
     }
 }
@@ -319,7 +315,7 @@ void visual_surface_loop(Gfx **gfx) {
         bounds.max[i] = gMarioState->pos[i] + 512;
     }
     s32 count = visual_surface_vertices(&bounds, NULL);
-    if (gEnvironmentRegions) count += 6 * gEnvironmentRegions[0];
+    if (gEnvironmentRegions) count += 6 * gEnvironmentRegions->count;
     if (count == 0) return;
     Vtx *verts = alloc_display_list(count * sizeof(Vtx));
     if (verts == NULL) return;

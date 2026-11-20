@@ -155,17 +155,6 @@ void puppycam_boot(void) {
     puppycam_get_save();
 }
 
-// Called when an instant warp is done.
-void puppycam_warp(f32 displacementX, f32 displacementY, f32 displacementZ) {
-    gPuppyCam.pos[0]                += displacementX;
-    gPuppyCam.pos[1]                += displacementY;
-    gPuppyCam.pos[2]                += displacementZ;
-    gPuppyCam.targetFloorHeight     += displacementY;
-    gPuppyCam.lastTargetFloorHeight += displacementY;
-    gPuppyCam.floorY[0]             += displacementY;
-    gPuppyCam.floorY[1]             += displacementY;
-}
-
 #if MULTILANG
 static void newcam_set_language(void) {
     switch (gInGameLanguage - 1) {
@@ -1412,7 +1401,6 @@ static void puppycam_collision(void) {
 
 extern Vec3f sOldPosition;
 extern Vec3f sOldFocus;
-extern struct PlayerGeometry sMarioGeometry;
 
 // Applies the PuppyCam values to the actual game's camera, giving the final product.
 static void puppycam_apply(void) {

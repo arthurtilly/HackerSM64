@@ -4,6 +4,7 @@
 #include <PR/ultratypes.h>
 
 #include "types.h"
+#include "level_zone.h"
 #include "camera.h"
 #include "engine/graph_node.h"
 
@@ -19,34 +20,23 @@ struct ObjectWarpNode {
     /*0x04*/ struct ObjectWarpNode *next;
 };
 
-struct InstantWarp {
-    /*0x00*/ u8 id; // 0 = 0x1B / 1 = 0x1C / 2 = 0x1D / 3 = 0x1E
-    /*0x01*/ u8 area;
-    /*0x04*/ Vec3f displacement;
-};
-
 struct SpawnInfo {
     /*0x00*/ Vec3s startPos;
     /*0x06*/ Vec3s startAngle;
     /*0x0C*/ s8 areaIndex;
     /*0x0D*/ s8 activeAreaIndex;
+    u8 respawnBits;
     /*0x10*/ u32 behaviorArg;
-    /*0x14*/ void *behaviorScript;
+    /*0x14*/ const void *behaviorScript;
     /*0x18*/ struct GraphNode *model;
     /*0x1C*/ struct SpawnInfo *next;
 };
 
-struct UnusedArea28 {
-    /*0x00*/ s16 unk00;
-    /*0x02*/ s16 unk02;
-    /*0x04*/ s16 unk04;
-    /*0x06*/ s16 unk06;
-    /*0x08*/ s16 unk08;
-};
-
 struct Whirlpool {
-    /*0x00*/ Vec3s pos;
-    /*0x03*/ s16 strength;
+    struct Whirlpool *next;
+    Vec3s pos;
+    s16 strength;
+    s16 radius;
 };
 
 enum AreaFlags {
@@ -55,27 +45,28 @@ enum AreaFlags {
 };
 
 struct Area {
-    /*0x00*/ s8 index;
-    /*0x01*/ s8 flags; // Only has 1 flag: 0x01 = Is this the active area?
-    /*0x02*/ TerrainData terrainType; // default terrain of the level (set from level script cmd 0x31)
-    /*0x04*/ struct GraphNodeRoot *graphNode; // geometry layout data
-    /*0x08*/ TerrainData *terrainData; // collision data (set from level script cmd 0x2E)
-    /*0x0C*/ RoomData *surfaceRooms; // (set from level script cmd 0x2F)
-    /*0x10*/ MacroObject *macroObjects; // Macro Objects Ptr (set from level script cmd 0x39)
-    /*0x14*/ struct ObjectWarpNode *warpNodes;
-    /*0x18*/ struct WarpNode *paintingWarpNodes;
-    /*0x1C*/ struct InstantWarp *instantWarps;
-    /*0x20*/ struct SpawnInfo *objectSpawnInfos;
-    /*0x24*/ struct Camera *camera;
-    /*0x28*/ struct UnusedArea28 *unused; // Filled by level script 0x3A, but is unused.
-    /*0x2C*/ struct Whirlpool *whirlpools[2];
-    /*0x34*/ u8 dialog[2]; // Level start dialog number (set by level script cmd 0x30)
-    /*0x36*/ u16 musicParam;
-    /*0x38*/ u16 musicParam2;
-    /*0x3A*/ u8 useEchoOverride; // Should area echo be overridden using echoOverride?
-    /*0x3B*/ s8 echoOverride; // Value used to override the area echo values defined in level_defines.h
+    s8 index;
+    s8 flags;
+    TerrainData terrainType;
+    void *layout;
+    struct GraphNodeRoot *graphNode;
+    struct Camera *camera;
+    const struct LevelZone *zone;
+    struct PlanetSystem *planet;
+    TerrainData *terrainData; // Inline terrain for the title and file menus.
+    struct SpawnInfo *objectSpawnInfos;
+    struct ObjectWarpNode *warpNodes;
+    struct WarpNode *paintingWarpNodes;
+    struct Whirlpool *whirlpools;
+    u8 *respawnBits;
+    TerrainData *waterHeights;
+    u8 *skyboxStart, *skyboxEnd;
+    u16 musicParam, musicParam2;
+    u8 dialog[2];
+    u8 useEchoOverride;
+    s8 echoOverride;
 #ifdef BETTER_REVERB
-    /*0x3C*/ u8 betterReverbPreset;
+    u8 betterReverbPreset;
 #endif
 };
 
@@ -162,7 +153,6 @@ enum MenuOption {
 extern struct GraphNode **gLoadedGraphNodes;
 extern struct SpawnInfo gPlayerSpawnInfos[];
 extern struct GraphNode *gGraphNodePointers[MODEL_ID_COUNT];
-extern struct Area gAreaData[];
 extern struct WarpTransition gWarpTransition;
 extern s16 gCurrCourseNum;
 extern s16 gCurrActNum;
@@ -173,7 +163,8 @@ extern s16 gSaveOptSelectIndex;
 
 extern struct SpawnInfo *gMarioSpawnInfo;
 
-extern struct Area *gAreas;
+extern struct Area *gAreas[AREA_COUNT];
+extern struct PlanetSystem *gPlanetSystems;
 extern struct Area *gCurrentArea;
 
 extern s16 gCurrSaveFileNum;
@@ -186,13 +177,13 @@ u32 get_mario_spawn_type(struct Object *obj);
 struct ObjectWarpNode *area_get_warp_node(u8 id);
 struct Object *get_destination_warp_object(u8 warpDestId);
 void clear_areas(void);
-void clear_area_graph_nodes(void);
 void load_area(s32 index);
 void unload_area(void);
 void load_mario_area(void);
 void unload_mario_area(void);
-void change_area(s32 index);
 void area_update_objects(void);
+void apply_zone_gravity(struct Object *obj);
+extern const struct ZoneGravity *gZoneGravity;
 void play_transition(s16 transType, s16 time, u8 red, u8 green, u8 blue);
 void play_transition_after_delay(s16 transType, s16 time, u8 red, u8 green, u8 blue, s16 delay);
 void render_game(void);

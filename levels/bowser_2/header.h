@@ -3,6 +3,8 @@
 
 #include "types.h"
 
+extern const struct LevelZone bowser_2_zone_1;
+
 // geo
 extern const GeoLayout bowser_2_geo_000170[];
 extern const GeoLayout bowser_2_geo_000188[];
@@ -11,7 +13,6 @@ extern const GeoLayout bowser_2_geo_000188[];
 extern const Gfx bowser_2_seg7_dl_07000D30[];
 extern const Gfx bowser_2_seg7_dl_07000FE0[];
 extern const Gfx bowser_2_seg7_dl_07001930[];
-extern const Collision bowser_2_seg7_collision_lava[];
 extern const Collision bowser_2_seg7_collision_tilting_platform[];
 
 // script

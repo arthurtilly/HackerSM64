@@ -37,9 +37,10 @@ ACTOR_GROUPS := \
     common0 \
     common1
 
-LEVEL_FILES := $(addsuffix leveldata,$(LEVEL_DIRS))
+ZONE_BANK_FILES := $(patsubst levels/%.c,%,$(wildcard levels/*/areas/*/leveldata.c))
+LEVEL_FILES := $(addsuffix leveldata,$(LEVEL_DIRS)) $(ZONE_BANK_FILES)
 
-LEVEL_ELF_FILES := $(foreach level_dir,$(LEVEL_DIRS),$(BUILD_DIR)/levels/$(level_dir)leveldata.elf)
+LEVEL_ELF_FILES := $(LEVEL_FILES:%=$(BUILD_DIR)/levels/%.elf)
 
 SEG_FILES := \
     $(SEGMENTS:%=$(BUILD_DIR)/bin/%.elf) \
@@ -115,9 +116,15 @@ $(BUILD_DIR)/levels/%/leveldata.elf: SEGMENT_ADDRESS := 0x07000000
 
 define level_rules =
     $(1)_SEG7_FILES     := $$(patsubst %.png,%.inc.c,$$(wildcard levels/$(1)/*.png))
-    $$(BUILD_DIR)/levels/$(1)/leveldata.o: $$(addprefix $$(BUILD_DIR)/,$$($(1)_SEG7_FILES))
+    $$(BUILD_DIR)/levels/$(1)/leveldata.o $$(patsubst %.c,$$(BUILD_DIR)/%.o,$$(wildcard levels/$(1)/areas/*/leveldata.c)): $$(addprefix $$(BUILD_DIR)/,$$($(1)_SEG7_FILES))
     $$(BUILD_DIR)/levels/$(1)/leveldata.elf: TEXTURE_BIN := $(2)
+    $$(BUILD_DIR)/levels/$(1)/areas/%/leveldata.elf: TEXTURE_BIN := $(2)
 endef
+
+define zone_bank_textures =
+    $(BUILD_DIR)/levels/$(1).o: $(patsubst %.png,$(BUILD_DIR)/%.inc.c,$(wildcard levels/$(dir $(1))*.png))
+endef
+$(foreach bank,$(ZONE_BANK_FILES),$(eval $(call zone_bank_textures,$(bank))))
 
 ifneq ($(MAKECMDGOALS),clean)
 ifneq ($(MAKECMDGOALS),distclean)

@@ -130,7 +130,18 @@ Gfx *geo_switch_area(s32 callContext, struct GraphNode *node, UNUSED void *conte
         print_debug_top_down_objectinfo("areainfo %d", room);
 
         if (room > 0) {
-            gMarioCurrentRoom = room;
+            if (room != gMarioCurrentRoom) {
+                gMarioCurrentRoom = room;
+                gMarioVisibleRooms = room_bit(room);
+                struct ObjectNode *list = &gObjectLists[OBJ_LIST_SURFACE];
+                for (struct ObjectNode *n = list->next; n != list; n = n->next) {
+                    struct Object *door = (struct Object *) n;
+                    if ((door->oInteractType & (INTERACT_DOOR | INTERACT_WARP_DOOR))
+                        && door->oDoorTransitionRoom == room) {
+                        gMarioVisibleRooms |= door->oDoorRooms;
+                    }
+                }
+            }
             switchCase->selectedCase = (room - 1);
         }
     } else {
@@ -341,7 +352,7 @@ struct Object *spawn_water_droplet(struct Object *parent, struct WaterDropletPar
     }
 
     if (params->flags & WATER_DROPLET_FLAG_SET_Y_TO_WATER_LEVEL) {
-        newObj->oPosY = find_water_level(newObj->oPosX, newObj->oPosZ);
+        newObj->oPosY = find_water_level(newObj->oPosX, newObj->oPosY, newObj->oPosZ);
     }
 
     if (params->flags & WATER_DROPLET_FLAG_RAND_OFFSET_XZ) {
@@ -764,7 +775,6 @@ static void set_object_floor(const struct SurfaceContact *floor, f32 height) {
     o->oFloorHeight = height;
     o->oFloor = floor->surface;
     o->oFloorType = floor->surface != NULL ? floor->type : SURFACE_DEFAULT;
-    o->oFloorRoom = floor->surface != NULL ? floor->room : 0;
 }
 
 static void cur_obj_update_floor(f32 offset) {
@@ -944,7 +954,8 @@ static void cur_obj_move_xz(f32 steepSlopeNormalY, s32 careAboutEdgesAndSteepSlo
         return;
     }
     f32 normalUp = obj_normal_up(o, floor.normal);
-    if (o->oRoom != -1 && floor.room != 0 && o->oRoom != floor.room && floor.room != 18) return;
+    RoomData room = floor.surface->room;
+    if (o->oRoom != -1 && room != 0 && o->oRoom != room && room != 18) return;
 
     f32 rise = height - o->oFloorHeight;
     if (rise < 5.0f) {
@@ -978,7 +989,7 @@ static void cur_obj_land(f32 bounciness, u32 previousFlags) {
 void cur_obj_move_y(f32 gravity, f32 bounciness, f32 buoyancy) {
     u32 previousFlags = o->oMoveFlags;
     f32 waterLevel = (o->activeFlags & ACTIVE_FLAG_IGNORE_ENV_BOXES) ? FLOOR_LOWER_LIMIT
-                                                                    : find_water_level(o->oPosX, o->oPosZ);
+                                                                    : find_water_level(o->oPosX, o->oPosY, o->oPosZ);
     // Water boxes are world-horizontal. Compare their surface to the world Y of the support point.
     f32 floorY = obj_world_y_at_height(o, &o->oPosVec, o->oFloorHeight);
     s32 waterAboveFloor = waterLevel > FLOOR_LOWER_LIMIT && (o->oFloor == NULL || waterLevel > floorY || o->gravityDir[1] >= 0.0f);
@@ -1334,6 +1345,8 @@ void obj_set_gravity_direction(struct Object *obj, const Vec3f down) {
     f32 length = vec3_mag(down);
     if (length < NEAR_ZERO) return;
     vec3_scale_dest(direction, down, 1.0f / length);
+    f32 oldHeight = obj_height(obj, &obj->oPosVec);
+    s32 reversed = vec3_dot(direction, obj->gravityDir) <= 0.0f;
     obj_yaw_direction(obj, heading, obj->oFaceAngleYaw);
     quat_from_to(&turn, obj->gravityDir, direction, heading);
     quat_mul(&obj->gravityFrame, &turn, &obj->gravityFrame);
@@ -1341,13 +1354,22 @@ void obj_set_gravity_direction(struct Object *obj, const Vec3f down) {
     vec3_copy(obj->gravityDir, direction);
     COND_BIT(obj->gravityFrame.x != 0 || obj->gravityFrame.y != 0 || obj->gravityFrame.z != 0,
              obj->header.gfx.transformFlags, GRAPH_OBJ_GRAVITY_FRAME);
-    obj->oFloor = NULL;
-    obj->oMoveFlags &= ~(OBJ_MOVE_MASK_ON_GROUND | OBJ_MOVE_HIT_WALL);
-    obj->platform = NULL;
+    f32 height = obj_height(obj, &obj->oPosVec);
+    if (reversed || (obj->oFloor && obj_normal_up(obj, obj->oFloor->normal) <= 0.0f)) {
+        obj->oFloor = NULL;
+        obj->oMoveFlags &= ~(OBJ_MOVE_MASK_ON_GROUND | OBJ_MOVE_HIT_WALL);
+        obj->platform = NULL;
+    } else if (obj->oFloor) {
+        obj->oFloorHeight += height - oldHeight;
+    }
     if (obj == gMarioObject && gMarioState != NULL && gMarioState->marioObj == obj) {
-        gMarioState->floor = gMarioState->ceil = NULL;
-        gMarioState->hasWall = FALSE;
-        gMarioState->peakHeight = obj_height(obj, gMarioState->pos);
+        if (reversed) {
+            gMarioState->floor = gMarioState->ceil = NULL;
+            gMarioState->hasWall = FALSE;
+            gMarioState->peakHeight = height;
+        } else {
+            gMarioState->peakHeight += height - oldHeight;
+        }
     }
     if (obj->header.gfx.rotation != NULL) {
         quat_mul(&obj->orientation, &turn, obj->header.gfx.rotation);
@@ -1756,33 +1778,6 @@ s32 is_item_in_array(s8 item, s8 *array) {
 
 void bhv_init_room(void) {
     o->oRoom = get_room_at_pos(o->oPosX, o->oPosY, o->oPosZ);
-}
-
-s32 cur_obj_is_mario_in_room(void) {
-    if (o->oRoom != -1 && gMarioCurrentRoom != 0) {
-        if (gMarioCurrentRoom == o->oRoom // Object is in Mario's room.
-            || gDoorAdjacentRooms[gMarioCurrentRoom].forwardRoom  == o->oRoom // Object is in the transition room's forward  room.
-            || gDoorAdjacentRooms[gMarioCurrentRoom].backwardRoom == o->oRoom // Object is in the transition room's backward room.
-        ) {
-            return MARIO_INSIDE_ROOM;
-        }
-
-        return MARIO_OUTSIDE_ROOM;
-    }
-
-    return MARIO_ROOM_UNDEFINED;
-}
-
-void cur_obj_enable_rendering_in_room(void) {
-    cur_obj_enable_rendering();
-    o->activeFlags &= ~ACTIVE_FLAG_IN_DIFFERENT_ROOM;
-    gNumRoomedObjectsInMarioRoom++;
-}
-
-void cur_obj_disable_rendering_in_room(void) {
-    cur_obj_disable_rendering();
-    o->activeFlags |= ACTIVE_FLAG_IN_DIFFERENT_ROOM;
-    gNumRoomedObjectsNotInMarioRoom++;
 }
 
 s32 cur_obj_set_hitbox_and_die_if_attacked(struct ObjectHitbox *hitbox, s32 deathSound, s32 noLootCoins) {

@@ -3,27 +3,9 @@
 
 #include "types.h"
 
+extern const struct LevelZone rr_zone_1;
+
 // geo
-extern const GeoLayout rr_geo_000660[];
-extern const GeoLayout rr_geo_000678[];
-extern const GeoLayout rr_geo_000690[];
-extern const GeoLayout rr_geo_0006A8[];
-extern const GeoLayout rr_geo_0006C0[];
-extern const GeoLayout rr_geo_0006D8[];
-extern const GeoLayout rr_geo_0006F0[];
-extern const GeoLayout rr_geo_000708[];
-extern const GeoLayout rr_geo_000720[];
-extern const GeoLayout rr_geo_000738[];
-extern const GeoLayout rr_geo_000758[];
-extern const GeoLayout rr_geo_000770[];
-extern const GeoLayout rr_geo_000788[];
-extern const GeoLayout rr_geo_0007A0[];
-extern const GeoLayout rr_geo_0007B8[];
-extern const GeoLayout rr_geo_0007D0[];
-extern const GeoLayout rr_geo_0007E8[];
-extern const GeoLayout rr_geo_000800[];
-extern const GeoLayout rr_geo_000818[];
-extern const GeoLayout rr_geo_000830[];
 extern const GeoLayout rr_geo_000848[];
 extern const GeoLayout rr_geo_000860[];
 extern const GeoLayout rr_geo_000878[];
@@ -100,8 +82,6 @@ extern const Collision rr_seg7_collision_07029C1C[];
 extern const Collision rr_seg7_collision_07029FA4[];
 extern const Collision rr_seg7_collision_0702A32C[];
 extern const Collision rr_seg7_collision_0702A6B4[];
-extern const Collision rr_seg7_collision_level[];
-extern const MacroObject rr_seg7_macro_objs[];
 extern const Trajectory rr_seg7_trajectory_0702EC3C[];
 extern const Trajectory rr_seg7_trajectory_0702ECC0[];
 extern const Trajectory rr_seg7_trajectory_0702ED9C[];

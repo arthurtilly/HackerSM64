@@ -802,15 +802,12 @@ void cur_obj_update(void) {
     BhvCommandProc bhvCmdProc;
     s32 bhvProcResult;
 
-    s32 inRoom = cur_obj_is_mario_in_room();
-
-    if (inRoom == MARIO_OUTSIDE_ROOM && (objFlags & OBJ_FLAG_ONLY_PROCESS_INSIDE_ROOM)) {
-        cur_obj_disable_rendering_in_room();
-        return;
-    }
-
     o->header.gfx.rotation = NULL;
-    if (o->header.gfx.transformFlags & GRAPH_OBJ_PARENT) obj_inherit_gravity_frame(o, o->parentObj);
+    if (o->header.gfx.transformFlags & GRAPH_OBJ_PARENT) {
+        obj_inherit_gravity_frame(o, o->parentObj);
+    } else if (gZoneGravity) {
+        apply_zone_gravity(o);
+    }
 
     // Calculate the distance from the object to Mario.
     if (objFlags & OBJ_FLAG_COMPUTE_DIST_TO_MARIO) {
@@ -893,17 +890,15 @@ void cur_obj_update(void) {
 #endif
 
     // Handle visibility of object
-    if (o->oRoom != -1) {
+    if (gMarioCurrentRoom && o->oRoom >= 0) {
         // If the object is in a room, only show it when Mario is in the room.
         if (
             (objFlags & OBJ_FLAG_ACTIVE_FROM_AFAR)
             || distanceFromMario < o->oDrawingDistance
         ) {
-            if (inRoom == MARIO_OUTSIDE_ROOM) {
-                cur_obj_disable_rendering_in_room();
-            } else if (inRoom == MARIO_INSIDE_ROOM) {
-                cur_obj_enable_rendering_in_room();
-            }
+            s32 visible = o->oRoom == 0 || (room_bit(o->oRoom) & gMarioVisibleRooms);
+            COND_BIT(visible, o->header.gfx.node.flags, GRAPH_RENDER_ACTIVE);
+            COND_BIT(!visible, o->activeFlags, ACTIVE_FLAG_IN_DIFFERENT_ROOM);
             o->activeFlags &= ~ACTIVE_FLAG_FAR_AWAY;
         } else {
             o->header.gfx.node.flags &= ~GRAPH_RENDER_ACTIVE;

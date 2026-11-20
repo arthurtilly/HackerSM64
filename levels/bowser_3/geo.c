@@ -23,5 +23,4 @@
 #include "levels/bowser_3/falling_platform_8/geo.inc.c"
 #include "levels/bowser_3/falling_platform_9/geo.inc.c"
 #include "levels/bowser_3/falling_platform_10/geo.inc.c"
-#include "levels/bowser_3/areas/1/bomb_stand/geo.inc.c"
 #include "levels/bowser_3/areas/1/geo.inc.c"

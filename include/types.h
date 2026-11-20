@@ -108,6 +108,15 @@ typedef Collision TerrainData;
 typedef Collision Vec3t[3];
 typedef Collision SurfaceType;
 
+struct EnvironmentRegion {
+    TerrainData id, x1, z1, x2, z2, height;
+};
+
+struct EnvironmentRegions {
+    TerrainData count;
+    struct EnvironmentRegion boxes[];
+};
+
 // -- Colors/Textures --
 
 // 0.0f to 1.0f
@@ -170,7 +179,6 @@ typedef s32 DrawingLayer;
 typedef s16 PaintingData;
 typedef s32 CameraTransitionAngle;
 typedef s16 Movtex;
-typedef s16 MacroObject;
 typedef s16 Trajectory;
 typedef u8  CutsceneID;
 
@@ -314,7 +322,6 @@ struct Object {
     /*0x1D0*/ u32 bhvStackIndex;
     /*0x1D4*/ uintptr_t bhvStack[8];
     /*0x1F4*/ s16 bhvDelayTimer;
-    /*0x1F6*/ s16 respawnInfoType;
     /*0x1F8*/ f32 hitboxRadius;
     /*0x1FC*/ f32 hitboxOffset; // Sphere center along the actor's local up axis.
     /*0x200*/ f32 hurtboxRadius;
@@ -327,7 +334,7 @@ struct Object {
     /*0x21C*/ Vec3f gravityDir; // Unit down vector. oGravity supplies the acceleration.
     /*0x228*/ Quat gravityFrame; // Local +Y is up, local +Z is yaw zero.
     /*0x238*/ Quat orientation; // Rotation supplied by a behavior, before parent transforms.
-    /*0x248*/ void *respawnInfo;
+    /*0x248*/ u8 *respawnInfo;
 };
 
 struct ObjectHitbox {

@@ -318,7 +318,7 @@ static void sweep_mario(struct MarioState *m, enum MarioMovement mode, const Vec
 static f32 find_step_floor(struct MarioState *m, Vec3f pos, struct SurfaceContact *floor) {
     f32 height = find_actor_floor(m->marioObj, pos, 0.0f, floor);
     if (m->action & ACT_FLAG_RIDING_SHELL) {
-        height = mario_floor_with_water(m, pos, find_water_level(pos[0], pos[2]), height, floor);
+        height = mario_floor_with_water(m, pos, find_water_level(pos[0], pos[1], pos[2]), height, floor);
     }
     return height;
 }

@@ -66,7 +66,7 @@ static void fire_piranha_plant_act_hide(void) {
                 }
 
                 obj_die_if_health_non_positive();
-                set_object_respawn_info_bits(o, RESPAWN_INFO_TYPE_NORMAL);
+                set_object_respawn_info_bits(o, RESPAWN_INFO_COINS_DROPPED);
             }
         } else if (sNumActiveFirePiranhaPlants < 2 && o->oTimer > 100
                    && o->oDistanceToMario > 100.0f && o->oDistanceToMario < 800.0f) {

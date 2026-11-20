@@ -8,6 +8,22 @@
 #include "camera.h"
 #include "envfx_snow.h"
 #include "level_geo.h"
+#include "levels/ddd/header.h"
+#include "levels/wdw/header.h"
+
+Gfx *geo_switch_ddd_dock(s32 callContext, struct GraphNode *node, UNUSED Mat4 mtx) {
+    if (callContext == GEO_CONTEXT_RENDER) {
+        ((struct GraphNodeSwitchCase *) node)->selectedCase = gPlayerCameraState->pos[0] >= DDD_DOCK_ENTRANCE_X;
+    }
+    return NULL;
+}
+
+Gfx *geo_switch_wdw_town(s32 callContext, struct GraphNode *node, UNUSED Mat4 mtx) {
+    if (callContext == GEO_CONTEXT_RENDER) {
+        ((struct GraphNodeSwitchCase *) node)->selectedCase = wdw_is_downtown(gPlayerCameraState->pos);
+    }
+    return NULL;
+}
 
 /**
  * Geo function that generates a displaylist for environment effects such as

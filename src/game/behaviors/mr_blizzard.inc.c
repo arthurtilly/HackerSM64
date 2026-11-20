@@ -238,7 +238,7 @@ static void mr_blizzard_act_death(void) {
                 o->oMrBlizzardScale = 0.0f;
                 if (!GET_BPARAM3(o->oBehParams)) {
                     obj_spawn_loot_yellow_coins(o, o->oNumLootCoins, 20.0f);
-                    set_object_respawn_info_bits(o, RESPAWN_INFO_TYPE_NORMAL);
+                    set_object_respawn_info_bits(o, RESPAWN_INFO_COINS_DROPPED);
                 }
             }
         }

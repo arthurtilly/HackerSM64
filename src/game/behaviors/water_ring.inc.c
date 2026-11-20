@@ -183,7 +183,9 @@ void bhv_jet_stream_ring_spawner_loop(void) {
 
             if (o->oWaterRingSpawnerRingsCollected == 5) {
                 spawn_mist_particles();
-                spawn_default_star(3400.0f, -3200.0f, -500.0f);
+                Vec3f star;
+                obj_offset_up(o, star, &o->oPosVec, 120.0f);
+                spawn_default_star(star[0], star[1], star[2]);
                 o->oAction = JS_RING_SPAWNER_ACT_INACTIVE;
             }
             break;

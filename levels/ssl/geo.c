@@ -13,8 +13,12 @@
 
 #include "levels/ssl/header.h"
 
-#include "levels/ssl/areas/1/5/geo.inc.c"
-#include "levels/ssl/areas/2/4/geo.inc.c"
+#define QUICKSAND_PIT(x, y, z, movtex) \
+   GEO_TRANSLATE_NODE(LAYER_FORCE, x, y, z), \
+   GEO_OPEN_NODE(), \
+      GEO_ASM(movtex, geo_movtex_draw_colored_2_no_update), \
+   GEO_CLOSE_NODE()
+
 #include "levels/ssl/pyramid_top/geo.inc.c"
 #include "levels/ssl/tox_box/geo.inc.c"
 #include "levels/ssl/areas/1/geo.inc.c"
@@ -23,4 +27,3 @@
 #include "levels/ssl/moving_pyramid_wall/geo.inc.c"
 #include "levels/ssl/pyramid_elevator/geo.inc.c"
 #include "levels/ssl/areas/2/geo.inc.c"
-#include "levels/ssl/areas/3/geo.inc.c"

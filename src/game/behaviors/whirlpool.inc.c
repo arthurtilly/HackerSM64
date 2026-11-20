@@ -52,7 +52,7 @@ void bhv_whirlpool_loop(void) {
         o->oFaceAngleYaw += 8000;
     } else {
         o->header.gfx.node.flags |= GRAPH_RENDER_INVISIBLE;
-        gEnvFxBubbleConfig[ENVFX_STATE_PARTICLECOUNT] = 0;
+        if (gEnvFxMode == ENVFX_WHIRLPOOL_BUBBLES) gEnvFxBubbleConfig[ENVFX_STATE_PARTICLECOUNT] = 0;
     }
 
     cur_obj_play_sound_1(SOUND_ENV_WATER);
@@ -66,7 +66,7 @@ void bhv_jet_stream_loop(void) {
         gEnvFxBubbleConfig[ENVFX_STATE_SRC_X] = o->oPosX;
         gEnvFxBubbleConfig[ENVFX_STATE_SRC_Y] = o->oPosY;
         gEnvFxBubbleConfig[ENVFX_STATE_SRC_Z] = o->oPosZ;
-    } else {
+    } else if (gEnvFxMode == ENVFX_JETSTREAM_BUBBLES) {
         gEnvFxBubbleConfig[ENVFX_STATE_PARTICLECOUNT] = 0;
     }
 

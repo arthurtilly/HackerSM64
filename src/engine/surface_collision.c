@@ -24,7 +24,6 @@ static ALWAYS_INLINE void set_contact(struct SurfaceContact *hit, struct Surface
         if (s != NULL) {
             hit->normal = s->normal;
             hit->type = s->type;
-            hit->room = s->room;
         }
     }
 }
@@ -460,18 +459,14 @@ s32 f32_find_wall_collision(f32 *x, f32 *y, f32 *z, f32 offset, f32 radius) {
     return hit;
 }
 
-f32 find_room_floor(f32 x, f32 y, f32 z, struct Surface **pfloor) {
-    return cast_floor(x, y, z, gCollisionFlags | COLLISION_FLAG_EXCLUDE_DYNAMIC | COLLISION_FLAG_INCLUDE_INTANGIBLE, pfloor);
-}
-
 /**
  * Get the room index at a given position.
  */
 s32 get_room_at_pos(f32 x, f32 y, f32 z) {
-    if (gCurrentArea->surfaceRooms != NULL) {
+    if (gCurrentArea && gCurrentArea->zone && gCurrentArea->zone->surfaceRooms.size) {
         struct Surface *floor;
 
-        find_room_floor(x, y, z, &floor);
+        cast_floor(x, y, z, gCollisionFlags | COLLISION_FLAG_EXCLUDE_DYNAMIC | COLLISION_FLAG_INCLUDE_INTANGIBLE, &floor);
 
         if (floor != NULL) {
             return floor->room;
@@ -537,15 +532,15 @@ f32 raycast_water_surface(const Vec3f origin, const Vec3f dir, f32 length, Vec3f
         }
     }
     if (gEnvironmentRegions != NULL && dir[1] < 0.0f) {
-        const TerrainData *box = gEnvironmentRegions + 1;
+        const struct EnvironmentRegion *box = gEnvironmentRegions->boxes;
         f32 invY = -1.0f / dir[1];
-        for (s32 i = 0; i < gEnvironmentRegions[0]; i++, box += 6) {
-            if (box[0] >= 50) continue;
-            f32 distance = (origin[1] - box[5]) * invY;
+        for (s32 i = 0; i < gEnvironmentRegions->count; i++, box++) {
+            if (box->id >= 50) continue;
+            f32 distance = (origin[1] - box->height) * invY;
             if (distance < 0.0f || distance > length) continue;
             f32 x = origin[0] + dir[0] * distance;
             f32 z = origin[2] + dir[2] * distance;
-            if (x < box[1] || x > box[3] || z < box[2] || z > box[4]) continue;
+            if (x < box->x1 || x > box->x2 || z < box->z1 || z > box->z2) continue;
             best = length = distance;
             vec3_copy(normal, gVec3fY);
         }
@@ -557,35 +552,20 @@ f32 raycast_water_surface(const Vec3f origin, const Vec3f dir, f32 length, Vec3f
 /**
  * Finds the height of water at a given location.
  */
-s32 find_water_level(s32 x, s32 z) { // HACKERSM64_DO: Allow y pos
-    s32 val;
-    s32 loX, hiX, loZ, hiZ;
-    TerrainData *p = gEnvironmentRegions;
+s32 find_water_level(s32 x, s32 y, s32 z) {
     PUPPYPRINT_ADD_COUNTER(gPuppyCallCounter.collision_water);
     PUPPYPRINT_GET_SNAPSHOT();
-    s32 waterLevel = find_water_floor(x, (gCollisionFlags & COLLISION_FLAG_CAMERA) ? gLakituState.pos[1] : gMarioState->pos[1], z);
+    s32 waterLevel = find_water_floor(x, y, z);
 
-    if ((p != NULL) && (waterLevel == FLOOR_LOWER_LIMIT)) {
-        s32 numRegions = *p++;
-
-        for (s32 i = 0; i < numRegions; i++) {
-            val = *p++;
-            loX = *p++;
-            loZ = *p++;
-            hiX = *p++;
-            hiZ = *p++;
-
-            // If the location is within a water box and it is a water box.
-            // Water is less than 50 val only, while above is gas and such.
-            if (loX <= x && x <= hiX && loZ <= z && z <= hiZ && val < 50) {
-                // Set the water height. Since this breaks, only return the first height.
-                waterLevel = *p;
+    if (gEnvironmentRegions && waterLevel == FLOOR_LOWER_LIMIT) {
+        for (s32 i = 0; i < gEnvironmentRegions->count; i++) {
+            const struct EnvironmentRegion *box = &gEnvironmentRegions->boxes[i];
+            if (box->id < 50 && x >= box->x1 && x <= box->x2 && z >= box->z1 && z <= box->z2) {
+                waterLevel = box->height;
                 break;
             }
-            p++;
         }
     }
-
     profiler_collision_update(first);
 
     return waterLevel;
@@ -595,38 +575,20 @@ s32 find_water_level(s32 x, s32 z) { // HACKERSM64_DO: Allow y pos
  * Finds the height of the poison gas (used only in HMC) at a given location.
  */
 s32 find_poison_gas_level(s32 x, s32 z) {
-    s32 val;
-    s32 loX, hiX, loZ, hiZ;
     s32 gasLevel = FLOOR_LOWER_LIMIT;
-    TerrainData *p = gEnvironmentRegions;
     PUPPYPRINT_ADD_COUNTER(gPuppyCallCounter.collision_water);
     PUPPYPRINT_GET_SNAPSHOT();
 
-    if (p != NULL) {
-        s32 numRegions = *p++;
-
-        for (s32 i = 0; i < numRegions; i++) {
-            val = *p;
-
-            if (val >= 50) {
-                loX = p[1];
-                loZ = p[2];
-                hiX = p[3];
-                hiZ = p[4];
-
-                // If the location is within a gas's box and it is a gas box.
-                // Gas has a value of 50, 60, etc.
-                if (loX < x && x < hiX && loZ < z && z < hiZ && val % 10 == 0) {
-                    // Set the gas height. Since this breaks, only return the first height.
-                    gasLevel = p[5];
-                    break;
-                }
+    if (gEnvironmentRegions) {
+        for (s32 i = 0; i < gEnvironmentRegions->count; i++) {
+            const struct EnvironmentRegion *box = &gEnvironmentRegions->boxes[i];
+            if (box->id >= 50 && box->id % 10 == 0 && x > box->x1 && x < box->x2
+                && z > box->z1 && z < box->z2) {
+                gasLevel = box->height;
+                break;
             }
-
-            p += 6;
         }
     }
-    
     profiler_collision_update(first);
     return gasLevel;
 }

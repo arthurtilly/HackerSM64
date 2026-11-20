@@ -1,7 +1,7 @@
 // sushi.inc.c
 
 void bhv_sushi_shark_loop(void) {
-    f32 waterLevel = find_water_level(o->oPosX, o->oPosZ);
+    f32 waterLevel = find_water_level(o->oPosX, o->oPosY, o->oPosZ);
 
     Vec3f center = { o->oHomeX, waterLevel + o->oHomeY, o->oHomeZ };
     obj_offset_forward(o, &o->oPosVec, center, o->oSushiSharkAngleFromHome, 1700.0f,

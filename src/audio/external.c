@@ -13,6 +13,8 @@
 #include "game/level_update.h"
 #include "game/object_list_processor.h"
 #include "game/camera.h"
+#include "levels/ddd/header.h"
+#include "levels/wdw/header.h"
 #include "engine/math_util.h"
 #include "seq_ids.h"
 #include "dialog_ids.h"
@@ -164,9 +166,9 @@ s16 sDynBbh[] = {
 };
 s16 sDynDdd[] = {
     SEQ_LEVEL_WATER,
-    DYN2(MARIO_X_LT, -800, MARIO_IS_IN_AREA, AREA_DDD_WHIRLPOOL & 0xf, 0),
-    DYN3(MARIO_Y_GE, -2000, MARIO_X_LT, 470, MARIO_IS_IN_AREA, AREA_DDD_WHIRLPOOL & 0xf, 0),
-    DYN2(MARIO_Y_GE, 100, MARIO_IS_IN_AREA, AREA_DDD_SUB & 0xf, 2),
+    DYN1(MARIO_X_LT, -800, 0),
+    DYN2(MARIO_Y_GE, -2000, MARIO_X_LT, 470, 0),
+    DYN2(MARIO_X_GE, DDD_DOCK_ENTRANCE_X, MARIO_Y_GE, 100, 2),
     1,
 };
 s16 sDynJrb[] = {
@@ -179,8 +181,8 @@ s16 sDynJrb[] = {
     5, // bogus entry, ignored (was JRB originally intended to have spooky music?)
 };
 s16 sDynWdw[] = {
-    SEQ_LEVEL_UNDERGROUND, DYN2(MARIO_Y_LT, -670, MARIO_IS_IN_AREA, AREA_WDW_MAIN & 0xf, 4),
-    DYN1(MARIO_IS_IN_AREA, AREA_WDW_TOWN & 0xf, 4), 3,
+    SEQ_LEVEL_UNDERGROUND, DYN1(MARIO_Y_LT, -670, 4),
+    DYN2(MARIO_X_LT, WDW_TOWN_MAX_X, MARIO_Y_LT, WDW_TOWN_MAX_Y, 4), 3,
 };
 s16 sDynHmc[] = {
     SEQ_LEVEL_UNDERGROUND, DYN2(MARIO_X_GE, 0, MARIO_Y_LT, -203, 4),
@@ -1108,8 +1110,8 @@ static u32 get_sound_reverb(UNUSED u8 bank, UNUSED u8 soundIndex, u8 channelInde
 
     areaEcho = sLevelAreaReverbs[level][area];
 
-    if (gAreaData[gCurrAreaIndex].useEchoOverride && !(sSoundBanks[bank][soundIndex].soundBits & SOUND_NO_ECHO)) {
-        areaEcho = gAreaData[gCurrAreaIndex].echoOverride;
+    if (gCurrentArea && gCurrentArea->useEchoOverride && !(sSoundBanks[bank][soundIndex].soundBits & SOUND_NO_ECHO)) {
+        areaEcho = gCurrentArea->echoOverride;
     }
 
     // reverb = reverb adjustment + level reverb (or level script override value) + a volume-dependent value

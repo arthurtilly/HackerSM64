@@ -56,6 +56,7 @@ OUTPUT_ARCH (mips)
       KEEP(BUILD_DIR/levels/name/script.o(.*data*)); \
       KEEP(BUILD_DIR/levels/name/script.o(.text*)); \
       KEEP(BUILD_DIR/levels/name/script.o(.rodata*)); \
+      KEEP(*/levels/name/zones.o(.zone_headers)); \
       KEEP(BUILD_DIR/levels/name/geo.o(.*data*)); \
       KEEP(BUILD_DIR/levels/name/geo.o(.text*)); \
       KEEP(BUILD_DIR/levels/name/geo.o(.rodata*)); \
@@ -513,7 +514,23 @@ SECTIONS
 #undef STUB_LEVEL
 #undef DEFINE_LEVEL
 
-   /* 4E9FA0-? [?] */
+#define ZONE_BANK(level, area) \
+   BEGIN_SEG(level##_area_##area, 0x07000000) \
+   { \
+      KEEP(BUILD_DIR/levels/level/areas/area/leveldata.szp.o(.data*)); \
+      . = ALIGN(0x10); \
+   } \
+   END_SEG(level##_area_##area)
+
+   ZONE_BANKS
+
+   BEGIN_SEG(zoneTables, __romPos)
+   {
+      KEEP(*zones.o(.data* .rodata*));
+      . = ALIGN(0x10);
+   }
+   END_SEG(zoneTables)
+
    BEGIN_SEG(assets, __romPos)
    {
       KEEP(BUILD_DIR/assets/mario_anim_data.o(.data*));

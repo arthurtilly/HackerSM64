@@ -1,5 +1,4 @@
-// 0x07018728
-static Movtex wdw_movtex_area1_water_data[] = {
+static Movtex wdw_movtex_water_data[] = {
     MOV_TEX_INIT_LOAD(    1),
     MOV_TEX_ROT_SPEED(   10),
     MOV_TEX_ROT_SCALE(   10),
@@ -13,8 +12,7 @@ static Movtex wdw_movtex_area1_water_data[] = {
     MOV_TEX_END(),
 };
 
-// 0x07018748
-const struct MovtexQuadCollection wdw_movtex_area1_water[] = {
-    {0, wdw_movtex_area1_water_data},
+const struct MovtexQuadCollection wdw_movtex_water[] = {
+    {0, wdw_movtex_water_data},
     {-1, NULL},
 };

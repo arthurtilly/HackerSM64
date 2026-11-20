@@ -160,12 +160,9 @@
 #define /*0x198*/ oNumLootCoins                                 OBJECT_FIELD_S32(0x44)
 #define /*0x19C*/ oDrawingDistance                              OBJECT_FIELD_F32(0x45)
 #define /*0x1A0*/ oRoom                                         OBJECT_FIELD_S32(0x46)
-// 0x1A4 is unused, possibly related to 0x1A8 in removed macro purposes.
-#define /*0x1A8*/ oUnusedCoinParams                             OBJECT_FIELD_U32(0x48)
-// 0x1AC-0x1B2 (0x48-0x4A) are object specific and defined below the common fields.
+// 0x1AC-0x1B2 are object specific and defined below the common fields.
 #define /*0x1B4*/ oWallAngle                  OBJECT_FIELD_S32(0x4B)
 #define /*0x1B8*/ oFloorType                  OBJECT_FIELD_S16(0x4C, 0)
-#define /*0x1BA*/ oFloorRoom                  OBJECT_FIELD_S16(0x4C, 1)
 #define /*0x1BC*/ oAngleToHome                OBJECT_FIELD_S32(0x4D)
 #define /*0x1C0*/ oFloor                      OBJECT_FIELD_SURFACE(0x4E)
 #define /*0x1C4*/ oDeathSound                 OBJECT_FIELD_S32(0x4F)
@@ -176,11 +173,6 @@
 #define /*0x104*/ oPathedPrevWaypointFlags OBJECT_FIELD_S32(0x1F)
 #define /*0x108*/ oPathedTargetPitch       OBJECT_FIELD_S32(0x20)
 #define /*0x10C*/ oPathedTargetYaw         OBJECT_FIELD_S32(0x21)
-
-/* Special Object Macro */
-#define /*0x108*/ oMacroUnk108 OBJECT_FIELD_F32(0x20)
-#define /*0x10C*/ oMacroUnk10C OBJECT_FIELD_F32(0x21)
-#define /*0x110*/ oMacroUnk110 OBJECT_FIELD_F32(0x22)
 
 /* Mario */
 #define /*0x0F4*/ oMarioParticleFlags    OBJECT_FIELD_S32(0x1B)
@@ -466,10 +458,8 @@
 #define /*0x0F4*/ oDonutPlatformSpawnerSpawnedPlatforms OBJECT_FIELD_S32(0x1B)
 
 /* Door */
-#define /*0x088*/ oDoorIsRendering  OBJECT_FIELD_S32(0x00)
-#define /*0x0F8*/ oDoorSelfRoom     OBJECT_FIELD_S32(0x1C)
-#define /*0x0FC*/ oDoorForwardRoom  OBJECT_FIELD_S32(0x1D)
-#define /*0x100*/ oDoorBackwardRoom OBJECT_FIELD_S32(0x1E)
+#define /*0x0F8*/ oDoorTransitionRoom OBJECT_FIELD_S32(0x1C)
+#define /*0x0FC*/ oDoorRooms          OBJECT_FIELD_U32(0x1D)
 
 /* Dorrie */
 #define /*0x0F4*/ oDorrieDistToHome         OBJECT_FIELD_F32(0x1B)
@@ -1162,10 +1152,6 @@
 
 /* Water Level Pillar */
 #define /*0x0F8*/ oWaterLevelPillarDrained OBJECT_FIELD_S32(0x1C)
-
-/* Water Level Trigger */
-#define /*0x0F4*/ oWaterLevelTriggerAmbientWaves     OBJECT_FIELD_S32(0x1B)
-#define /*0x0F8*/ oWaterLevelTriggerTargetWaterLevel OBJECT_FIELD_S32(0x1C)
 
 /* Water Objects */
 #define /*0x0F4*/ oWaterObjScaleXAngle    OBJECT_FIELD_S32(0x1B)

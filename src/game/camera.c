@@ -26,6 +26,8 @@
 #include "paintings.h"
 #include "engine/graph_node.h"
 #include "level_table.h"
+#include "levels/ddd/header.h"
+#include "levels/wdw/header.h"
 #include "config.h"
 #include "puppyprint.h"
 #include "profiling.h"
@@ -109,7 +111,6 @@ u8 sFramesPaused;
 
 extern struct CameraFOVStatus sFOVState;
 extern struct TransitionInfo sModeTransition;
-extern struct PlayerGeometry sMarioGeometry;
 extern s16 sAvoidYawVel;
 extern s16 sCameraYawAfterDoorCutscene;
 extern struct HandheldShakePoint sHandheldShakeSpline[4];
@@ -637,7 +638,7 @@ void calc_y_to_curr_floor(f32 *posOff, f32 posMul, f32 posBound, f32 *focOff, f3
 
     if (!(sMarioCamState->action & ACT_FLAG_METAL_WATER)) {
         //! @bug this should use sMarioGeometry.waterHeight
-        if (floorHeight < (waterHeight = find_water_level(sMarioCamState->pos[0], sMarioCamState->pos[2]))) {
+        if (floorHeight < (waterHeight = find_water_level(sMarioCamState->pos[0], sMarioCamState->pos[1], sMarioCamState->pos[2]))) {
             floorHeight = waterHeight;
         }
     }
@@ -828,8 +829,10 @@ void pan_ahead_of_player(struct Camera *c) {
 #ifdef ENABLE_VANILLA_CAM_PROCESSING
 s16 find_in_bounds_yaw_wdw_bob_thi(Vec3f pos, Vec3f origin, s16 yaw) {
     switch (gCurrLevelArea) {
-        case AREA_WDW_MAIN:
-            yaw = clamp_positions_and_find_yaw(pos, origin, 4508.f, -3739.f, 4508.f, -3739.f);
+        case AREA_WDW:
+            if (!wdw_is_downtown(sMarioCamState->pos)) {
+                yaw = clamp_positions_and_find_yaw(pos, origin, 4508.f, -3739.f, 4508.f, -3739.f);
+            }
             break;
         case AREA_BOB:
             yaw = clamp_positions_and_find_yaw(pos, origin, 8000.f, -8000.f, 7050.f, -8000.f);
@@ -882,8 +885,8 @@ s32 update_8_directions_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
     focus_on_mario(focus, pos, posY + yOff, focusY + yOff, sLakituDist + baseDist, pitch, camYaw);
     pan_ahead_of_player(c);
 #ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelArea == AREA_DDD_SUB) {
-        camYaw = clamp_positions_and_find_yaw(pos, focus, 6839.f, 995.f, 5994.f, -3945.f);
+    if (gCurrLevelArea == AREA_DDD && sMarioCamState->pos[0] >= DDD_DOCK_ENTRANCE_X) {
+        camYaw = clamp_positions_and_find_yaw(pos, focus, 15031.f, 9187.f, 5994.f, -3945.f);
     }
 #endif // ENABLE_VANILLA_CAM_PROCESSING
     return camYaw;
@@ -1790,7 +1793,7 @@ s32 update_behind_mario_camera(struct Camera *c, Vec3f focus, Vec3f pos) {
     }
     vec3f_set_dist_and_angle(focus, pos, dist, pitch, yaw);
 #ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelArea == AREA_WDW_MAIN) {
+    if (gCurrLevelArea == AREA_WDW && !wdw_is_downtown(sMarioCamState->pos)) {
         yaw = clamp_positions_and_find_yaw(pos, focus, 4508.f, -3739.f, 4508.f, -3739.f);
     }
     if (gCurrLevelArea == AREA_THI_HUGE) {
@@ -1832,7 +1835,7 @@ s32 mode_behind_mario(struct Camera *c) {
         }
     }
     approach_camera_height(c, newPos[1], 50.f);
-    waterHeight = find_water_level(c->pos[0], c->pos[2]) + 100.f;
+    waterHeight = find_water_level(c->pos[0], c->pos[1], c->pos[2]) + 100.f;
     if (c->pos[1] <= waterHeight) {
         gCameraMovementFlags |= CAM_MOVE_SUBMERGED;
     } else {
@@ -2167,7 +2170,7 @@ s16 update_default_camera(struct Camera *c) {
     }
 
     // If there's water below the camera, decide whether to keep the camera above the water surface
-    waterHeight = find_water_level(cPos[0], cPos[2]);
+    waterHeight = find_water_level(cPos[0], cPos[1], cPos[2]);
     if (waterHeight != FLOOR_LOWER_LIMIT) {
         waterHeight += 125.f;
         distFromWater = waterHeight - marioFloorHeight;
@@ -2272,7 +2275,7 @@ s16 update_default_camera(struct Camera *c) {
         }
     }
 #ifdef ENABLE_VANILLA_CAM_PROCESSING
-    if (gCurrLevelArea == AREA_WDW_TOWN) {
+    if (gCurrLevelArea == AREA_WDW && wdw_is_downtown(sMarioCamState->pos)) {
         yaw = clamp_positions_and_find_yaw(c->pos, c->focus, 2254.f, -3789.f, 3790.f, -2253.f);
     }
 #endif // ENABLE_VANILLA_CAM_PROCESSING
@@ -2914,8 +2917,6 @@ void update_camera(struct Camera *c) {
     // Store previous geometry information
     sMarioGeometry.prevFloorHeight = sMarioGeometry.currFloorHeight;
     sMarioGeometry.prevCeilHeight = sMarioGeometry.currCeilHeight;
-    sMarioGeometry.prevFloor = sMarioGeometry.currFloor;
-    sMarioGeometry.prevCeil = sMarioGeometry.currCeil;
     sMarioGeometry.prevFloorType = sMarioGeometry.currFloorType;
     sMarioGeometry.prevCeilType = sMarioGeometry.currCeilType;
 
@@ -3191,8 +3192,8 @@ void init_camera(struct Camera *c) {
 
     sCreditsPlayer2Pitch = 0;
     sCreditsPlayer2Yaw = 0;
-    gPrevLevel = gCurrLevelArea / 16;
-    gCurrLevelArea = gCurrLevelNum * 16 + gCurrentArea->index;
+    gPrevLevel = gCurrLevelArea >> 8;
+    gCurrLevelArea = LEVEL_AREA_INDEX(gCurrLevelNum, gCurrentArea->index);
     sSelectionFlags &= CAM_MODE_MARIO_SELECTED;
     sFramesPaused = 0;
     gLakituState.mode = c->mode;
@@ -3210,8 +3211,6 @@ void init_camera(struct Camera *c) {
     find_mario_floor_and_ceil(&sMarioGeometry);
     sMarioGeometry.prevFloorHeight = sMarioGeometry.currFloorHeight;
     sMarioGeometry.prevCeilHeight = sMarioGeometry.currCeilHeight;
-    sMarioGeometry.prevFloor = sMarioGeometry.currFloor;
-    sMarioGeometry.prevCeil = sMarioGeometry.currCeil;
     sMarioGeometry.prevFloorType = sMarioGeometry.currFloorType;
     sMarioGeometry.prevCeilType = sMarioGeometry.currCeilType;
     for (i = 0; i < 32; i++) {
@@ -3293,9 +3292,6 @@ void init_camera(struct Camera *c) {
     }
     switch (gCurrLevelArea) {
 #ifdef ENABLE_VANILLA_CAM_PROCESSING
-        case AREA_SSL_EYEROK:
-            vec3f_set(marioOffset, 0.f, 500.f, -100.f);
-            break;
         case AREA_CCM_SLIDE:
             marioOffset[2] = -300.f;
             break;
@@ -3347,22 +3343,12 @@ void init_camera(struct Camera *c) {
 
 /**
  * Zooms out the camera if paused and the level is 'outside', as determined by sZoomOutAreaMasks.
- *
- * Because gCurrLevelArea is assigned gCurrLevelNum * 16 + gCurrentArea->index,
- * dividing by 32 maps 2 levels to one index.
- *
- * areaBit definition:
- * (gCurrLevelArea & 0x10) / 4):
- *      This adds 4 to the shift if the level is an odd multiple of 16
- *
- * ((gCurrLevelArea & 0xF) - 1) & 3):
- *      This isolates the lower 16 'area' bits, subtracts 1 because areas are 1-indexed, and effectively
- *      modulo-4's the result, because each 8-bit mask only has 4 area bits for each level
  */
 void zoom_out_if_paused_and_outside(struct GraphNodeCamera *camera) {
     s16 yaw;
-    s32 areaMaskIndex = gCurrLevelArea / 32;
-    s32 areaBit = 1 << (((gCurrLevelArea & 0x10) / 4) + (((gCurrLevelArea & 0xF) - 1) & 3));
+    s32 areaMaskIndex = gCurrLevelNum / 2;
+    s32 areaBit = gCurrAreaIndex >= 1 && gCurrAreaIndex <= 4
+                ? 1 << ((gCurrLevelNum & 1) * 4 + gCurrAreaIndex - 1) : 0;
 
     if (areaMaskIndex >= LEVEL_MAX / 2) {
         areaMaskIndex = 0;
@@ -4925,24 +4911,22 @@ u8 get_cutscene_from_mario_status(struct Camera *c) {
     return cutscene;
 }
 
-/**
- * Moves the camera when Mario has triggered a warp
- */
-void warp_camera(f32 displacementX, f32 displacementY, f32 displacementZ) {
-    Vec3f displacement;
-    struct MarioState *marioStates = &gMarioStates[0];
+void offset_camera(Vec3f displacement) {
     struct LinearTransitionPoint *start = &sModeInfo.transitionStart;
     struct LinearTransitionPoint *end = &sModeInfo.transitionEnd;
 
-    gCurrLevelArea = gCurrLevelNum * 16 + gCurrentArea->index;
-    displacement[0] = displacementX;
-    displacement[1] = displacementY;
-    displacement[2] = displacementZ;
+#ifdef PUPPYCAM
+    vec3f_add(gPuppyCam.pos, displacement);
+    vec3f_add(gPuppyCam.focus, displacement);
+    gPuppyCam.targetFloorHeight += displacement[1];
+    gPuppyCam.lastTargetFloorHeight += displacement[1];
+    gPuppyCam.floorY[0] += displacement[1];
+    gPuppyCam.floorY[1] += displacement[1];
+#endif
     vec3f_add(gLakituState.curPos, displacement);
     vec3f_add(gLakituState.curFocus, displacement);
     vec3f_add(gLakituState.goalPos, displacement);
     vec3f_add(gLakituState.goalFocus, displacement);
-    marioStates->waterLevel += displacementY;
 
     vec3f_add(start->focus, displacement);
     vec3f_add(start->pos, displacement);
@@ -5859,9 +5843,9 @@ struct CameraTrigger sCamHMC[] = {
 struct CameraTrigger sCamSSL[] = {
 #ifdef ENABLE_VANILLA_CAM_PROCESSING
     { 1, cam_ssl_enter_pyramid_top, -2048, 1080, -1024, 150, 150, 150, 0 },
-    { 2, cam_ssl_pyramid_center, 0, -104, -104, 1248, 1536, 2950, 0 },
+    { 2, cam_ssl_pyramid_center, 0, 516, -104, 1248, 916, 2950, 0 },
     { 2, cam_ssl_pyramid_center, 0, 2500, 256, 515, 5000, 515, 0 },
-    { 3, cam_ssl_boss_room, 0, -1534, -2040, 1000, 800, 1000, 0 },
+    { 2, cam_ssl_boss_room, 0, -1534, -2040, 1000, 800, 1000, 0 },
 #endif // ENABLE_VANILLA_CAM_PROCESSING
     NULL_TRIGGER
 };
@@ -6306,28 +6290,16 @@ s16 camera_course_processing(struct Camera *c) {
                 }
                 break;
 
-            case AREA_WDW_MAIN:
-                switch (sMarioGeometry.currFloorType) {
-                    case SURFACE_INSTANT_WARP_1B:
-                        c->defMode = CAMERA_MODE_RADIAL;
-                        break;
+            case AREA_WDW:
+                c->defMode = wdw_is_downtown(sMarioCamState->pos) ? CAMERA_MODE_CLOSE : CAMERA_MODE_RADIAL;
+                set_mode_if_not_set_by_surface(c, c->defMode);
+                break;
+
+            case AREA_DDD:
+                if (sMarioCamState->pos[0] < DDD_DOCK_ENTRANCE_X) {
+                    set_mode_if_not_set_by_surface(c, CAMERA_MODE_OUTWARD_RADIAL);
+                    break;
                 }
-                break;
-
-            case AREA_WDW_TOWN:
-                switch (sMarioGeometry.currFloorType) {
-                    case SURFACE_INSTANT_WARP_1C:
-                        c->defMode = CAMERA_MODE_CLOSE;
-                        break;
-                }
-                break;
-
-            case AREA_DDD_WHIRLPOOL:
-                //! @bug this does nothing
-                gLakituState.defMode = CAMERA_MODE_OUTWARD_RADIAL;
-                break;
-
-            case AREA_DDD_SUB:
                 if ((c->mode != CAMERA_MODE_BEHIND_MARIO)
                     && (c->mode != CAMERA_MODE_WATER_SURFACE)) {
                     if (((sMarioCamState->action & ACT_FLAG_ON_POLE) != 0)
@@ -6340,8 +6312,7 @@ s16 camera_course_processing(struct Camera *c) {
                         }
                     }
                 }
-                //! @bug this does nothing
-                gLakituState.defMode = CAMERA_MODE_FREE_ROAM;
+                c->defMode = CAMERA_MODE_FREE_ROAM;
                 break;
         }
     }
@@ -6504,7 +6475,7 @@ void find_mario_floor_and_ceil(struct PlayerGeometry *pg) {
     pg->currCeilHeight = find_ceil(sMarioCamState->pos[0],
                                    sMarioCamState->pos[1] - 10.f,
                                    sMarioCamState->pos[2], &pg->currCeil);
-    pg->waterHeight = find_water_level(sMarioCamState->pos[0], sMarioCamState->pos[2]);
+    pg->waterHeight = find_water_level(sMarioCamState->pos[0], sMarioCamState->pos[1], sMarioCamState->pos[2]);
     gCollisionFlags = tempCollisionFlags;
 }
 
@@ -9389,15 +9360,20 @@ void cutscene_credits(struct Camera *c) {
             pos = sSslCreditsSplinePositions;
             focus = sSslCreditsSplineFocus;
             break;
-        case AREA_DDD_WHIRLPOOL:
-            pos = sDddCreditsSplinePositions;
-            focus = sDddCreditsSplineFocus;
+        case AREA_DDD:
+            if (gCurrCreditsEntry->marioPos[0] >= DDD_DOCK_ENTRANCE_X) {
+                pos = sDddSubCreditsSplinePositions;
+                focus = sDddSubCreditsSplineFocus;
+            } else {
+                pos = sDddCreditsSplinePositions;
+                focus = sDddCreditsSplineFocus;
+            }
             break;
         case AREA_SL_OUTSIDE:
             pos = sSlCreditsSplinePositions;
             focus = sSlCreditsSplineFocus;
             break;
-        case AREA_WDW_MAIN:
+        case AREA_WDW:
             pos = sWdwCreditsSplinePositions;
             focus = sWdwCreditsSplineFocus;
             break;
@@ -9424,10 +9400,6 @@ void cutscene_credits(struct Camera *c) {
         case AREA_COTMC:
             pos = sCotmcCreditsSplinePositions;
             focus = sCotmcCreditsSplineFocus;
-            break;
-        case AREA_DDD_SUB:
-            pos = sDddSubCreditsSplinePositions;
-            focus = sDddSubCreditsSplineFocus;
             break;
         case AREA_CCM_OUTSIDE:
             //! Checks if the "Snowman's Lost His Head" star was collected. The credits likely would
@@ -10672,19 +10644,19 @@ struct CutsceneSplinePoint sCotmcCreditsSplineFocus[] = {
 };
 
 struct CutsceneSplinePoint sDddSubCreditsSplinePositions[] = {
-    { 0, 0, { 4656, 2171, 5028 } },
-    { 0, 0, { 4548, 1182, 4596 } },
-    { 0, 0, { 5007, 813, 3257 } },
-    { 0, 0, { 5681, 648, 1060 } },
-    { -1, 0, { 4644, 774, 113 } }
+    { 0, 0, { 12848, 2171, 5028 } },
+    { 0, 0, { 12740, 1182, 4596 } },
+    { 0, 0, { 13199, 813, 3257 } },
+    { 0, 0, { 13873, 648, 1060 } },
+    { -1, 0, { 12836, 774, 113 } }
 };
 
 struct CutsceneSplinePoint sDddSubCreditsSplineFocus[] = {
-    { 0, 50, { 4512, 2183, 4549 } },
-    { 0, 50, { 4327, 838, 4308 } },
-    { 0, 50, { 4774, 749, 2819 } },
-    { 0, 50, { 5279, 660, 763 } },
-    { -1, 50, { 4194, 885, -75 } }
+    { 0, 50, { 12704, 2183, 4549 } },
+    { 0, 50, { 12519, 838, 4308 } },
+    { 0, 50, { 12966, 749, 2819 } },
+    { 0, 50, { 13471, 660, 763 } },
+    { -1, 50, { 12386, 885, -75 } }
 };
 
 struct CutsceneSplinePoint sCcmOutsideCreditsSplinePositions[] = {

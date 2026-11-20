@@ -12,6 +12,8 @@
 #include "engine/math_util.h"
 #include "engine/surface_collision.h"
 #include "envfx_bubbles.h"
+#include "envfx_snow.h"
+#include "level_geo.h"
 #include "game_init.h"
 #include "ingame_menu.h"
 #include "interaction.h"

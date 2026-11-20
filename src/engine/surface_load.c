@@ -9,7 +9,6 @@
 #include "game/memory.h"
 #include "game/object_helpers.h"
 #include "game/game_init.h"
-#include "game/macro_special_objects.h"
 #include "surface_collision.h"
 #include "math_util.h"
 #include "game/mario.h"
@@ -285,15 +284,13 @@ static TerrainData *read_vertex_data(TerrainData **data) {
  * Loads in special environmental regions, such as water, poison gas, and JRB fog.
  */
 static void load_environmental_regions(TerrainData **data) {
-    s32 i;
-
-    gEnvironmentRegions = *data;
-    s32 numRegions = *(*data)++;
-
-    for (i = 0; i < numRegions; i++) {
-        *data += 5;
-        gEnvironmentLevels[i] = *(*data)++;
+    gEnvironmentRegions = (struct EnvironmentRegions *) *data;
+    s32 count = gEnvironmentRegions->count;
+    aggressf((u32) count <= ARRAY_COUNT(gEnvironmentLevels), "Too many environmental regions");
+    for (s32 i = 0; i < count; i++) {
+        gEnvironmentLevels[i] = gEnvironmentRegions->boxes[i].height;
     }
+    *data = (TerrainData *) (gEnvironmentRegions->boxes + count);
 }
 
 /**
@@ -330,13 +327,9 @@ u32 get_area_terrain_size(TerrainData *data) {
                 data += 3 * numVertices;
                 break;
 
-            case TERRAIN_LOAD_OBJECTS:
-                data += get_special_objects_size(data);
-                break;
-
             case TERRAIN_LOAD_ENVIRONMENT:
                 numRegions = *data++;
-                data += 6 * numRegions;
+                data = (TerrainData *) ((struct EnvironmentRegion *) data + numRegions);
                 break;
 
             case TERRAIN_LOAD_CONTINUE:
@@ -364,10 +357,9 @@ u32 get_area_terrain_size(TerrainData *data) {
 
 
 /**
- * Process the level file, loading in vertices, surfaces, some objects, and environmental
- * boxes (water, gas, JRB fog).
+ * Load terrain surfaces and environmental regions (water, gas, JRB fog).
  */
-void load_area_terrain(s32 index, TerrainData *data, RoomData *surfaceRooms, s16 *macroObjects) {
+void load_area_terrain(TerrainData *data, RoomData *surfaceRooms) {
     PUPPYPRINT_GET_SNAPSHOT();
     s32 terrainLoadType;
     TerrainData *vertexData = NULL;
@@ -388,8 +380,6 @@ void load_area_terrain(s32 index, TerrainData *data, RoomData *surfaceRooms, s16
             load_surfaces(&batch, &data, vertexData, terrainLoadType, &surfaceRooms, 0);
         } else if (terrainLoadType == TERRAIN_LOAD_VERTICES) {
             vertexData = read_vertex_data(&data);
-        } else if (terrainLoadType == TERRAIN_LOAD_OBJECTS) {
-            spawn_special_objects(index, &data);
         } else if (terrainLoadType == TERRAIN_LOAD_ENVIRONMENT) {
             load_environmental_regions(&data);
         } else if (terrainLoadType == TERRAIN_LOAD_END) {
@@ -397,18 +387,6 @@ void load_area_terrain(s32 index, TerrainData *data, RoomData *surfaceRooms, s16
         }
     }
     finish_static_batch(&batch);
-
-    if (macroObjects != NULL && *macroObjects != -1) {
-        // If the first macro object presetID is within the range [0, 29].
-        // Generally an early spawning method, every object is in BBH (the first level).
-        if (0 <= *macroObjects && *macroObjects < 30) {
-            spawn_macro_objects_hardcoded(index, macroObjects);
-        }
-        // A more general version that can spawn more objects.
-        else {
-            spawn_macro_objects(index, macroObjects);
-        }
-    }
 
     profiler_collision_update(first);
 }

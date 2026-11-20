@@ -4,21 +4,12 @@
 #include "types.h"
 #include "game/moving_texture.h"
 
+extern const struct LevelZone wf_zone_1;
+
 // geo
-extern const GeoLayout wf_geo_0007E0[];
-extern const GeoLayout wf_geo_000820[];
-extern const GeoLayout wf_geo_000860[];
-extern const GeoLayout wf_geo_000878[];
-extern const GeoLayout wf_geo_000890[];
 extern const GeoLayout wf_geo_0008A8[];
 extern const GeoLayout wf_geo_0008E8[];
-extern const GeoLayout wf_geo_000900[];
-extern const GeoLayout wf_geo_000940[];
-extern const GeoLayout wf_geo_000958[];
-extern const GeoLayout wf_geo_0009A0[];
 extern const GeoLayout wf_geo_0009B8[];
-extern const GeoLayout wf_geo_0009D0[];
-extern const GeoLayout wf_geo_0009E8[];
 extern const GeoLayout wf_geo_000A00[];
 extern const GeoLayout wf_geo_000A40[];
 extern const GeoLayout wf_geo_000A58[];
@@ -43,9 +34,7 @@ extern const Gfx wf_seg7_dl_070052B8[];
 extern const Gfx wf_seg7_dl_07005538[];
 extern const Gfx wf_seg7_dl_07005690[];
 extern const Gfx wf_seg7_dl_07005DD8[];
-extern const Gfx wf_seg7_dl_07005EE8[];
 extern const Gfx wf_seg7_dl_070064E8[];
-extern const Gfx wf_seg7_dl_070065F8[];
 extern const Gfx wf_seg7_dl_07006820[];
 extern const Gfx wf_seg7_dl_07007220[];
 extern const Gfx wf_seg7_dl_07007518[];
@@ -53,11 +42,9 @@ extern const Gfx wf_seg7_dl_070087B0[];
 extern const Gfx wf_seg7_dl_07008FE8[];
 extern const Gfx wf_seg7_dl_07009278[];
 extern const Gfx wf_seg7_dl_07009780[];
-extern const Gfx wf_seg7_dl_07009890[];
 extern const Gfx wf_seg7_dl_07009DB0[];
 extern const Gfx wf_seg7_dl_0700A170[];
 extern const Gfx wf_seg7_dl_0700ABA0[];
-extern const Gfx wf_seg7_dl_0700AEC8[];
 extern const Gfx wf_seg7_dl_0700AFB8[];
 extern const Gfx wf_seg7_dl_0700BA28[];
 extern const Gfx wf_seg7_dl_0700BF50[];
@@ -92,8 +79,6 @@ extern const Collision wf_seg7_collision_tower_door[];
 extern const Collision wf_seg7_collision_rotating_platform[];
 extern const Collision wf_seg7_collision_tower[];
 extern const Collision wf_seg7_collision_bullet_bill_cannon[];
-extern const Collision wf_seg7_collision_070102D8[];
-extern const MacroObject wf_seg7_macro_objs[];
 extern const struct MovtexQuadCollection wf_movtex_water[];
 
 // script

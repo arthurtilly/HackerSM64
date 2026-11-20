@@ -4,36 +4,14 @@
 #include "types.h"
 #include "game/moving_texture.h"
 
+extern const struct LevelZone ttm_zone_1;
+extern const struct LevelZone ttm_zone_2;
+
 // geo
 extern const GeoLayout ttm_geo_000710[];
 extern const GeoLayout ttm_geo_000730[];
-extern const GeoLayout ttm_geo_000748[];
-extern const GeoLayout ttm_geo_000778[];
-extern const GeoLayout ttm_geo_0007A8[];
-extern const GeoLayout ttm_geo_0007D8[];
-extern const GeoLayout ttm_geo_000808[];
-extern const GeoLayout ttm_geo_000830[];
-extern const GeoLayout ttm_geo_000858[];
-extern const GeoLayout ttm_geo_000880[];
-extern const GeoLayout ttm_geo_0008A8[];
-extern const GeoLayout ttm_geo_0008D0[];
-extern const GeoLayout ttm_geo_0008F8[];
-extern const GeoLayout ttm_geo_000920[];
-extern const GeoLayout ttm_geo_000948[];
-extern const GeoLayout ttm_geo_000970[];
-extern const GeoLayout ttm_geo_000990[];
-extern const GeoLayout ttm_geo_0009C0[];
-extern const GeoLayout ttm_geo_0009F0[];
-extern const GeoLayout ttm_geo_000A18[];
-extern const GeoLayout ttm_geo_000A40[];
 extern const GeoLayout ttm_geo_000A70[];
 extern const GeoLayout ttm_geo_000B5C[];
-extern const GeoLayout ttm_geo_000BEC[];
-extern const GeoLayout ttm_geo_000C84[];
-extern const GeoLayout ttm_geo_000D14[];
-extern const GeoLayout ttm_geo_000D4C[];
-extern const GeoLayout ttm_geo_000D84[];
-extern const GeoLayout ttm_geo_000DBC[];
 extern const GeoLayout ttm_geo_000DF4[];
 
 // leveldata
@@ -76,8 +54,6 @@ extern const Gfx ttm_seg7_dl_07013430[];
 extern const Gfx ttm_seg7_dl_07013608[];
 extern const Collision ttm_seg7_collision_pitoune_2[];
 extern const Collision ttm_seg7_collision_ukiki_cage[];
-extern const Collision ttm_seg7_area_1_collision[];
-extern const MacroObject ttm_seg7_area_1_macro_objs[];
 extern const Trajectory ttm_seg7_trajectory_070170A0[];
 extern const struct MovtexQuadCollection ttm_movtex_puddle[];
 extern Movtex ttm_movtex_tris_begin_waterfall[];
@@ -89,24 +65,17 @@ extern const Gfx ttm_dl_waterfall[];
 extern const Gfx ttm_dl_bottom_waterfall[];
 extern const Gfx ttm_dl_puddle_waterfall[];
 extern const Gfx ttm_seg7_dl_0701D798[];
-extern const Gfx ttm_seg7_dl_0701DBB8[];
 extern const Gfx ttm_seg7_dl_070249A0[];
 extern const Gfx ttm_seg7_dl_07024C78[];
 extern const Gfx ttm_seg7_dl_07025F48[];
 extern const Gfx ttm_seg7_dl_0702A1B8[];
 extern const Gfx ttm_seg7_dl_0702A8A0[];
-extern const Gfx ttm_seg7_dl_0702A9C0[];
-extern const Gfx ttm_seg7_dl_0702AAA8[];
-extern const Gfx ttm_seg7_dl_0702AB90[];
-extern const Gfx ttm_seg7_dl_0702AC78[];
+extern const Gfx ttm_dl_blue_smiley[];
+extern const Gfx ttm_dl_yellow_smiley[];
+extern const Gfx ttm_dl_star_smiley[];
+extern const Gfx ttm_dl_moon_smiley[];
 extern const Gfx ttm_seg7_dl_0702BB60[];
-extern const Collision ttm_seg7_area_2_collision[];
-extern const Collision ttm_seg7_area_3_collision[];
-extern const Collision ttm_seg7_area_4_collision[];
 extern const Collision ttm_seg7_collision_podium_warp[];
-extern const MacroObject ttm_seg7_area_2_macro_objs[];
-extern const MacroObject ttm_seg7_area_3_macro_objs[];
-extern const MacroObject ttm_seg7_area_4_macro_objs[];
 
 // script
 extern const LevelScript level_ttm_entry[];

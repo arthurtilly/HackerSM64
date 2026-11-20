@@ -4,9 +4,7 @@
  * They were apparently intended to be a key that would be contained in boos
  * and would fall out, like coins do. There is a model, MODEL_BETA_BOO_KEY, that
  * is loaded in script_func_global_10, which contains boo-themed models used in
- * BBH and the castle courtyard. It is used in a macro preset with bhvAlphaBooKey,
- * which is also grouped near other boo/BBH-related macros. This is evidence that
- * bhvAlphaBooKey was supposed to be a key. bhvBetaBooKey has code similar to
+ * BBH and the castle courtyard. bhvBetaBooKey has code similar to
  * bhvAlphaBooKey's for rotation and collection, and functions correctly when
  * spawned as a child of a boo (it checks the death status of the boo to know when
  * to drop, so this is almost definitely what was intended). It appears that

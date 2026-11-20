@@ -15,7 +15,10 @@
 #include "print.h"
 #include "hud.h"
 #include "audio/external.h"
-#include "area.h"
+#include "engine/math_util.h"
+#include "debugger/assert.h"
+#include "object_helpers.h"
+#include "platform_displacement.h"
 #include "rendering_graph_node.h"
 #include "level_update.h"
 #include "engine/geo_layout.h"
@@ -32,7 +35,8 @@
 
 struct SpawnInfo gPlayerSpawnInfos[1];
 struct GraphNode *gGraphNodePointers[MODEL_ID_COUNT];
-struct Area gAreaData[AREA_COUNT];
+struct Area *gAreas[AREA_COUNT];
+struct PlanetSystem *gPlanetSystems;
 
 struct WarpTransition gWarpTransition;
 
@@ -45,8 +49,11 @@ s16 gSaveOptSelectIndex;
 
 struct SpawnInfo *gMarioSpawnInfo = &gPlayerSpawnInfos[0];
 struct GraphNode **gLoadedGraphNodes = gGraphNodePointers;
-struct Area *gAreas = gAreaData;
 struct Area *gCurrentArea = NULL;
+const struct ZoneGravity *gZoneGravity;
+static s32 sZoneGravityCount;
+static void *sLevelSkybox;
+static void *sLevelModelBank;
 struct CreditsEntry *gCurrCreditsEntry = NULL;
 
 Vp *gViewportOverride = NULL;
@@ -175,93 +182,174 @@ struct Object *get_destination_warp_object(u8 warpDestId) {
 }
 
 void clear_areas(void) {
-    s32 i, j;
-
     gCurrentArea = NULL;
+    gZoneGravity = NULL;
     gWarpTransition.isActive = FALSE;
     gWarpTransition.pauseRendering = FALSE;
     gMarioSpawnInfo->areaIndex = -1;
     gCamera = NULL;
 
-    for (i = 0; i < AREA_COUNT; i++) {
-        gAreaData[i].index = i;
-        gAreaData[i].flags = AREA_FLAG_UNLOAD;
-        gAreaData[i].terrainType = TERRAIN_GRASS;
-        gAreaData[i].graphNode = NULL;
-        gAreaData[i].terrainData = NULL;
-        gAreaData[i].surfaceRooms = NULL;
-        gAreaData[i].macroObjects = NULL;
-        gAreaData[i].warpNodes = NULL;
-        gAreaData[i].paintingWarpNodes = NULL;
-        gAreaData[i].instantWarps = NULL;
-        gAreaData[i].objectSpawnInfos = NULL;
-        gAreaData[i].camera = NULL;
-        gAreaData[i].unused = NULL;
-        for (j = 0; j < ARRAY_COUNT(gAreaData[i].whirlpools); j++) {
-            gAreaData[i].whirlpools[j] = NULL;
-        }
-        gAreaData[i].dialog[0] = DIALOG_NONE;
-        gAreaData[i].dialog[1] = DIALOG_NONE;
-        gAreaData[i].musicParam = 0;
-        gAreaData[i].musicParam2 = 0;
-        gAreaData[i].useEchoOverride = FALSE;
-        gAreaData[i].echoOverride = 0;
-#ifdef BETTER_REVERB
-        gAreaData[i].betterReverbPreset = 0;
-#endif
-    }
+    gPlanetSystems = NULL;
+    bzero(gAreas, sizeof(gAreas));
 }
 
-void clear_area_graph_nodes(void) {
-    s32 i;
+static void *read_zone_table(const struct ZoneTable *table, s32 side) {
+    if (!table->size) return NULL;
+    void *data = main_pool_alloc(table->size, side);
+    aggressf(data != NULL, "Zone table exceeds available memory");
+#ifdef NO_SEGMENTED_MEMORY
+    bcopy(table->data, data, table->size);
+#else
+    dma_read(data, (u8 *) table->data, (u8 *) table->data + table->size);
+#endif
+    return data;
+}
 
-    if (gCurrentArea != NULL) {
-        geo_call_global_function_nodes(&gCurrentArea->graphNode->node, GEO_CONTEXT_AREA_UNLOAD);
-        gCurrentArea = NULL;
-        gWarpTransition.isActive = FALSE;
-    }
-
-    for (i = 0; i < AREA_COUNT; i++) {
-        if (gAreaData[i].graphNode != NULL) {
-            geo_call_global_function_nodes(&gAreaData[i].graphNode->node, GEO_CONTEXT_AREA_INIT);
-            gAreaData[i].graphNode = NULL;
+void apply_zone_gravity(struct Object *obj) {
+    Vec3f sum = { 0, 0, 0 };
+    s32 priority = -0x8001;
+    for (s32 i = 0; i < sZoneGravityCount; i++) {
+        const struct ZoneGravity *field = &gZoneGravity[i];
+        if (field->priority < priority) continue;
+        Vec3f down;
+        vec3_diff(down, field->center, &obj->oPosVec);
+        f32 distSq = vec3_sumsq(down);
+        if (field->radius > 0 && distSq > sqr(field->radius)) continue;
+        if (field->type == ZONE_GRAVITY_POINT) {
+            if (distSq < NEAR_ZERO) continue;
+            vec3_scale(down, 1.0f / sqrtf(distSq));
+        } else {
+            vec3_copy(down, field->down);
         }
+        if (field->priority > priority) {
+            vec3_copy(sum, down);
+            priority = field->priority;
+        } else {
+            vec3_add(sum, down);
+        }
+    }
+    obj_set_gravity_direction(obj, vec3_sumsq(sum) > NEAR_ZERO ? sum : gVec3fNY);
+}
+
+static void load_zone(struct Area *area) {
+    const struct LevelZone *zone = area->zone;
+    sZoneGravityCount = zone->gravity.size / sizeof(struct ZoneGravity);
+    gZoneGravity = read_zone_table(&zone->gravity, MEMORY_POOL_LEFT);
+
+    TerrainData *terrain = read_zone_table(&zone->terrain, MEMORY_POOL_RIGHT);
+    RoomData *rooms = read_zone_table(&zone->surfaceRooms, MEMORY_POOL_RIGHT);
+    load_area_terrain(terrain, rooms);
+    if (gEnvironmentRegions) {
+        u32 count = gEnvironmentRegions->count;
+        size_t size = sizeof(*gEnvironmentRegions) + count * sizeof(struct EnvironmentRegion);
+        struct EnvironmentRegions *regions = main_pool_alloc(size, MEMORY_POOL_LEFT);
+        bcopy(gEnvironmentRegions, regions, size);
+        gEnvironmentRegions = regions;
+        if (area->waterHeights) {
+            for (u32 i = 0; i < count; i++) {
+                gEnvironmentLevels[i] = regions->boxes[i].height = area->waterHeights[i];
+            }
+        }
+    }
+    if (rooms) main_pool_free(rooms);
+    if (terrain) main_pool_free(terrain);
+
+    struct ZoneObject *objects = read_zone_table(&zone->objects, MEMORY_POOL_RIGHT);
+    if (objects) {
+        spawn_zone_objects(objects, zone->objects.size / sizeof(*objects), area->respawnBits);
+        main_pool_free(objects);
     }
 }
 
 void load_area(s32 index) {
-    if (gCurrentArea == NULL && gAreaData[index].graphNode != NULL) {
-        gCurrentArea = &gAreaData[index];
-        gMarioState->area = gCurrentArea;
-        gCurrAreaIndex = gCurrentArea->index;
-        main_pool_pop_state();
-        main_pool_push_state();
+    if (gCurrentArea || (u32) index >= AREA_COUNT || !gAreas[index] || !gAreas[index]->layout) return;
 
-        gMarioCurrentRoom = 0;
-
-        if (gCurrentArea->surfaceRooms != NULL) {
-            bzero(gDoorAdjacentRooms, sizeof(gDoorAdjacentRooms));
-        }
-
-        load_area_terrain(index, gCurrentArea->terrainData, gCurrentArea->surfaceRooms,
-                          gCurrentArea->macroObjects);
-
-        if (gCurrentArea->objectSpawnInfos != NULL) {
-            spawn_objects_from_info(0, gCurrentArea->objectSpawnInfos);
-        }
-
-        geo_call_global_function_nodes(&gCurrentArea->graphNode->node, GEO_CONTEXT_AREA_LOAD);
+    struct Area *area = gCurrentArea = gAreas[index];
+    if (area->zone && area->zone->objects.size && !area->respawnBits) {
+        u32 count = area->zone->objects.size / sizeof(struct ZoneObject);
+        area->respawnBits = main_pool_alloc(count, MEMORY_POOL_LEFT);
+        bzero(area->respawnBits, count);
     }
+    main_pool_push_state();
+    gCurrAreaIndex = index;
+    gMarioState->area = area;
+    gObjectMemoryPool = mem_pool_init(OBJECT_MEMORY_POOL, MEMORY_POOL_LEFT);
+    if (area->zone && area->zone->modelBank.start) {
+        sLevelModelBank = get_segment_base_addr(SEGMENT_LEVEL_DATA);
+        load_segment_decompress(SEGMENT_LEVEL_DATA, area->zone->modelBank.start, area->zone->modelBank.end);
+    }
+    struct AllocOnlyPool *pool = alloc_only_pool_init(main_pool_available() - sizeof(*pool), MEMORY_POOL_LEFT);
+    area->graphNode = (struct GraphNodeRoot *) process_geo_layout(pool, area->layout);
+    alloc_only_pool_resize(pool, pool->usedSpace);
+    area->graphNode->areaIndex = index;
+    struct GraphNodeCamera *camera = (struct GraphNodeCamera *) area->graphNode->views[0];
+    area->camera = gCamera = camera ? camera->config.camera : NULL;
+    gMarioCurrentRoom = 0;
+    gTimeStopState = 0;
+    gWDWWaterLevelChanging = FALSE;
+    gMarioOnMerryGoRound = FALSE;
+    clear_mario_platform();
+    if (gCurrLevelNum == LEVEL_CCM && index == 2) gCCMEnteredSlide = TRUE;
+
+    if (area->zone) {
+        load_zone(area);
+    } else {
+        load_area_terrain(area->terrainData, NULL);
+    }
+    spawn_objects_from_info(area->objectSpawnInfos);
+    if (area->skyboxStart) {
+        sLevelSkybox = get_segment_base_addr(SEGMENT_SKYBOX);
+        load_segment_decompress(SEGMENT_SKYBOX, area->skyboxStart, area->skyboxEnd);
+    }
+    geo_call_global_function_nodes(&area->graphNode->node, GEO_CONTEXT_AREA_LOAD);
 }
 
 void unload_area(void) {
-    if (gCurrentArea != NULL) {
-        unload_objects_from_area(0, gCurrentArea->index);
-        geo_call_global_function_nodes(&gCurrentArea->graphNode->node, GEO_CONTEXT_AREA_UNLOAD);
+    struct Area *area = gCurrentArea;
+    if (!area) return;
+    TerrainData heights[ARRAY_COUNT(gEnvironmentLevels)];
+    s32 count = area->zone && gEnvironmentRegions ? gEnvironmentRegions->count : 0;
+    for (s32 i = 0; i < count; i++) heights[i] = gEnvironmentRegions->boxes[i].height;
 
-        gCurrentArea->flags = AREA_FLAG_UNLOAD;
-        gCurrentArea = NULL;
-        gWarpTransition.isActive = FALSE;
+    unload_objects_from_area(0, area->index);
+    geo_call_global_function_nodes(&area->graphNode->node, GEO_CONTEXT_AREA_UNLOAD);
+    geo_call_global_function_nodes(&area->graphNode->node, GEO_CONTEXT_AREA_INIT);
+    gMarioState->floor = gMarioState->ceil = NULL;
+    gMarioState->hasWall = FALSE;
+    gMarioState->heldObj = gMarioState->riddenObj = NULL;
+    gMarioState->interactObj = gMarioState->usedObj = NULL;
+    gMarioState->area = NULL;
+    gSecondCameraFocus = NULL;
+    gCutsceneFocus = NULL;
+    bzero(&sMarioGeometry, sizeof(sMarioGeometry));
+    if (gMarioObject) gMarioObject->oFloor = NULL;
+    clear_mario_platform();
+    gStaticSurfaceIndex = (struct SurfaceIndex){ 0 };
+    gDynamicSurfaceIndex = (struct SurfaceIndex){ 0 };
+    gEnvironmentRegions = NULL;
+    gObjectMemoryPool = NULL;
+    gZoneGravity = NULL;
+    sZoneGravityCount = 0;
+    // The preceding frame may still be drawing from these banks.
+    if (sLevelModelBank || sLevelSkybox) wait_for_gfx_task();
+    if (sLevelModelBank) {
+        set_segment_base_addr(SEGMENT_LEVEL_DATA, sLevelModelBank);
+        sLevelModelBank = NULL;
+    }
+    if (sLevelSkybox) {
+        set_segment_base_addr(SEGMENT_SKYBOX, sLevelSkybox);
+        sLevelSkybox = NULL;
+    }
+    area->flags = AREA_FLAG_UNLOAD;
+    area->graphNode = NULL;
+    area->camera = gCamera = NULL;
+    gCurrentArea = NULL;
+    gWarpTransition.isActive = FALSE;
+    main_pool_pop_state();
+
+    if (count) {
+        if (!area->waterHeights) area->waterHeights = main_pool_alloc(count * sizeof(*heights), MEMORY_POOL_LEFT);
+        bcopy(heights, area->waterHeights, count * sizeof(*heights));
     }
 }
 
@@ -269,13 +357,9 @@ void load_mario_area(void) {
     stop_sounds_in_continuous_banks();
     load_area(gMarioSpawnInfo->areaIndex);
 
-    if (gCurrentArea->index == gMarioSpawnInfo->areaIndex) {
+    if (gCurrentArea && gCurrentArea->index == gMarioSpawnInfo->areaIndex) {
         gCurrentArea->flags |= AREA_FLAG_LOAD;
-        spawn_objects_from_info(0, gMarioSpawnInfo);
-    }
-
-    if (gAreaSkyboxStart[gCurrAreaIndex - 1]) {
-        load_segment_decompress(SEGMENT_SKYBOX, gAreaSkyboxStart[gCurrAreaIndex - 1], gAreaSkyboxEnd[gCurrAreaIndex - 1]);
+        spawn_objects_from_info(gMarioSpawnInfo);
     }
 }
 
@@ -287,22 +371,6 @@ void unload_mario_area(void) {
         if (gCurrentArea->flags == AREA_FLAG_UNLOAD) {
             unload_area();
         }
-    }
-}
-
-void change_area(s32 index) {
-    s32 areaFlags = gCurrentArea->flags;
-
-    if (gCurrAreaIndex != index) {
-        unload_area();
-        load_area(index);
-
-        gCurrentArea->flags = areaFlags;
-        gMarioObject->oActiveParticleFlags = ACTIVE_PARTICLE_NONE;
-    }
-
-    if (areaFlags & AREA_FLAG_LOAD) {
-        gMarioObject->header.gfx.areaIndex = index, gMarioSpawnInfo->areaIndex = index;
     }
 }
 

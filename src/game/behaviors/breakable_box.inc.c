@@ -22,6 +22,18 @@ void breakable_box_init(void) {
     }
 }
 
+static struct Object *find_hidden_object_switch(void) {
+    if (BPARAM1 == 0) return cur_obj_nearest_object_with_behavior(bhvFloorSwitchHiddenObjects);
+
+    const BehaviorScript *behavior = segmented_to_virtual(bhvFloorSwitchHiddenObjects);
+    struct ObjectNode *list = &gObjectLists[OBJ_LIST_SURFACE];
+    for (struct ObjectNode *n = list->next; n != list; n = n->next) {
+        struct Object *obj = (struct Object *) n;
+        if (obj->behavior == behavior && GET_BPARAM1(obj->oBehParams) == BPARAM1) return obj;
+    }
+    return NULL;
+}
+
 void hidden_breakable_box_actions(void) {
     struct Object *switchObj;
     obj_set_hitbox(o, &sBreakableBoxHitbox);
@@ -34,7 +46,7 @@ void hidden_breakable_box_actions(void) {
                 breakable_box_init();
             }
             if (o->oHiddenObjectSwitchObj == NULL) {
-                o->oHiddenObjectSwitchObj = cur_obj_nearest_object_with_behavior(bhvFloorSwitchHiddenObjects);
+                o->oHiddenObjectSwitchObj = find_hidden_object_switch();
             }
             switchObj = o->oHiddenObjectSwitchObj;
             if ((switchObj != NULL) && (switchObj->oAction == PURPLE_SWITCH_ACT_TICKING)) {
@@ -74,7 +86,7 @@ void hidden_unbreakable_box_actions(void) {
             cur_obj_disable_rendering();
             cur_obj_become_intangible();
             if (o->oHiddenObjectSwitchObj == NULL) {
-                o->oHiddenObjectSwitchObj = cur_obj_nearest_object_with_behavior(bhvFloorSwitchHiddenObjects);
+                o->oHiddenObjectSwitchObj = find_hidden_object_switch();
             }
             switchObj = o->oHiddenObjectSwitchObj;
             if ((switchObj != NULL) && (switchObj->oAction == PURPLE_SWITCH_ACT_TICKING)) {

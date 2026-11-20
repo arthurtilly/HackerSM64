@@ -13,6 +13,7 @@
 #include "interaction.h"
 #include "level_table.h"
 #include "level_update.h"
+#include "levels/wdw/header.h"
 #include "main.h"
 #include "mario.h"
 #include "mario_actions_airborne.h"
@@ -499,6 +500,7 @@ u32 mario_get_terrain_sound_addend(struct MarioState *m) {
                     break;
             }
 
+            if (gCurrLevelNum == LEVEL_WDW && wdw_is_downtown(m->pos)) terrainType = TERRAIN_WATER;
             ret = sTerrainSounds[terrainType][floorSoundType] << 16;
         }
     }
@@ -1261,7 +1263,7 @@ void update_mario_geometry_inputs(struct MarioState *m) {
     struct SurfaceContact floor, ceil;
     resolve_mario_ground_walls(m);
     f32 floorHeight = find_actor_floor(m->marioObj, m->pos, 0.0f, &floor);
-    m->waterLevel = find_water_level(m->pos[0], m->pos[2]);
+    m->waterLevel = find_water_level(m->pos[0], m->pos[1], m->pos[2]);
     floorHeight = mario_floor_with_water(m, m->pos, m->waterLevel, floorHeight, &floor);
     set_mario_floor(m, &floor, floorHeight);
     f32 ceilHeight = find_actor_ceil(m->marioObj, m->pos, floorHeight, LEVEL_RAY_LENGTH, &ceil);
@@ -1812,7 +1814,7 @@ void init_mario(void) {
     gMarioState->riddenObj = NULL;
     gMarioState->usedObj = NULL;
 
-    gMarioState->waterLevel = find_water_level(gMarioSpawnInfo->startPos[0], gMarioSpawnInfo->startPos[2]);
+    gMarioState->waterLevel = find_water_level(gMarioSpawnInfo->startPos[0], gMarioSpawnInfo->startPos[1], gMarioSpawnInfo->startPos[2]);
 
     gMarioState->area = gCurrentArea;
     gMarioState->marioObj = gMarioObject;
@@ -1820,6 +1822,8 @@ void init_mario(void) {
     vec3s_copy(gMarioState->faceAngle, gMarioSpawnInfo->startAngle);
     vec3_zero(gMarioState->angleVel);
     vec3s_to_vec3f(gMarioState->pos, gMarioSpawnInfo->startPos);
+    vec3f_copy(&gMarioObject->oPosVec, gMarioState->pos);
+    apply_zone_gravity(gMarioObject);
     vec3f_copy(gMarioState->prevPos, gMarioState->pos);
     vec3_zero(gMarioState->vel);
     struct SurfaceContact floor;

@@ -79,7 +79,6 @@ extern s16 gDebugInfoOverwrite[][8];
 
 extern u32 gTimeStopState;
 extern struct Object gObjectPool[];
-extern struct Object gMacroObjectDefaultParent;
 extern struct ObjectNode *gObjectLists;
 extern struct ObjectNode gFreeObjectList;
 
@@ -98,28 +97,19 @@ extern struct MemoryPool *gObjectMemoryPool;
 
 extern s16 gCollisionFlags;
 
-extern TerrainData *gEnvironmentRegions;
+extern struct EnvironmentRegions *gEnvironmentRegions;
 extern s32 gEnvironmentLevels[20];
 
-/**
- * The maximum number of door/transition rooms that load two rooms of objects at once.
- */
-#define MAX_NUM_TRANSITION_ROOMS 60
-
-struct TransitionRoomData {
-    /*0x00*/ RoomData forwardRoom;
-    /*0x01*/ RoomData backwardRoom;
-}; /*0x02*/
-
-extern struct TransitionRoomData gDoorAdjacentRooms[MAX_NUM_TRANSITION_ROOMS];
-
+// The stock indoor geo layouts use floor tags 1..32 to select visible scenery.
+static inline u32 room_bit(s32 room) {
+    return (u32)(room - 1) < 32 ? 1U << (room - 1) : 0;
+}
+extern u32 gMarioVisibleRooms;
 extern s16 gMarioCurrentRoom;
 extern s16 gTHIWaterDrained;
 extern s16 gTTCSpeedSetting;
 extern s16 gMarioShotFromCannon;
 extern s16 gCCMEnteredSlide;
-extern s16 gNumRoomedObjectsInMarioRoom;
-extern s16 gNumRoomedObjectsNotInMarioRoom;
 extern s16 gWDWWaterLevelChanging;
 extern s16 gMarioOnMerryGoRound;
 
@@ -127,7 +117,9 @@ extern s16 gMarioOnMerryGoRound;
 void bhv_mario_update(void);
 void set_object_respawn_info_bits(struct Object *obj, u8 bits);
 void unload_objects_from_area(UNUSED s32 unused, s32 areaIndex);
-void spawn_objects_from_info(UNUSED s32 unused, struct SpawnInfo *spawnInfo);
+struct ZoneObject;
+void spawn_objects_from_info(struct SpawnInfo *spawnInfo);
+void spawn_zone_objects(const struct ZoneObject *objects, s32 count, u8 *respawnBits);
 void clear_objects(void);
 void clear_dynamic_surface_references(void);
 void update_objects(UNUSED s32 unused);

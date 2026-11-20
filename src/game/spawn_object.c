@@ -182,7 +182,6 @@ struct Object *allocate_object(struct ObjectNode *objList) {
     obj->gravityFrame = gQuatIdentity;
     obj->orientation = gQuatIdentity;
 
-    obj->respawnInfoType = RESPAWN_INFO_TYPE_NULL;
     obj->respawnInfo = NULL;
 
     obj->oDistanceToMario = 19000.0f;

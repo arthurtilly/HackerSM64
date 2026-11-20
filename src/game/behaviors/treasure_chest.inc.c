@@ -129,11 +129,11 @@ void bhv_treasure_chest_ship_loop(void) {
 
         case TREASURE_CHEST_ACT_REWARD:
             if (gEnvironmentRegions != NULL) {
-                gEnvironmentRegions[6] -= 5;
+                gEnvironmentRegions->boxes[0].height -= 5;
                 play_sound(SOUND_ENV_WATER_DRAIN, gGlobalSoundSource);
                 set_environmental_camera_shake(SHAKE_ENV_JRB_SHIP_DRAIN);
-                if (gEnvironmentRegions[6] < -335) {
-                    gEnvironmentRegions[6] = -335;
+                if (gEnvironmentRegions->boxes[0].height < -335) {
+                    gEnvironmentRegions->boxes[0].height = -335;
                     o->activeFlags = ACTIVE_FLAG_DEACTIVATED;
                 }
                 reset_rumble_timers_vibrate(2);

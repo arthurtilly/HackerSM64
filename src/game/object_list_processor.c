@@ -70,11 +70,6 @@ u32 gTimeStopState;
 struct Object gObjectPool[OBJECT_POOL_CAPACITY];
 
 /**
- * A special object whose purpose is to act as a parent for macro objects.
- */
-struct Object gMacroObjectDefaultParent;
-
-/**
  * A pointer to gObjectListArray.
  * Given an object list index idx, gObjectLists[idx] is the head of a doubly
  * linked list of all currently spawned objects in the list.
@@ -124,16 +119,14 @@ s16 gPrevFrameObjectCount;
 struct MemoryPool *gObjectMemoryPool;
 
 s16 gCollisionFlags = COLLISION_FLAGS_NONE;
-TerrainData *gEnvironmentRegions;
+struct EnvironmentRegions *gEnvironmentRegions;
 s32 gEnvironmentLevels[20];
-struct TransitionRoomData gDoorAdjacentRooms[MAX_NUM_TRANSITION_ROOMS];
+u32 gMarioVisibleRooms;
 s16 gMarioCurrentRoom;
 s16 gTHIWaterDrained;
 s16 gTTCSpeedSetting;
 s16 gMarioShotFromCannon;
 s16 gCCMEnteredSlide;
-s16 gNumRoomedObjectsInMarioRoom;
-s16 gNumRoomedObjectsNotInMarioRoom;
 s16 gWDWWaterLevelChanging;
 s16 gMarioOnMerryGoRound;
 
@@ -374,28 +367,8 @@ s32 unload_deactivated_objects_in_list(struct ObjectNode *objList) {
     return 0;
 }
 
-/**
- * OR the object's respawn info with bits << 8. If bits = 0xFF, this prevents
- * the object from respawning after leaving and re-entering the area.
- * For macro objects, respawnInfo points to the 16 bit entry in the macro object
- * list. For other objects, it points to the 32 bit behaviorArg in the
- * SpawnInfo.
- */
 void set_object_respawn_info_bits(struct Object *obj, u8 bits) {
-    u32 *info32;
-    u16 *info16;
-
-    switch (obj->respawnInfoType) {
-        case RESPAWN_INFO_TYPE_NORMAL:
-            info32 = (u32 *) obj->respawnInfo;
-            *info32 |= bits << 8;
-            break;
-
-        case RESPAWN_INFO_TYPE_MACRO_OBJECT:
-            info16 = (u16 *) obj->respawnInfo;
-            *info16 |= bits << 8;
-            break;
-    }
+    if (obj->respawnInfo) *obj->respawnInfo |= bits;
 }
 
 /**
@@ -423,68 +396,51 @@ void unload_objects_from_area(UNUSED s32 unused, s32 areaIndex) {
     }
 }
 
-/**
- * Spawn objects given a list of SpawnInfos. Called when loading an area.
- */
-void spawn_objects_from_info(UNUSED s32 unused, struct SpawnInfo *spawnInfo) {
-    gObjectLists = gObjectListArray;
-    gTimeStopState = 0;
+static void spawn_area_object(struct SpawnInfo *spawn, u8 *respawnBits) {
+    u32 params = spawn->behaviorArg | ((u32) *respawnBits << 8);
+    if (GET_BPARAM3(params) == RESPAWN_INFO_DONT_RESPAWN) return;
 
-    gWDWWaterLevelChanging = FALSE;
-    gMarioOnMerryGoRound = FALSE;
+    const BehaviorScript *script = segmented_to_virtual(spawn->behaviorScript);
+    struct Object *obj = create_object(script);
+    obj->oBehParams = params;
+    obj->oBehParams2ndByte = GET_BPARAM2(params);
+    obj->behavior = script;
+    obj->respawnInfo = respawnBits;
 
-    clear_mario_platform();
-
-    if (gCurrAreaIndex == 2) {
-        gCCMEnteredSlide |= 1;
+    if (script == segmented_to_virtual(bhvMario)) {
+        gMarioObject = obj;
+        geo_make_first_child(&obj->header.gfx.node);
     }
 
-    while (spawnInfo != NULL) {
-        struct Object *object;
-        const BehaviorScript *script;
+    geo_obj_init_spawninfo(&obj->header.gfx, spawn);
+    vec3s_to_vec3f(&obj->oPosVec, spawn->startPos);
+    vec3s_to_vec3i(&obj->oFaceAngleVec, spawn->startAngle);
+    vec3s_to_vec3i(&obj->oMoveAngleVec, spawn->startAngle);
+    if (gZoneGravity) apply_zone_gravity(obj);
+    struct SurfaceContact floor;
+    obj->oFloorHeight = find_actor_floor(obj, &obj->oPosVec, 0.0f, &floor);
+    obj->oFloor = floor.surface;
+}
 
-        script = segmented_to_virtual(spawnInfo->behaviorScript);
+void spawn_objects_from_info(struct SpawnInfo *spawn) {
+    for (; spawn != NULL; spawn = spawn->next) {
+        spawn_area_object(spawn, &spawn->respawnBits);
+    }
+}
 
-        // If the object was previously killed/collected, don't respawn it
-        if ((spawnInfo->behaviorArg & (RESPAWN_INFO_DONT_RESPAWN << 8))
-            != (RESPAWN_INFO_DONT_RESPAWN << 8)) {
-            object = create_object(script);
-
-            // Behavior parameters are often treated as four separate bytes, but
-            // are stored as an s32.
-            object->oBehParams = spawnInfo->behaviorArg;
-            // The second byte of the behavior parameters is copied over to a special field
-            // as it is the most frequently used by objects.
-            object->oBehParams2ndByte = GET_BPARAM2(spawnInfo->behaviorArg);
-
-            object->behavior = script;
-            object->unused1 = 0;
-
-            // Record death/collection in the SpawnInfo
-            object->respawnInfoType = RESPAWN_INFO_TYPE_NORMAL;
-            object->respawnInfo = &spawnInfo->behaviorArg;
-
-            // Usually this checks if bparam4 is 1 to decide if this is mario
-            // This change allows any object to use that param
-            if (object->behavior == segmented_to_virtual(bhvMario)) {
-                gMarioObject = object;
-                geo_make_first_child(&object->header.gfx.node);
-            }
-
-            geo_obj_init_spawninfo(&object->header.gfx, spawnInfo);
-
-            vec3s_to_vec3f(&object->oPosVec, spawnInfo->startPos);
-
-            vec3s_to_vec3i(&object->oFaceAngleVec, spawnInfo->startAngle);
-
-            vec3s_to_vec3i(&object->oMoveAngleVec, spawnInfo->startAngle);
-
-            struct SurfaceContact floor;
-            object->oFloorHeight = find_actor_floor(object, &object->oPosVec, 0.0f, &floor);
-            object->oFloor = floor.surface;
-        }
-
-        spawnInfo = spawnInfo->next;
+void spawn_zone_objects(const struct ZoneObject *objects, s32 count, u8 *respawnBits) {
+    struct SpawnInfo spawn;
+    spawn.areaIndex = spawn.activeAreaIndex = gCurrAreaIndex;
+    u32 act = gCurrActNum > 0 && gCurrActNum <= 8 ? (1U << (gCurrActNum - 1)) : 0;
+    while (count--) {
+        const struct ZoneObject *entry = &objects[count];
+        if (!(entry->acts & act)) continue;
+        vec3s_copy(spawn.startPos, entry->pos);
+        vec3s_copy(spawn.startAngle, entry->angle);
+        spawn.model = gLoadedGraphNodes[entry->model];
+        spawn.behaviorArg = entry->params;
+        spawn.behaviorScript = entry->behavior;
+        spawn_area_object(&spawn, &respawnBits[count]);
     }
 }
 
@@ -499,8 +455,6 @@ void clear_objects(void) {
     gMarioObject = NULL;
     gMarioCurrentRoom = 0;
 
-    bzero(gDoorAdjacentRooms, sizeof(gDoorAdjacentRooms));
-
     debug_unknown_level_select_check();
 
     init_free_object_list();
@@ -508,10 +462,10 @@ void clear_objects(void) {
 
     for (i = 0; i < OBJECT_POOL_CAPACITY; i++) {
         gObjectPool[i].activeFlags = ACTIVE_FLAG_DEACTIVATED;
+        gObjectPool[i].oFloor = NULL;
         geo_reset_object_node(&gObjectPool[i].header.gfx);
     }
 
-    gObjectMemoryPool = mem_pool_init(OBJECT_MEMORY_POOL, MEMORY_POOL_LEFT);
     gObjectLists = gObjectListArray;
 
     clear_dynamic_surfaces();
@@ -614,8 +568,6 @@ void update_objects(UNUSED s32 unused) {
 
     gTimeStopState &= ~TIME_STOP_MARIO_OPENED_DOOR;
 
-    gNumRoomedObjectsInMarioRoom = 0;
-    gNumRoomedObjectsNotInMarioRoom = 0;
     gCollisionFlags &= ~COLLISION_FLAG_CAMERA;
 
     reset_debug_objectinfo();

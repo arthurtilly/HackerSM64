@@ -4,19 +4,11 @@
 #include "types.h"
 #include "game/moving_texture.h"
 
+extern const struct LevelZone lll_zone_1;
+extern const struct LevelZone lll_zone_2;
+
 // geo
-extern const GeoLayout lll_geo_0009E0[];
-extern const GeoLayout lll_geo_0009F8[];
-extern const GeoLayout lll_geo_000A10[];
-extern const GeoLayout lll_geo_000A28[];
-extern const GeoLayout lll_geo_000A40[];
-extern const GeoLayout lll_geo_000A60[];
 extern const GeoLayout lll_geo_000A78[];
-extern const GeoLayout lll_geo_000A90[];
-extern const GeoLayout lll_geo_000AA8[];
-extern const GeoLayout lll_geo_000AC0[];
-extern const GeoLayout lll_geo_000AD8[];
-extern const GeoLayout lll_geo_000AF0[];
 extern const GeoLayout lll_geo_000B08[];
 extern const GeoLayout lll_geo_000B20[];
 extern const GeoLayout lll_geo_000B38[];
@@ -93,8 +85,6 @@ extern const Gfx lll_seg7_dl_bowser_puzzle_piece_14[];
 extern const Gfx lll_seg7_dl_bowser_puzzle_piece_shadow[];
 extern const Gfx lll_seg7_dl_0701A878[];
 extern const Gfx lll_seg7_dl_0701AD70[];
-extern const Collision lll_seg7_area_1_collision[];
-extern const MacroObject lll_seg7_area_1_macro_objs[];
 extern const Collision lll_seg7_collision_octagonal_moving_platform[];
 extern const Collision lll_seg7_collision_drawbridge[];
 extern const Collision lll_seg7_collision_rotating_fire_bars[];
@@ -114,8 +104,6 @@ extern const Gfx lll_seg7_dl_070255D8[];
 extern const Gfx lll_seg7_dl_07025A48[];
 extern const Gfx lll_seg7_dl_07025BD8[];
 extern const Gfx lll_seg7_dl_07025EC0[];
-extern const Collision lll_seg7_area_2_collision[];
-extern const MacroObject lll_seg7_area_2_macro_objs[];
 extern const Collision lll_seg7_collision_falling_wall[];
 extern const Trajectory lll_seg7_trajectory_0702856C[];
 extern const Trajectory lll_seg7_trajectory_07028660[];

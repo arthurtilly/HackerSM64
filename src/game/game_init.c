@@ -75,8 +75,6 @@ struct DmaHandlerList gDemoInputsBuf;
 
 // General timer that runs as the game starts
 u32 gGlobalTimer = 0;
-u8 *gAreaSkyboxStart[AREA_COUNT];
-u8 *gAreaSkyboxEnd[AREA_COUNT];
 
 // Framebuffer rendering values (max 3)
 u16 sRenderedFramebuffer = 0;
@@ -431,6 +429,12 @@ static void check_fbe(s32 frameIndex) {
     }
 }
 
+void wait_for_gfx_task(void) {
+    OSMesg message;
+    osRecvMesg(&gGfxVblankQueue, &message, OS_MESG_BLOCK);
+    osSendMesg(&gGfxVblankQueue, message, OS_MESG_BLOCK);
+}
+
 /**
  * Initial settings for the first rendered frame.
  */
@@ -454,11 +458,8 @@ void render_init(void) {
         exec_display_list(&gGfxPool->spTask);
 
         // Wait for frame rendering to complete to prevent race condition with FBE check
-        osRecvMesg(&gGfxVblankQueue, &gMainReceivedMesg, OS_MESG_BLOCK);
+        wait_for_gfx_task();
         check_fbe(1);
-
-        // Send message back to queue to prevent locking up
-        osSendMesg(&gGfxVblankQueue, gMainReceivedMesg, OS_MESG_BLOCK);
     }
 
     // Skip incrementing the initial framebuffer index on certain emulators so that they display immediately as the Gfx task finishes

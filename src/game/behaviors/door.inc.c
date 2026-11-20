@@ -89,50 +89,17 @@ void bhv_door_loop(void) {
 }
 
 void bhv_door_init(void) {
-    const f32 checkDist = 200.0f;
-
-    f32 x = o->oPosX;
-    f32 y = o->oPosY;
-    f32 z = o->oPosZ;
-
-    o->oDoorSelfRoom = get_room_at_pos(x, y, z);
-
-    x = o->oPosX + (sins(o->oMoveAngleYaw) *  checkDist);
-    z = o->oPosZ + (coss(o->oMoveAngleYaw) *  checkDist);
-
-    o->oDoorForwardRoom = get_room_at_pos(x, y, z);
-
-    x = o->oPosX + (sins(o->oMoveAngleYaw) * -checkDist);
-    z = o->oPosZ + (coss(o->oMoveAngleYaw) * -checkDist);
-
-    o->oDoorBackwardRoom = get_room_at_pos(x, y, z);
-
-    if (
-        // Ensure the room number is in bounds.
-        o->oDoorSelfRoom > 0 && o->oDoorSelfRoom < ARRAY_COUNT(gDoorAdjacentRooms)
-        // Only set gDoorAdjacentRooms for transition rooms.
-        && o->oDoorSelfRoom    != o->oDoorForwardRoom
-        && o->oDoorSelfRoom    != o->oDoorBackwardRoom
-        && o->oDoorForwardRoom != o->oDoorBackwardRoom
-    ) {
-        gDoorAdjacentRooms[o->oDoorSelfRoom].forwardRoom  = o->oDoorForwardRoom;
-        gDoorAdjacentRooms[o->oDoorSelfRoom].backwardRoom = o->oDoorBackwardRoom;
-    }
+    if (!gCurrentArea->zone || !gCurrentArea->zone->surfaceRooms.size) return;
+    f32 dx = 200.0f * sins(o->oMoveAngleYaw);
+    f32 dz = 200.0f * coss(o->oMoveAngleYaw);
+    s32 room = get_room_at_pos(o->oPosX, o->oPosY, o->oPosZ);
+    s32 front = get_room_at_pos(o->oPosX + dx, o->oPosY, o->oPosZ + dz);
+    s32 back = get_room_at_pos(o->oPosX - dx, o->oPosY, o->oPosZ - dz);
+    o->oDoorRooms = room_bit(room) | room_bit(front) | room_bit(back);
+    if (front != back && room != front && room != back) o->oDoorTransitionRoom = room;
 }
 
 void bhv_door_rendering_loop(void) {
-    struct TransitionRoomData* transitionRoom = &gDoorAdjacentRooms[gMarioCurrentRoom];
-
-    o->oDoorIsRendering = (
-        gMarioCurrentRoom            == 0                    || // Mario is in the "global" room.
-        gMarioCurrentRoom            == o->oDoorSelfRoom     || // Mario is in the same room as the door.
-        gMarioCurrentRoom            == o->oDoorForwardRoom  || // Mario is in the door's  forward room.
-        gMarioCurrentRoom            == o->oDoorBackwardRoom || // Mario is in the door's backward room.
-        transitionRoom->forwardRoom  == o->oDoorForwardRoom  || // The transition room's  forward room is in the same room as this door's  forward room.
-        transitionRoom->forwardRoom  == o->oDoorBackwardRoom || // The transition room's  forward room is in the same room as this door's backward room.
-        transitionRoom->backwardRoom == o->oDoorForwardRoom  || // The transition room's backward room is in the same room as this door's  forward room.
-        transitionRoom->backwardRoom == o->oDoorBackwardRoom    // The transition room's backward room is in the same room as this door's backward room.
-    );
-
-    COND_BIT(o->oDoorIsRendering, o->header.gfx.node.flags, GRAPH_RENDER_ACTIVE);
+    COND_BIT(gMarioCurrentRoom == 0 || (o->oDoorRooms & gMarioVisibleRooms),
+             o->header.gfx.node.flags, GRAPH_RENDER_ACTIVE);
 }

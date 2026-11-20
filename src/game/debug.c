@@ -161,7 +161,7 @@ void print_mapinfo(void) {
 
     angY = gCurrentObject->oMoveAngleYaw / 182.044000;
     bgY = find_floor(gCurrentObject->oPosX, gCurrentObject->oPosY, gCurrentObject->oPosZ, &pfloor);
-    water = find_water_level(gCurrentObject->oPosX, gCurrentObject->oPosZ);
+    water = find_water_level(gCurrentObject->oPosX, gCurrentObject->oPosY, gCurrentObject->oPosZ);
 
     print_debug_top_down_normal("mapinfo", 0);
 #ifndef VERSION_EU

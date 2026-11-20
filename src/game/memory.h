@@ -48,6 +48,7 @@ void *segmented_to_virtual(const void *addr);
 void *virtual_to_segmented(u32 segment, const void *addr);
 void move_segment_table_to_dmem(void);
 
+void dma_read(u8 *dest, u8 *srcStart, u8 *srcEnd);
 void main_pool_init(void *start, void *end);
 void *main_pool_alloc(u32 size, u32 side);
 u32 main_pool_free(void *addr);

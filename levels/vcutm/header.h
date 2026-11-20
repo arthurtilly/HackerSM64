@@ -3,6 +3,8 @@
 
 #include "types.h"
 
+extern const struct LevelZone vcutm_zone_1;
+
 // geo
 extern const GeoLayout vcutm_geo_0001F0[];
 extern const GeoLayout vcutm_geo_000208[];
@@ -13,8 +15,6 @@ extern const Gfx vcutm_seg7_dl_070080D0[];
 extern const Gfx vcutm_seg7_dl_07008E10[];
 extern const Gfx vcutm_seg7_dl_070093E8[];
 extern const Gfx vcutm_seg7_dl_070096E0[];
-extern const Collision vcutm_seg7_collision[];
-extern const MacroObject vcutm_seg7_macro_objs[];
 extern const Collision vcutm_seg7_collision_0700AC44[];
 
 // script

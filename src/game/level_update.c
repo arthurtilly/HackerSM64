@@ -6,7 +6,6 @@
 #include "audio/external.h"
 #include "audio/synthesis.h"
 #include "debugger/assert.h"
-#include "level_update.h"
 #include "game_init.h"
 #include "level_update.h"
 #include "main.h"
@@ -124,7 +123,7 @@ struct CreditsEntry sCreditsSequence[] = {
     { LEVEL_RR, 1, 33, 64, { 1565, 1024, -148 }, credits16 },
     { LEVEL_SA, 1, 1, 24, { -1050, -1330, -1559 }, credits17 },
     { LEVEL_COTMC, 1, 49, -16, { -254, 415, -6045 }, credits18 },
-    { LEVEL_DDD, 2, -111, -64, { 3948, 1185, -104 }, credits19 },
+    { LEVEL_DDD, 1, -111, -64, { 12140, 1185, -104 }, credits19 },
     { LEVEL_CCM, 1, 33, 31, { 3169, -4607, 5240 }, credits20 },
     { LEVEL_CASTLE_GROUNDS, 1, 1, -128, { 0, 906, -1200 }, NULL },
     { LEVEL_NONE, 0, 1, 0, { 0, 0, 0 }, NULL },
@@ -251,15 +250,6 @@ void load_level_init_text(u32 arg) {
     }
 }
 
-void init_door_warp(struct SpawnInfo *spawnInfo, u32 warpDestFlags) {
-    if (warpDestFlags & WARP_FLAG_DOOR_FLIP_MARIO) {
-        spawnInfo->startAngle[1] += 0x8000;
-    }
-
-    spawnInfo->startPos[0] += 300.0f * sins(spawnInfo->startAngle[1]);
-    spawnInfo->startPos[2] += 300.0f * coss(spawnInfo->startAngle[1]);
-}
-
 void set_mario_initial_cap_powerup(struct MarioState *m) {
     u32 capCourseIndex = gCurrCourseNum - COURSE_CAP_COURSES;
 
@@ -356,21 +346,22 @@ void init_mario_after_warp(void) {
     u32 marioSpawnType = get_mario_spawn_type(object);
 
     if (gMarioState->action != ACT_UNINITIALIZED) {
-        gPlayerSpawnInfos[0].startPos[0] = (s16) object->oPosX;
-        gPlayerSpawnInfos[0].startPos[1] = (s16) object->oPosY;
-        gPlayerSpawnInfos[0].startPos[2] = (s16) object->oPosZ;
-
-        gPlayerSpawnInfos[0].startAngle[0] = 0;
-        gPlayerSpawnInfos[0].startAngle[1] = object->oMoveAngleYaw;
-        gPlayerSpawnInfos[0].startAngle[2] = 0;
-        
-        struct Surface *floor;
-        f32 floorHeight = find_floor(object->oPosX, object->oPosY, object->oPosZ, &floor);
-        vec3f_set(gMarioState->lastSafePos, object->oPosX, floor != NULL ? floorHeight : object->oPosY, object->oPosZ);
-
+        s16 yaw = object->oMoveAngleYaw;
+        Vec3f pos;
+        vec3_copy(pos, &object->oPosVec);
+        vec3_copy(gMarioState->lastSafePos, pos);
+        struct SurfaceContact floor;
+        f32 height = find_actor_floor(object, pos, 0, &floor);
+        if (floor.surface) obj_set_height(object, gMarioState->lastSafePos, height);
         if (marioSpawnType == MARIO_SPAWN_DOOR_WARP) {
-            init_door_warp(&gPlayerSpawnInfos[0], sWarpDest.arg);
+            if (sWarpDest.arg & WARP_FLAG_DOOR_FLIP_MARIO) yaw += 0x8000;
+            Vec3f forward;
+            obj_yaw_direction(object, forward, yaw);
+            vec3_scale(forward, 300.0f);
+            vec3_add(pos, forward);
         }
+        vec3f_to_vec3s(gPlayerSpawnInfos[0].startPos, pos);
+        vec3s_set(gPlayerSpawnInfos[0].startAngle, 0, yaw, 0);
 
         if (sWarpDest.type == WARP_TYPE_CHANGE_LEVEL || sWarpDest.type == WARP_TYPE_CHANGE_AREA) {
             gPlayerSpawnInfos[0].areaIndex = sWarpDest.areaIdx;
@@ -378,6 +369,7 @@ void init_mario_after_warp(void) {
         }
 
         init_mario();
+        gMarioState->faceAngle[1] = obj_yaw_in_frame(gMarioObject, object, yaw);
         set_mario_initial_action(gMarioState, marioSpawnType, sWarpDest.arg);
 
         gMarioState->interactObj = object;
@@ -527,53 +519,21 @@ void warp_credits(void) {
     }
 }
 
-void check_instant_warp(void) {
-    s16 cameraAngle;
-    struct Surface *floor;
+#ifndef UNLOCK_ALL
+static void loop_endless_stairs(struct MarioState *m) {
+    if (gCurrLevelNum != LEVEL_CASTLE || gCurrAreaIndex != 2 || m->numStars >= 70
+        || m->floor == NULL || m->floor->type != SURFACE_ENDLESS_STAIRS) return;
 
-#ifdef ENABLE_VANILLA_LEVEL_SPECIFIC_CHECKS
- #ifdef UNLOCK_ALL
-    if (gCurrLevelNum == LEVEL_CASTLE) {
- #else // !UNLOCK_ALL
-    if (gCurrLevelNum == LEVEL_CASTLE
-        && save_file_get_total_star_count(gCurrSaveFileNum - 1, COURSE_MIN - 1, COURSE_MAX - 1) >= 70) {
- #endif // !UNLOCK_ALL
-        return;
-    }
-#endif // ENABLE_VANILLA_LEVEL_SPECIFIC_CHECKS
-
-    if ((floor = gMarioState->floor) != NULL) {
-        s32 index = floor->type - SURFACE_INSTANT_WARP_1B;
-        if (index >= INSTANT_WARP_INDEX_START && index < INSTANT_WARP_INDEX_STOP
-            && gCurrentArea->instantWarps != NULL) {
-            struct InstantWarp *warp = &gCurrentArea->instantWarps[index];
-
-            if (warp->id != 0) {
-                gMarioState->pos[0] += warp->displacement[0];
-                gMarioState->pos[1] += warp->displacement[1];
-                gMarioState->pos[2] += warp->displacement[2];
-
-                gMarioState->marioObj->oPosX = gMarioState->pos[0];
-                gMarioState->marioObj->oPosY = gMarioState->pos[1];
-                gMarioState->marioObj->oPosZ = gMarioState->pos[2];
-
-                // Fix instant warp offset not working when warping across different areas
-                gMarioObject->header.gfx.pos[0] = gMarioState->pos[0];
-                gMarioObject->header.gfx.pos[1] = gMarioState->pos[1];
-                gMarioObject->header.gfx.pos[2] = gMarioState->pos[2];
-
-                cameraAngle = gMarioState->area->camera->yaw;
-
-                change_area(warp->area);
-                gMarioState->area = gCurrentArea;
-
-                warp_camera(warp->displacement[0], warp->displacement[1], warp->displacement[2]);
-
-                gMarioState->area->camera->yaw = cameraAngle;
-            }
-        }
-    }
+    Vec3f step = { 0, -205, 410 };
+    vec3f_add(m->pos, step);
+    vec3f_add(m->prevPos, step);
+    vec3f_add(m->lastSafePos, step);
+    m->peakHeight += step[1];
+    vec3f_copy(&m->marioObj->oPosVec, m->pos);
+    vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
+    offset_camera(step);
 }
+#endif
 
 s16 music_unchanged_through_warp(s16 arg) {
     struct ObjectWarpNode *warpNode = area_get_warp_node(arg);
@@ -594,14 +554,15 @@ s16 music_unchanged_through_warp(s16 arg) {
         }
     } else {
 #endif
-        u16 destParam1 = gAreas[destArea].musicParam;
-        u16 destParam2 = gAreas[destArea].musicParam2;
+        if (levelNum != gCurrLevelNum || (u32) destArea >= AREA_COUNT || !gAreas[destArea]) return FALSE;
+        u16 destParam1 = gAreas[destArea]->musicParam;
+        u16 destParam2 = gAreas[destArea]->musicParam2;
 #ifdef BETTER_REVERB
-        u16 destParam3 = gAreas[destArea].betterReverbPreset;
-        unchanged = levelNum == gCurrLevelNum && destParam1 == gCurrentArea->musicParam
+        u16 destParam3 = gAreas[destArea]->betterReverbPreset;
+        unchanged = destParam1 == gCurrentArea->musicParam
                && destParam2 == gCurrentArea->musicParam2 && destParam3 == gCurrentArea->betterReverbPreset;
 #else
-        unchanged = levelNum == gCurrLevelNum && destParam1 == gCurrentArea->musicParam
+        unchanged = destParam1 == gCurrentArea->musicParam
                && destParam2 == gCurrentArea->musicParam2;
 #endif
 
@@ -1002,7 +963,9 @@ s32 play_mode_normal(void) {
 #endif
 
     warp_area();
-    check_instant_warp();
+#ifndef UNLOCK_ALL
+    loop_endless_stairs(gMarioState);
+#endif
 
 #ifdef PUPPYPRINT_DEBUG
 #ifdef BETTER_REVERB

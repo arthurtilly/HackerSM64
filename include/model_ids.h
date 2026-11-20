@@ -8,29 +8,6 @@
 #define MODEL_MARIO                            0x01        // mario_geo
 #define MODEL_LUIGI                            0x02        // unused
 
-/* Various static level geometry, the geo layout differs but terrain object presets treat them the same.*/
-
-#define MODEL_LEVEL_GEOMETRY_03                0x03
-#define MODEL_LEVEL_GEOMETRY_04                0x04
-#define MODEL_LEVEL_GEOMETRY_05                0x05
-#define MODEL_LEVEL_GEOMETRY_06                0x06
-#define MODEL_LEVEL_GEOMETRY_07                0x07
-#define MODEL_LEVEL_GEOMETRY_08                0x08
-#define MODEL_LEVEL_GEOMETRY_09                0x09
-#define MODEL_LEVEL_GEOMETRY_0A                0x0A
-#define MODEL_LEVEL_GEOMETRY_0B                0x0B
-#define MODEL_LEVEL_GEOMETRY_0C                0x0C
-#define MODEL_LEVEL_GEOMETRY_0D                0x0D
-#define MODEL_LEVEL_GEOMETRY_0E                0x0E
-#define MODEL_LEVEL_GEOMETRY_0F                0x0F
-#define MODEL_LEVEL_GEOMETRY_10                0x10
-#define MODEL_LEVEL_GEOMETRY_11                0x11
-#define MODEL_LEVEL_GEOMETRY_12                0x12
-#define MODEL_LEVEL_GEOMETRY_13                0x13
-#define MODEL_LEVEL_GEOMETRY_14                0x14
-#define MODEL_LEVEL_GEOMETRY_15                0x15
-#define MODEL_LEVEL_GEOMETRY_16                0x16
-
 #define MODEL_BOB_BUBBLY_TREE                  0x17        // bubbly_tree_geo
 #define MODEL_WDW_BUBBLY_TREE                  0x17        // bubbly_tree_geo
 #define MODEL_CASTLE_GROUNDS_BUBBLY_TREE       0x17        // bubbly_tree_geo
@@ -39,30 +16,22 @@
 #define MODEL_COURTYARD_SPIKY_TREE             0x18        // spiky_tree_geo
 #define MODEL_CCM_SNOW_TREE                    0x19        // snow_tree_geo
 #define MODEL_SL_SNOW_TREE                     0x19        // snow_tree_geo
-#define MODEL_UNKNOWN_TREE_1A                  0x1A        // referenced in special presets, undefined
 #define MODEL_SSL_PALM_TREE                    0x1B        // palm_tree_geo
-#define MODEL_CASTLE_CASTLE_DOOR_UNUSED        0x1C        // castle_door_geo - unused, original id
-#define MODEL_CASTLE_WOODEN_DOOR_UNUSED        0x1D        // wooden_door_geo - unused, original id
 #define MODEL_BBH_HAUNTED_DOOR                 0x1D        // haunted_door_geo
 #define MODEL_HMC_WOODEN_DOOR                  0x1D        // wooden_door_geo
-#define MODEL_UNKNOWN_DOOR_1E                  0x1E        // referenced in special presets, undefined
 #define MODEL_HMC_METAL_DOOR                   0x1F        // metal_door_geo
 #define MODEL_HMC_HAZY_MAZE_DOOR               0x20        // hazy_maze_door_geo
-#define MODEL_UNKNOWN_DOOR_21                  0x21        // referenced in special presets, undefined
 #define MODEL_CASTLE_DOOR_0_STARS              0x22        // castle_door_0_star_geo
 #define MODEL_CASTLE_DOOR_1_STAR               0x23        // castle_door_1_star_geo
 #define MODEL_CASTLE_DOOR_3_STARS              0x24        // castle_door_3_stars_geo
 #define MODEL_CASTLE_KEY_DOOR                  0x25        // key_door_geo
-#define MODEL_CASTLE_CASTLE_DOOR               0x26        // castle_door_geo - used duplicate
-#define MODEL_CASTLE_GROUNDS_CASTLE_DOOR       0x26        // castle_door_geo - used duplicate
+#define MODEL_CASTLE_CASTLE_DOOR               0x26        // castle_door_geo
+#define MODEL_CASTLE_GROUNDS_CASTLE_DOOR       0x26        // castle_door_geo
 #define MODEL_CASTLE_WOODEN_DOOR               0x27        // wooden_door_geo
 #define MODEL_COURTYARD_WOODEN_DOOR            0x27        // wooden_door_geo
 #define MODEL_CCM_CABIN_DOOR                   0x27        // cabin_door_geo
-#define MODEL_UNKNOWN_DOOR_28                  0x28        // referenced in special presets, undefined
 #define MODEL_CASTLE_METAL_DOOR                0x29        // metal_door_geo
 #define MODEL_CASTLE_GROUNDS_METAL_DOOR        0x29        // metal_door_geo
-#define MODEL_UNKNOWN_DOOR_2A                  0x2A        // referenced in special presets, undefined
-#define MODEL_UNKNOWN_DOOR_2B                  0x2B        // referenced in special presets, undefined
 #define MODEL_WF_TOWER_TRAPEZOID_PLATORM       0x2C        // wf_geo_000AF8 - unused
 #define MODEL_WF_TOWER_SQUARE_PLATORM          0x2D        // wf_geo_000B10
 #define MODEL_WF_TOWER_SQUARE_PLATORM_UNUSED   0x2E        // wf_geo_000B38 - unused & duplicated
@@ -140,6 +109,7 @@
 #define MODEL_JRB_FLOATING_PLATFORM               0x3F        // jrb_geo_000948
 
 // thi
+#define MODEL_THI_WARP_PIPE                       0x16        // warp_pipe_geo
 #define MODEL_THI_HUGE_ISLAND_TOP                 0x36        // thi_geo_0005B0
 #define MODEL_THI_TINY_ISLAND_TOP                 0x37        // thi_geo_0005C8
 
@@ -179,8 +149,10 @@
 #define MODEL_RR_TRICKY_TRIANGLES_FRAME4          0x45        // rr_geo_0009B8
 
 // castle grounds
+#define MODEL_CASTLE_GROUNDS_WARP_PIPE            0x16        // warp_pipe_geo
 
 // bitdw
+#define MODEL_BITDW_WARP_PIPE                     0x12        // warp_pipe_geo
 #define MODEL_BITDW_SQUARE_PLATFORM               0x36        // geo_bitdw_000558
 #define MODEL_BITDW_SEESAW_PLATFORM               0x37        // geo_bitdw_000540
 #define MODEL_BITDW_SLIDING_PLATFORM              0x38        // geo_bitdw_000528
@@ -193,6 +165,7 @@
 #define MODEL_BITDW_STAIRCASE                     0x3F        // geo_bitdw_000600
 
 // vcutm
+#define MODEL_VCUTM_WARP_PIPE                     0x16        // warp_pipe_geo
 #define MODEL_VCUTM_SEESAW_PLATFORM               0x36        // vcutm_geo_0001F0
 
 // bitfs
@@ -228,6 +201,7 @@
 #define MODEL_BITS_WARP_PIPE                      0x49        // warp_pipe_geo
 
 // lll
+#define MODEL_LLL_ROTATING_HEXAGONAL_PLATFORM     0x09        // lll_geo_000A78
 #define MODEL_LLL_DRAWBRIDGE_PART                 0x38        // lll_geo_000B20
 #define MODEL_LLL_ROTATING_BLOCK_FIRE_BARS        0x3A        // lll_geo_000B38
 #define MODEL_LLL_ROTATING_HEXAGONAL_RING         0x3E        // lll_geo_000BB0
@@ -263,6 +237,10 @@
 #define MODEL_DDD_POLE                            0x38        // ddd_geo_000450
 
 // wf
+#define MODEL_WF_TOWER                            0x08        // wf_geo_0008A8
+#define MODEL_WF_BULLET_BILL_CANNON               0x09        // wf_geo_0008E8
+#define MODEL_WF_GIANT_POLE                       0x0D        // wf_geo_000AE0
+#define MODEL_WF_ROTATING_PLATFORM                0x10        // wf_geo_0009B8
 #define MODEL_WF_BREAKABLE_WALL_RIGHT             0x36        // wf_geo_000B78
 #define MODEL_WF_BREAKABLE_WALL_LEFT              0x37        // wf_geo_000B90
 #define MODEL_WF_KICKABLE_BOARD                   0x38        // wf_geo_000BA8
@@ -304,10 +282,6 @@
 // ttm
 #define MODEL_TTM_ROLLING_LOG                     0x35        // ttm_geo_000730
 #define MODEL_TTM_STAR_CAGE                       0x36        // ttm_geo_000710
-#define MODEL_TTM_BLUE_SMILEY                     0x37        // ttm_geo_000D14
-#define MODEL_TTM_YELLOW_SMILEY                   0x38        // ttm_geo_000D4C
-#define MODEL_TTM_STAR_SMILEY                     0x39        // ttm_geo_000D84
-#define MODEL_TTM_MOON_SMILEY                     0x3A        // ttm_geo_000DBC
 
 // actor model IDs
 
@@ -383,10 +357,6 @@
 #define MODEL_WIGGLER_BODY                0x58        // wiggler_body_geo
 #define MODEL_BUBBA                       0x59        // bubba_geo
 
-// referenced in macro presets. Unknown usage.
-#define MODEL_UNKNOWN_54                  0x54
-#define MODEL_UNKNOWN_58                  0x58
-
 // second set of actor bins, (0x64-0x73)
 // group 12
 #define MODEL_BOWSER                      0x64        // bowser_geo
@@ -441,7 +411,6 @@
 #define MODEL_STAR                        0x7A        // star_geo
 #define MODEL_TTM_SLIDE_EXIT_PODIUM       0x7B        // ttm_geo_000DF4
 #define MODEL_WOODEN_SIGNPOST             0x7C        // wooden_signpost_geo
-#define MODEL_UNKNOWN_7D                  0x7D        // referenced in macro presets. Unknown usage
 // find me
 #define MODEL_CANNON_BARREL               0x7F        // cannon_barrel_geo
 #define MODEL_CANNON_BASE                 0x80        // cannon_base_geo
@@ -489,7 +458,6 @@
 // find me
 #define MODEL_PURPLE_MARBLE               0xAA        // purple_marble_geo
 // find me
-#define MODEL_UNKNOWN_AC                  0xAC        // according to an special preset, it was the original id of the castle floor trap
 #define MODEL_WF_SLIDING_PLATFORM         0xAD        // wf_geo_000A98
 #define MODEL_WF_SMALL_BOMP               0xAE        // wf_geo_000A00
 #define MODEL_WF_ROTATING_WOODEN_PLATFORM 0xAF        // wf_geo_000A58
@@ -502,7 +470,6 @@
 #define MODEL_TRAMPOLINE                  0xB5        // springboard_top_geo (unused)
 #define MODEL_TRAMPOLINE_CENTER           0xB6        // springboard_spring_geo (unused)
 #define MODEL_TRAMPOLINE_BASE             0xB7        // springboard_bottom_geo (unused)
-#define MODEL_UNKNOWN_B8                  0xB8        // referenced in special presets as a static object. Unknown usage
 #define MODEL_FISH                        0xB9        // fish_geo - fish without shadow, used
 #define MODEL_FISH_SHADOW                 0xBA        // fish_shadow_geo - fish with shadow, unused
 #define MODEL_BUTTERFLY                   0xBB        // butterfly_geo
@@ -550,26 +517,16 @@
 #define MODEL_SILVER_COIN_NO_SHADOW       0xE3        // silver_coin_no_shadow_geo
 #endif
 
-// Menu Models (overwrites Level Geometry IDs)
-#define MODEL_MAIN_MENU_MARIO_SAVE_BUTTON         MODEL_LEVEL_GEOMETRY_03   // main_menu_geo_0001D0
-#define MODEL_MAIN_MENU_RED_ERASE_BUTTON          MODEL_LEVEL_GEOMETRY_04   // main_menu_geo_000290
-#define MODEL_MAIN_MENU_BLUE_COPY_BUTTON          MODEL_LEVEL_GEOMETRY_05   // main_menu_geo_0002B8
-#define MODEL_MAIN_MENU_YELLOW_FILE_BUTTON        MODEL_LEVEL_GEOMETRY_06   // main_menu_geo_0002E0
-#define MODEL_MAIN_MENU_GREEN_SCORE_BUTTON        MODEL_LEVEL_GEOMETRY_07   // main_menu_geo_000308
-#define MODEL_MAIN_MENU_MARIO_SAVE_BUTTON_FADE    MODEL_LEVEL_GEOMETRY_08   // main_menu_geo_000200
-#define MODEL_MAIN_MENU_MARIO_NEW_BUTTON          MODEL_LEVEL_GEOMETRY_09   // main_menu_geo_000230
-#define MODEL_MAIN_MENU_MARIO_NEW_BUTTON_FADE     MODEL_LEVEL_GEOMETRY_0A   // main_menu_geo_000260
-#define MODEL_MAIN_MENU_PURPLE_SOUND_BUTTON       MODEL_LEVEL_GEOMETRY_0B   // main_menu_geo_000330
-#define MODEL_MAIN_MENU_GENERIC_BUTTON            MODEL_LEVEL_GEOMETRY_0C   // main_menu_geo_000358
-
-// level model aliases to level geometry IDs. Possibly a relic from an older level
-// format that used to rely on level geometry objects. (seen in WF, LLL, etc)
-#define MODEL_LLL_ROTATING_HEXAGONAL_PLATFORM     MODEL_LEVEL_GEOMETRY_09   // lll_geo_000A78
-#define MODEL_WF_GIANT_POLE                       MODEL_LEVEL_GEOMETRY_0D   // wf_geo_000AE0
-#define MODEL_WF_ROTATING_PLATFORM                MODEL_LEVEL_GEOMETRY_10   // wf_geo_0009B8
-#define MODEL_BITDW_WARP_PIPE                     MODEL_LEVEL_GEOMETRY_12   // warp_pipe_geo
-#define MODEL_THI_WARP_PIPE                       MODEL_LEVEL_GEOMETRY_16   // warp_pipe_geo
-#define MODEL_VCUTM_WARP_PIPE                     MODEL_LEVEL_GEOMETRY_16   // warp_pipe_geo
-#define MODEL_CASTLE_GROUNDS_WARP_PIPE            MODEL_LEVEL_GEOMETRY_16   // warp_pipe_geo
+// Menu models
+#define MODEL_MAIN_MENU_MARIO_SAVE_BUTTON         0x03        // main_menu_geo_0001D0
+#define MODEL_MAIN_MENU_RED_ERASE_BUTTON          0x04        // main_menu_geo_000290
+#define MODEL_MAIN_MENU_BLUE_COPY_BUTTON          0x05        // main_menu_geo_0002B8
+#define MODEL_MAIN_MENU_YELLOW_FILE_BUTTON        0x06        // main_menu_geo_0002E0
+#define MODEL_MAIN_MENU_GREEN_SCORE_BUTTON        0x07        // main_menu_geo_000308
+#define MODEL_MAIN_MENU_MARIO_SAVE_BUTTON_FADE    0x08        // main_menu_geo_000200
+#define MODEL_MAIN_MENU_MARIO_NEW_BUTTON          0x09        // main_menu_geo_000230
+#define MODEL_MAIN_MENU_MARIO_NEW_BUTTON_FADE     0x0A        // main_menu_geo_000260
+#define MODEL_MAIN_MENU_PURPLE_SOUND_BUTTON       0x0B        // main_menu_geo_000330
+#define MODEL_MAIN_MENU_GENERIC_BUTTON            0x0C        // main_menu_geo_000358
 
 #endif // MODEL_IDS_H

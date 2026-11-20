@@ -3,7 +3,7 @@
 static f32 floating_platform_height(void) {
     struct SurfaceContact floor;
     f32 height = find_actor_floor(o, &o->oPosVec, 0.0f, &floor);
-    f32 water = find_water_level(o->oPosX, o->oPosZ);
+    f32 water = find_water_level(o->oPosX, o->oPosY, o->oPosZ);
     f32 upY = -o->gravityDir[1];
     if (water > FLOOR_LOWER_LIMIT && upY > WALL_MAX_UP) {
         f32 waterHeight = obj_height(o, &o->oPosVec) + (water - o->oPosY) / upY;

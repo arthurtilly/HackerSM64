@@ -3,22 +3,9 @@
 
 #include "types.h"
 
+extern const struct LevelZone bitdw_zone_1;
+
 // geo
-extern const GeoLayout geo_bitdw_0003C0[];
-extern const GeoLayout geo_bitdw_0003D8[];
-extern const GeoLayout geo_bitdw_0003F0[];
-extern const GeoLayout geo_bitdw_000408[];
-extern const GeoLayout geo_bitdw_000420[];
-extern const GeoLayout geo_bitdw_000438[];
-extern const GeoLayout geo_bitdw_000450[];
-extern const GeoLayout geo_bitdw_000468[];
-extern const GeoLayout geo_bitdw_000480[];
-extern const GeoLayout geo_bitdw_000498[];
-extern const GeoLayout geo_bitdw_0004B0[];
-extern const GeoLayout geo_bitdw_0004C8[];
-extern const GeoLayout geo_bitdw_0004E0[];
-extern const GeoLayout geo_bitdw_0004F8[];
-extern const GeoLayout geo_bitdw_000510[];
 extern const GeoLayout geo_bitdw_000528[];
 extern const GeoLayout geo_bitdw_000540[];
 extern const GeoLayout geo_bitdw_000558[];
@@ -58,8 +45,6 @@ extern const Gfx bitdw_seg7_dl_0700C670[];
 extern const Gfx bitdw_seg7_dl_0700CC00[];
 extern const Gfx bitdw_seg7_dl_0700D190[];
 extern const Gfx bitdw_seg7_dl_0700D3E8[];
-extern const Collision bitdw_seg7_collision_level[];
-extern const MacroObject bitdw_seg7_macro_objs[];
 extern const Collision bitdw_seg7_collision_0700F688[];
 extern const Collision bitdw_seg7_collision_0700F70C[];
 extern const Collision bitdw_seg7_collision_moving_pyramid[];

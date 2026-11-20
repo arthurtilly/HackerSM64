@@ -144,7 +144,7 @@ ObjActionFunc sCheepCheepActions[] = {
 };
 
 void bhv_bub_loop(void) {
-    o->oCheepCheepWaterLevel = find_water_level(o->oPosX, o->oPosZ);
+    o->oCheepCheepWaterLevel = find_water_level(o->oPosX, o->oPosY, o->oPosZ);
     o->oCheepCheepTargetY = obj_height(o, &gMarioObject->oPosVec) + o->oCheepCheepTargetYOffset;
     o->oWallHitboxRadius = 30.0f;
 

@@ -2,6 +2,8 @@
 
 #include "sm64.h"
 #include "moving_texture.h"
+#include "levels/ddd/header.h"
+#include "levels/wdw/header.h"
 #include "area.h"
 #include "camera.h"
 #include "rendering_graph_node.h"
@@ -125,9 +127,6 @@ s8 gMovtexVtxColor = MOVTEX_VTX_COLOR_DEFAULT;
 /// The height at which Mario entered the last painting. Used for Wet-Dry World only.
 float gPaintingMarioYEntry = 0.0f;
 
-/// Variable to ensure the initial Wet-Dry World water level is set only once
-s32 gWdwWaterLevelSet = FALSE;
-
 extern Texture ssl_quicksand[];
 extern Texture ssl_pyramid_sand[];
 extern Texture ttc_yellow_triangle[];
@@ -247,34 +246,6 @@ struct MovtexObject gMovtexColored2[] = {
     { MOVTEX_SSL_SAND_PIT_PYRAMID,       TEX_PYRAMID_SAND_SSL,  8, ssl_movtex_tris_pyramid_quicksand_pit,      ssl_dl_pyramid_quicksand_pit_begin,      ssl_dl_pyramid_quicksand_pit_end,      ssl_dl_quicksand_pit,                  0xff, 0xff, 0xff, 0xff, LAYER_OPAQUE            },
     { 0x00000000,                        TEXTURE_WATER,         0, NULL,                                       NULL,                                    NULL,                                  NULL,                                  0x00, 0x00, 0x00, 0x00, LAYER_FORCE             },
 };
-
-/**
- * Sets the initial water level in Wet-Dry World based on how high Mario
- * jumped into the painting.
- */
-Gfx *geo_wdw_set_initial_water_level(s32 callContext, UNUSED struct GraphNode *node, UNUSED Mat4 mtx) {
-    s32 i;
-    s16 wdwWaterHeight;
-
-    // Why was this global variable needed when they could just check for GEO_CONTEXT_AREA_LOAD?
-    if (callContext != GEO_CONTEXT_RENDER) {
-        gWdwWaterLevelSet = FALSE;
-    } else if (callContext == GEO_CONTEXT_RENDER && gEnvironmentRegions != NULL
-               && !gWdwWaterLevelSet) {
-        if (gPaintingMarioYEntry <= 1382.4f) {
-            wdwWaterHeight = 31;
-        } else if (gPaintingMarioYEntry >= 1600.0f) {
-            wdwWaterHeight = 2816;
-        } else {
-            wdwWaterHeight = 1024;
-        }
-        for (i = 0; i < *gEnvironmentRegions; i++) {
-            gEnvironmentRegions[i * 6 + 6] = wdwWaterHeight;
-        }
-        gWdwWaterLevelSet = TRUE;
-    }
-    return NULL;
-}
 
 /**
  * Update moving texture counters that determine when to update the coordinates.
@@ -448,7 +419,7 @@ Gfx *movtex_gen_from_quad_array(s16 y, void *quadArrSegmented) {
  * movetexQuadsSegmented: segmented address to the MovtexQuadCollection array
  * that will be searched.
  */
-Gfx *movtex_gen_quads_id(s16 id, s16 y, void *movetexQuadsSegmented) {
+Gfx *movtex_gen_quads_id(s16 id, s16 y, const void *movetexQuadsSegmented) {
     struct MovtexQuadCollection *collection = segmented_to_virtual(movetexQuadsSegmented);
     s32 i = 0;
 
@@ -471,8 +442,6 @@ extern Movtex hmc_movtex_toxic_maze_mist[];
 extern Movtex ssl_movtex_puddle_water[];
 extern Movtex ssl_movtex_toxbox_quicksand_mist[];
 extern Movtex sl_movtex_water[];
-extern Movtex wdw_movtex_area1_water[];
-extern Movtex wdw_movtex_area2_water[];
 extern Movtex jrb_movtex_water[];
 extern Movtex jrb_movtex_initial_mist[];
 extern Movtex jrb_movtex_sunken_ship_water[];
@@ -480,8 +449,6 @@ extern Movtex thi_movtex_area1_water[];
 extern Movtex thi_movtex_area2_water[];
 extern Movtex castle_grounds_movtex_water[];
 extern Movtex lll_movtex_volcano_floor_lava[];
-extern Movtex ddd_movtex_area1_water[];
-extern Movtex ddd_movtex_area2_water[];
 extern Movtex wf_movtex_water[];
 extern Movtex castle_courtyard_movtex_star_statue_water[];
 extern Movtex ttm_movtex_puddle[];
@@ -489,7 +456,7 @@ extern Movtex ttm_movtex_puddle[];
 /**
  * Find the quadCollection for a given quad collection id.
  */
-void *get_quad_collection_from_id(u32 id) {
+static const void *get_quad_collection_from_id(u32 id) {
     switch (id) {
         case BBH_MOVTEX_MERRY_GO_ROUND_WATER_ENTRANCE:
             return bbh_movtex_merry_go_round_water_entrance;
@@ -511,10 +478,8 @@ void *get_quad_collection_from_id(u32 id) {
             return ssl_movtex_toxbox_quicksand_mist;
         case SL_MOVTEX_WATER:
             return sl_movtex_water;
-        case WDW_MOVTEX_AREA1_WATER:
-            return wdw_movtex_area1_water;
-        case WDW_MOVTEX_AREA2_WATER:
-            return wdw_movtex_area2_water;
+        case WDW_MOVTEX_WATER:
+            return wdw_movtex_water;
         case JRB_MOVTEX_WATER:
             return jrb_movtex_water;
         case JRB_MOVTEX_INITIAL_MIST:
@@ -529,10 +494,8 @@ void *get_quad_collection_from_id(u32 id) {
             return castle_grounds_movtex_water;
         case LLL_MOVTEX_VOLCANO_FLOOR_LAVA:
             return lll_movtex_volcano_floor_lava;
-        case DDD_MOVTEX_AREA1_WATER:
-            return ddd_movtex_area1_water;
-        case DDD_MOVTEX_AREA2_WATER:
-            return ddd_movtex_area2_water;
+        case DDD_MOVTEX_WATER:
+            return ddd_movtex_water;
         case WF_MOVTEX_WATER:
             return wf_movtex_water;
         case CASTLE_COURTYARD_MOVTEX_STAR_STATUE_WATER:
@@ -574,7 +537,7 @@ Gfx *geo_movtex_draw_water_regions(s32 callContext, struct GraphNode *node, UNUS
     Gfx *gfxHead = NULL;
     Gfx *gfx = NULL;
     Gfx *subList;
-    void *quadCollection;
+    const void *quadCollection;
     struct GraphNodeGenerated *asGenerated;
     s16 numWaterBoxes;
     s16 waterId;
@@ -586,7 +549,7 @@ Gfx *geo_movtex_draw_water_regions(s32 callContext, struct GraphNode *node, UNUS
         if (gEnvironmentRegions == NULL) {
             return NULL;
         }
-        numWaterBoxes = gEnvironmentRegions[0];
+        numWaterBoxes = gEnvironmentRegions->count;
         gfxHead = alloc_display_list((numWaterBoxes + 3) * sizeof(*gfxHead));
         if (gfxHead == NULL) {
             return NULL;
@@ -616,8 +579,8 @@ Gfx *geo_movtex_draw_water_regions(s32 callContext, struct GraphNode *node, UNUS
         movtex_change_texture_format(asGenerated->parameter, &gfx);
         gMovetexLastTextureId = -1;
         for (i = 0; i < numWaterBoxes; i++) {
-            waterId = gEnvironmentRegions[i * 6 + 1];
-            waterY = gEnvironmentRegions[i * 6 + 6];
+            waterId = gEnvironmentRegions->boxes[i].id;
+            waterY = gEnvironmentRegions->boxes[i].height;
             subList = movtex_gen_quads_id(waterId, waterY, quadCollection);
             if (subList != NULL)
                 gSPDisplayList(gfx++, VIRTUAL_TO_PHYSICAL(subList));

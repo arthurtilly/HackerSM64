@@ -55,8 +55,6 @@ extern u8 gBorderHeight;
 #ifdef VANILLA_STYLE_CUSTOM_DEBUG
 extern u8 gCustomDebugMode;
 #endif
-extern u8 *gAreaSkyboxStart[AREA_COUNT];
-extern u8 *gAreaSkyboxEnd[AREA_COUNT];
 #ifdef EEP
 extern s8 gEepromProbe;
 #endif
@@ -94,5 +92,6 @@ void end_master_display_list(void);
 void render_init(void);
 void select_gfx_pool(void);
 void display_and_vsync(void);
+void wait_for_gfx_task(void);
 
 #endif // GAME_INIT_H

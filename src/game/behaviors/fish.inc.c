@@ -213,7 +213,7 @@ void bhv_fish_loop(void) {
 
     // oFishWaterLevel tracks if a fish has roamed out of water.
     // This can't happen in fully-submerged levels, so set it to 0.
-    o->oFishWaterLevel = find_water_level(o->oPosX, o->oPosZ);
+    o->oFishWaterLevel = find_water_level(o->oPosX, o->oPosY, o->oPosZ);
     if (o->oBehParams2ndByte & FISH_BP_FLAG_IN_FULL_WATER_LEVEL) {
         o->oFishWaterLevel = 0.0f;
     }

@@ -3,7 +3,7 @@ short-name: totwc
 full-name: Tower of the Wing Cap
 texture-file: ["/texture.inc.c"]
 area-count: 1
-objects: [cloud]
+objects: []
 shared-path: []
 # loaded files
 skybox-bin: cloud_floor

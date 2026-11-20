@@ -5,6 +5,10 @@
 #include "game/paintings.h"
 #include "game/moving_texture.h"
 
+extern const struct LevelZone castle_inside_zone_1;
+extern const struct LevelZone castle_inside_zone_2;
+extern const struct LevelZone castle_inside_zone_3;
+
 // geo
 extern const GeoLayout castle_geo_000F00[];
 extern const GeoLayout castle_geo_000F18[];
@@ -133,17 +137,8 @@ extern const Gfx inside_castle_seg7_dl_07066E90[];
 extern const Gfx inside_castle_seg7_dl_07066FA0[];
 extern const Gfx inside_castle_seg7_dl_07068850[];
 extern const Gfx inside_castle_seg7_dl_07068B10[];
-extern const Collision inside_castle_seg7_area_1_collision[];
-extern const Collision inside_castle_seg7_area_2_collision[];
-extern const Collision inside_castle_seg7_area_3_collision[];
 extern const Collision inside_castle_seg7_collision_ddd_warp[];
 extern const Collision inside_castle_seg7_collision_ddd_warp_2[];
-extern const MacroObject inside_castle_seg7_area_1_macro_objs[];
-extern const MacroObject inside_castle_seg7_area_2_macro_objs[];
-extern const MacroObject inside_castle_seg7_area_3_macro_objs[];
-extern const RoomData inside_castle_seg7_area_1_rooms[];
-extern const RoomData inside_castle_seg7_area_2_rooms[];
-extern const RoomData inside_castle_seg7_area_3_rooms[];
 extern const Collision inside_castle_seg7_collision_floor_trap[];
 extern const Collision inside_castle_seg7_collision_star_door[];
 extern const Collision inside_castle_seg7_collision_water_level_pillar[];

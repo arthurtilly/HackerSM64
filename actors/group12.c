@@ -12,9 +12,6 @@ UNUSED static const u64 binid_0 = 0;
 #include "impact_ring/model.inc.c"
 UNUSED static const u64 binid_1 = 1;
 
-#include "yellow_sphere/model.inc.c"
-UNUSED static const u64 binid_2 = 2;
-
 #include "bowser/model.inc.c"
 #include "bowser/anims/data.inc.c"
 #include "bowser/anims/table.inc.c"

@@ -70,8 +70,6 @@ static f32 get_buoyancy(struct MarioState *m) {
 }
 
 static void apply_water_current(struct MarioState *m, Vec3f step) {
-    s32 i;
-    f32 whirlpoolRadius = 2000.0f;
     f32 distance, strength;
     s16 pitchToWhirlpool, yawToWhirlpool;
 
@@ -83,33 +81,16 @@ static void apply_water_current(struct MarioState *m, Vec3f step) {
         step[2] += currentSpeed * coss(currentAngle);
     }
 
-    for (i = 0; i < ARRAY_COUNT(gCurrentArea->whirlpools); i++) {
-        struct Whirlpool *whirlpool = gCurrentArea->whirlpools[i];
-        if (whirlpool != NULL) {
-            strength = 0.0f;
+    for (struct Whirlpool *whirlpool = gCurrentArea->whirlpools; whirlpool; whirlpool = whirlpool->next) {
+        vec3_get_dist_and_angle(m->pos, whirlpool->pos, &distance, &pitchToWhirlpool, &yawToWhirlpool);
+        if (distance >= whirlpool->radius || (whirlpool->strength >= 0 && distance < 26.0f)) continue;
 
-            vec3_get_dist_and_angle(m->pos, whirlpool->pos, &distance, &pitchToWhirlpool, &yawToWhirlpool);
-
-            yawToWhirlpool -= (s16)(0x2000 * 1000.0f / (distance + 1000.0f));
-
-            if (whirlpool->strength >= 0) {
-#ifdef ENABLE_VANILLA_LEVEL_SPECIFIC_CHECKS
-                if (gCurrLevelNum == LEVEL_DDD && gCurrAreaIndex == 2) {
-                    whirlpoolRadius = 4000.0f;
-                }
-#endif
-                if (distance >= 26.0f && distance < whirlpoolRadius) {
-                    strength = whirlpool->strength * (1.0f - distance / whirlpoolRadius);
-                }
-            } else if (distance < 2000.0f) {
-                strength = whirlpool->strength * (1.0f - distance / 2000.0f);
-            }
-
-            f32 cosPitch = strength * coss(pitchToWhirlpool);
-            step[0] += cosPitch * sins(yawToWhirlpool);
-            step[1] += strength * sins(pitchToWhirlpool);
-            step[2] += cosPitch * coss(yawToWhirlpool);
-        }
+        yawToWhirlpool -= (s16)(0x2000 * 1000.0f / (distance + 1000.0f));
+        strength = whirlpool->strength * (1.0f - distance / whirlpool->radius);
+        f32 horizontal = strength * coss(pitchToWhirlpool);
+        step[0] += horizontal * sins(yawToWhirlpool);
+        step[1] += strength * sins(pitchToWhirlpool);
+        step[2] += horizontal * coss(yawToWhirlpool);
     }
 }
 

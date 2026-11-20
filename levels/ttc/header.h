@@ -3,6 +3,8 @@
 
 #include "types.h"
 
+extern const struct LevelZone ttc_zone_1;
+
 // geo
 extern const GeoLayout ttc_geo_000240[];
 extern const GeoLayout ttc_geo_000258[];
@@ -40,7 +42,6 @@ extern const Gfx ttc_seg7_dl_07011B38[];
 extern const Gfx ttc_seg7_dl_07012028[];
 extern const Gfx ttc_seg7_dl_07012148[];
 extern const Gfx ttc_seg7_dl_07012278[];
-extern const Collision ttc_seg7_collision_level[];
 extern const Collision ttc_seg7_collision_07014F70[];
 extern const Collision ttc_seg7_collision_07015008[];
 extern const Collision ttc_seg7_collision_clock_pendulum[];
@@ -54,7 +55,6 @@ extern const Collision ttc_seg7_collision_070157D8[];
 extern const Collision ttc_seg7_collision_clock_platform[];
 extern const Collision ttc_seg7_collision_clock_main_rotation[];
 extern const Collision ttc_seg7_collision_rotating_clock_platform2[];
-extern const MacroObject ttc_seg7_macro_objs[];
 extern const Texture ttc_yellow_triangle[];
 extern const Gfx ttc_dl_surface_treadmill_begin[];
 extern const Gfx ttc_dl_surface_treadmill_end[];

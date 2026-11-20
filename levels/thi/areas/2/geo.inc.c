@@ -27,6 +27,7 @@ const GeoLayout thi_geo_0006D4[] = {
                GEO_DISPLAY_LIST(LAYER_TRANSPARENT_DECAL, thi_seg7_dl_07007538),
                GEO_ASM(0,                      geo_movtex_pause_control),
                GEO_ASM(THI_MOVTEX_AREA2_WATER, geo_movtex_draw_water_regions),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, thi_seg7_dl_07007930),
                GEO_RENDER_OBJ(),
                GEO_ASM(ENVFX_MODE_NONE,        geo_envfx_main),
             GEO_CLOSE_NODE(),

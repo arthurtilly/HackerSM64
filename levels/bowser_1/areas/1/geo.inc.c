@@ -1,3 +1,5 @@
+#define YELLOW_SPHERE(x, y, z) GEO_BILLBOARD_WITH_PARAMS_AND_DL(LAYER_ALPHA, x, y, z, bowser_1_dl_yellow_sphere)
+
 // 0x0E0000D0
 const GeoLayout bowser_1_geo_0000D0[] = {
    GEO_NODE_SCREEN_AREA(10, SCREEN_CENTER_X, SCREEN_CENTER_Y, SCREEN_CENTER_X, SCREEN_CENTER_Y),
@@ -16,6 +18,22 @@ const GeoLayout bowser_1_geo_0000D0[] = {
             GEO_CAMERA(CAMERA_MODE_BOSS_FIGHT, 0, 2000, 6000, 0, 0, 0, geo_camera_main),
             GEO_OPEN_NODE(),
                GEO_DISPLAY_LIST(LAYER_OPAQUE, bowser_1_seg7_dl_07002768),
+               YELLOW_SPHERE( 1086,   384,  2622),
+               YELLOW_SPHERE( 2622,   384, -1085),
+               YELLOW_SPHERE( 1086,   384, -2621),
+               YELLOW_SPHERE(-1085,   384, -2621),
+               YELLOW_SPHERE(-2621,   384, -1085),
+               YELLOW_SPHERE( 2622,   384,  1086),
+               YELLOW_SPHERE(-1085,   384,  2622),
+               YELLOW_SPHERE( 2172,   384, -2171),
+               YELLOW_SPHERE( 3072,   384,     0),
+               YELLOW_SPHERE( 2172,   384,  2172),
+               YELLOW_SPHERE(-2621,   384,  1086),
+               YELLOW_SPHERE(-2171,   384,  2172),
+               YELLOW_SPHERE(-3071,   384,     0),
+               YELLOW_SPHERE(    0,   384, -3071),
+               YELLOW_SPHERE(-2171,   384, -2171),
+               YELLOW_SPHERE(    0,   384,  3072),
                GEO_RENDER_OBJ(),
                GEO_ASM(ENVFX_MODE_NONE, geo_envfx_main),
             GEO_CLOSE_NODE(),

@@ -24,7 +24,7 @@
 #define ABS2(x) ((x) >= 0.f ? (x) : -(x))
 #endif
 
-#define LEVEL_AREA_INDEX(levelNum, areaNum) (((levelNum) << 4) + (areaNum))
+#define LEVEL_AREA_INDEX(levelNum, areaNum) (((levelNum) << 8) | (areaNum))
 
 /**
  * Helper macro for defining which areas of a level should zoom out the camera when the game is paused.
@@ -51,12 +51,10 @@
 #define AREA_HMC                LEVEL_AREA_INDEX(LEVEL_HMC, 1)
 #define AREA_SSL_OUTSIDE        LEVEL_AREA_INDEX(LEVEL_SSL, 1)
 #define AREA_SSL_PYRAMID        LEVEL_AREA_INDEX(LEVEL_SSL, 2)
-#define AREA_SSL_EYEROK         LEVEL_AREA_INDEX(LEVEL_SSL, 3)
 #define AREA_BOB                LEVEL_AREA_INDEX(LEVEL_BOB, 1)
 #define AREA_SL_OUTSIDE         LEVEL_AREA_INDEX(LEVEL_SL, 1)
 #define AREA_SL_IGLOO           LEVEL_AREA_INDEX(LEVEL_SL, 2)
-#define AREA_WDW_MAIN           LEVEL_AREA_INDEX(LEVEL_WDW, 1)
-#define AREA_WDW_TOWN           LEVEL_AREA_INDEX(LEVEL_WDW, 2)
+#define AREA_WDW                LEVEL_AREA_INDEX(LEVEL_WDW, 1)
 #define AREA_JRB_MAIN           LEVEL_AREA_INDEX(LEVEL_JRB, 1)
 #define AREA_JRB_SHIP           LEVEL_AREA_INDEX(LEVEL_JRB, 2)
 #define AREA_THI_HUGE           LEVEL_AREA_INDEX(LEVEL_THI, 1)
@@ -72,8 +70,7 @@
 #define AREA_BITS               LEVEL_AREA_INDEX(LEVEL_BITS, 1)
 #define AREA_LLL_OUTSIDE        LEVEL_AREA_INDEX(LEVEL_LLL, 1)
 #define AREA_LLL_VOLCANO        LEVEL_AREA_INDEX(LEVEL_LLL, 2)
-#define AREA_DDD_WHIRLPOOL      LEVEL_AREA_INDEX(LEVEL_DDD, 1)
-#define AREA_DDD_SUB            LEVEL_AREA_INDEX(LEVEL_DDD, 2)
+#define AREA_DDD                LEVEL_AREA_INDEX(LEVEL_DDD, 1)
 #define AREA_WF                 LEVEL_AREA_INDEX(LEVEL_WF, 1)
 #define AREA_ENDING             LEVEL_AREA_INDEX(LEVEL_ENDING, 1)
 #define AREA_COURTYARD          LEVEL_AREA_INDEX(LEVEL_CASTLE_COURTYARD, 1)
@@ -501,10 +498,8 @@ struct PlayerGeometry {
     /*0x0C*/ struct Surface *currCeil;
     /*0x10*/ s16 currCeilType;
     /*0x14*/ f32 currCeilHeight;
-    /*0x18*/ struct Surface *prevFloor;
     /*0x1C*/ f32 prevFloorHeight;
     /*0x20*/ s16 prevFloorType;
-    /*0x24*/ struct Surface *prevCeil;
     /*0x28*/ f32 prevCeilHeight;
     /*0x2C*/ s16 prevCeilType;
     /*0x30*/ f32 waterHeight;
@@ -707,6 +702,7 @@ extern s16 sCameraSoundFlags;
 extern u16 sCButtonsPressed;
 extern struct PlayerCameraState gPlayerCameraState[2];
 extern struct LakituState gLakituState;
+extern struct PlayerGeometry sMarioGeometry;
 extern s16 gCameraMovementFlags;
 extern s32 gObjCutsceneDone;
 extern struct Camera *gCamera;
@@ -780,7 +776,7 @@ void trigger_cutscene_dialog(s32 trigger);
 void handle_c_button_movement(struct Camera *c);
 void start_cutscene(struct Camera *c, u8 cutscene);
 u8 get_cutscene_from_mario_status(struct Camera *c);
-void warp_camera(f32 displacementX, f32 displacementY, f32 displacementZ);
+void offset_camera(Vec3f displacement);
 void approach_camera_height(struct Camera *c, f32 goal, f32 inc);
 void offset_rotated(Vec3f dst, Vec3f from, Vec3f to, Vec3s rotation);
 s16 next_lakitu_state(Vec3f newPos, Vec3f newFoc, Vec3f curPos, Vec3f curFoc, Vec3f oldPos, Vec3f oldFoc, s16 yaw);

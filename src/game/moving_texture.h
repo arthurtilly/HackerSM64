@@ -69,8 +69,7 @@ extern f32 gPaintingMarioYEntry;
 #define SSL_MOVTEX_PUDDLE_WATER                     (   1 | MOVTEX_AREA_SSL)
 #define SSL_MOVTEX_TOXBOX_QUICKSAND_MIST            (0x51 | MOVTEX_AREA_SSL)
 #define SL_MOVTEX_WATER                             (   1 | MOVTEX_AREA_SL)
-#define WDW_MOVTEX_AREA1_WATER                      (   1 | MOVTEX_AREA_WDW)
-#define WDW_MOVTEX_AREA2_WATER                      (   2 | MOVTEX_AREA_WDW)
+#define WDW_MOVTEX_WATER                            (   1 | MOVTEX_AREA_WDW)
 #define JRB_MOVTEX_WATER                            (   1 | MOVTEX_AREA_JRB)
 #define JRB_MOVTEX_INITIAL_MIST                     (   5 | MOVTEX_AREA_JRB)
 #define JRB_MOVTEX_SUNKEN_SHIP_WATER                (   2 | MOVTEX_AREA_JRB)
@@ -78,8 +77,7 @@ extern f32 gPaintingMarioYEntry;
 #define THI_MOVTEX_AREA2_WATER                      (   2 | MOVTEX_AREA_THI)
 #define CASTLE_GROUNDS_MOVTEX_WATER                 (   1 | MOVTEX_AREA_CASTLE_GROUNDS)
 #define LLL_MOVTEX_VOLCANO_FLOOR_LAVA               (   2 | MOVTEX_AREA_LLL)
-#define DDD_MOVTEX_AREA1_WATER                      (   1 | MOVTEX_AREA_DDD)
-#define DDD_MOVTEX_AREA2_WATER                      (   2 | MOVTEX_AREA_DDD)
+#define DDD_MOVTEX_WATER                            (   1 | MOVTEX_AREA_DDD)
 #define WF_MOVTEX_WATER                             (   1 | MOVTEX_AREA_WF)
 #define CASTLE_COURTYARD_MOVTEX_STAR_STATUE_WATER   (   1 | MOVTEX_AREA_CASTLE_COURTYARD)
 #define TTM_MOVTEX_PUDDLE                           (   1 | MOVTEX_AREA_TTM)
@@ -112,7 +110,6 @@ extern f32 gPaintingMarioYEntry;
 #define MOVTEX_TREADMILL_BIG         (0 | MOVTEX_AREA_TTC)
 #define MOVTEX_TREADMILL_SMALL       (1 | MOVTEX_AREA_TTC)
 
-Gfx *geo_wdw_set_initial_water_level(s32 callContext, UNUSED struct GraphNode *node, UNUSED Mat4 mtx);
 Gfx *geo_movtex_pause_control(s32 callContext, UNUSED struct GraphNode *node, UNUSED Mat4 mtx);
 Gfx *geo_movtex_draw_water_regions(s32 callContext, struct GraphNode *node, UNUSED Mat4 mtx);
 Gfx *geo_movtex_draw_nocolor(s32 callContext, struct GraphNode *node, UNUSED Mat4 mtx);

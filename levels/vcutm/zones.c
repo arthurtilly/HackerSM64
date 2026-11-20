@@ -1,0 +1,51 @@
+#include "levels/zone_data.h"
+
+#include "areas/1/collision.inc.c"
+
+static const struct ZoneObject sArea1Objects[] = {
+    ZONE_OBJECT(/*model*/ MODEL_NONE, /*pos*/ -6143, 6734, -6143, /*angle*/ 0, 0, 0, /*behParam*/ 0x000A0000, /*beh*/ bhvAirborneWarp),
+    ZONE_OBJECT(/*model*/ MODEL_NONE,       /*pos*/ 4600, 250, -4500, /*angle*/ 0, 0, 0, /*behParam*/ 0x00000000, /*beh*/ bhvHiddenRedCoinStar),
+    ZONE_OBJECT(/*model*/ MODEL_VCUTM_SEESAW_PLATFORM, /*pos*/   154, -1919, -6256, /*angle*/ 0, 270, 0, /*behParam*/ 0x00070000, /*beh*/ bhvSeesawPlatform),
+    ZONE_OBJECT(/*model*/ MODEL_VCUTM_SEESAW_PLATFORM, /*pos*/ -2047, -3378, -2047, /*angle*/ 0,   0, 0, /*behParam*/ 0x00070000, /*beh*/ bhvSeesawPlatform),
+    ZONE_OBJECT(/*model*/ MODEL_NONE,           /*pos*/  3251, -1082, -6256, /*angle*/ 0, 270, 0, /*behParam*/ 0x014B0000, /*beh*/ bhvCheckerboardElevatorGroup),
+    ZONE_OBJECT(/*model*/ MODEL_NONE,           /*pos*/  2355, -1901, -6256, /*angle*/ 0, 270, 0, /*behParam*/ 0x014B0000, /*beh*/ bhvCheckerboardElevatorGroup),
+    ZONE_OBJECT(/*model*/ MODEL_NONE,           /*pos*/  1459, -1594, -6256, /*angle*/ 0,  90, 0, /*behParam*/ 0x014B0000, /*beh*/ bhvCheckerboardElevatorGroup),
+    ZONE_OBJECT(/*model*/ MODEL_NONE,           /*pos*/ -1151, -2413, -6256, /*angle*/ 0, 270, 0, /*behParam*/ 0x014B0000, /*beh*/ bhvCheckerboardElevatorGroup),
+    ZONE_OBJECT(/*model*/ MODEL_CAP_SWITCH, /*pos*/ 4506,  26, -6246, /*angle*/ 0, 0, 0, /*behParam*/ 0x00020000, /*beh*/ bhvCapSwitch),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -4600,  5760, -6140, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -2100, -2840, -3866, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_EXCLAMATION_BOX, -6020, -2976,  1240, 0, 0, 0, EXCLAMATION_BOX_BP_VANISH_CAP << 16, bhvExclamationBox),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -4000, -3240,  1600, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -2920, -3240,   880, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -2400, -3240, -1079, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -1740, -3240,     0, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -2400, -3240,   600, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_BOWLING_BALL,    -1740, -3240,  1580, 0, 0, 0, 0, bhvFireSpitter),
+    ZONE_OBJECT(MODEL_RED_COIN,         4509,     0, -5527, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_RED_COIN,         2750,  -800, -6300, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_RED_COIN,          900, -1400, -6300, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_RED_COIN,         -600, -1400, -6300, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_RED_COIN,        -3418,  -559,  -836, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_RED_COIN,        -4727,  -227, -1161, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_RED_COIN,        -4740,  3581, -3854, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_RED_COIN,        -5920,  4575, -4618, 0, 0, 0, 0, bhvRedCoin),
+    ZONE_OBJECT(MODEL_EXCLAMATION_BOX, -2145, -2160, -5963, 0, 0, 0, EXCLAMATION_BOX_BP_COINS_3 << 16, bhvExclamationBox),
+    ZONE_OBJECT(MODEL_AMP,             -2100, -2800, -3866, 0, 0, 0, 0x00010000, bhvCirclingAmp),
+    ZONE_OBJECT(MODEL_NONE,            -2100, -3276,    20, 0, 0, 0, 0, bhvCoinFormation),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      4740,     0, -4400, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      4740,     0, -4940, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      4200,     0, -4940, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_1UP,              4460,     0, -4700, 0, 0, 0, 0x00030000, bhvHidden1up),
+    ZONE_OBJECT(MODEL_NONE,             4740,     0, -4400, 0, 0, 0, 0, bhvHidden1upTrigger),
+    ZONE_OBJECT(MODEL_NONE,             4740,     0, -4940, 0, 0, 0, 0, bhvHidden1upTrigger),
+    ZONE_OBJECT(MODEL_NONE,             4200,     0, -4940, 0, 0, 0, 0, bhvHidden1upTrigger),
+    ZONE_OBJECT(MODEL_EXCLAMATION_BOX,  3980,   300, -6220, 0, 0, 0, EXCLAMATION_BOX_BP_VANISH_CAP << 16, bhvExclamationBox),
+    ZONE_OBJECT(MODEL_1UP,             -5952,  -393, -1141, 0, 0, 0, MUSHROOM_BP_REQUIRES_NONE << 16, bhv1Up),
+    ZONE_OBJECT(MODEL_1UP,             -4711,  1594, -2532, 0, 0, 0, MUSHROOM_BP_REQUIRES_NONE << 16, bhv1Up),
+    ZONE_OBJECT(MODEL_EXCLAMATION_BOX, -3434,  2951, -3076, 0, 0, 0, EXCLAMATION_BOX_BP_1UP_WALKING << 16, bhvExclamationBox),
+};
+
+LEVEL_ZONE(vcutm_zone_1) = {
+    .terrain = ZONE_TABLE(vcutm_seg7_collision),
+    .objects = ZONE_TABLE(sArea1Objects),
+};

@@ -1,0 +1,53 @@
+#include "levels/zone_data.h"
+
+#include "areas/1/collision.inc.c"
+
+static const struct ZoneObject sArea1Objects[] = {
+    ZONE_OBJECT(/*model*/ MODEL_NONE, /*pos*/ 5632, 6751, -5631, /*angle*/ 0, 270, 0, /*behParam*/ 0x000A0000, /*beh*/ bhvAirborneWarp),
+    ZONE_OBJECT(MODEL_EXCLAMATION_BOX,  -6385, -4200,  5770, 0, 0, 0, EXCLAMATION_BOX_BP_STAR_1 << 16, bhvExclamationBox),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       1854, -2132, -4290, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_BLUE_COIN,        -6263,  4150, -4009, 0, 0, 0, 0, bhvHiddenBlueCoin),
+    ZONE_OBJECT(MODEL_BLUE_COIN,        -4445,  4490, -5536, 0, 0, 0, 0, bhvHiddenBlueCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -6400, -4530,  3481, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -6400, -4335,  1409, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -6400, -4146,  -590, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_BLUE_COIN,        -2409,  4877, -5600, 0, 0, 0, 0, bhvHiddenBlueCoin),
+    ZONE_OBJECT(MODEL_BLUE_COIN,         -809,  5245, -5600, 0, 0, 0, 0, bhvHiddenBlueCoin),
+    ZONE_OBJECT(MODEL_NONE,              -880,  2880,  2280, 0, 90, 0, 0, bhvCoinFormation),
+    ZONE_OBJECT(MODEL_NONE,               260,  2580,  2280, 0, 90, 0, 0, bhvCoinFormation),
+    ZONE_OBJECT(MODEL_1UP,               1847,  -961,  3863, 0, 180, 0, 0, bhv1upSliding),
+    ZONE_OBJECT(MODEL_1UP,              -6380, -4500,  5980, 0, 0, 0, 0x00040000, bhvHidden1up),
+    ZONE_OBJECT(MODEL_NONE,             -6380, -4550,  6320, 0, 0, 0, 0, bhvHidden1upTrigger),
+    ZONE_OBJECT(MODEL_NONE,              1860, -1820, -1680, 0, 0, 0, 0, bhvHidden1upTrigger),
+    ZONE_OBJECT(MODEL_NONE,              1880, -1460,    80, 0, 0, 0, 0, bhvHidden1upTrigger),
+    ZONE_OBJECT(MODEL_NONE,              1860, -1220,  1700, 0, 0, 0, 0, bhvHidden1upTrigger),
+    ZONE_OBJECT(MODEL_NONE,              1860, -1200,  1680, 0, 0, 0, 0, bhvCoinFormation),
+    ZONE_OBJECT(MODEL_NONE,              1860, -1760, -1720, 0, 0, 0, 0, bhvCoinFormation),
+    ZONE_OBJECT(MODEL_NONE,              1880, -1440,    60, 0, 0, 0, 0, bhvCoinFormation),
+    ZONE_OBJECT(MODEL_BLUE_COIN,         2360,  5979, -5600, 0, 0, 0, 0, bhvHiddenBlueCoin),
+    ZONE_OBJECT(MODEL_BLUE_COIN,          780,  5613, -5600, 0, 0, 0, 0, bhvHiddenBlueCoin),
+    ZONE_OBJECT(MODEL_BLUE_COIN_SWITCH,  5423,  6140, -6540, 0, 0, 0, 0, bhvBlueCoinSwitch),
+    ZONE_OBJECT(MODEL_NONE,              3000,  6180, -5640, 0, 90, 0, 0, bhvCoinFormation),
+    ZONE_OBJECT(MODEL_WOODEN_SIGNPOST,   3580,  6140, -5180, 0, 90, 0, DIALOG_149 << 16, bhvMessagePanel),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -6290, -3937, -2545, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -4909, -3633, -4218, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -2565, -3268, -3525, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -1197, -2929, -4692, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,        -20, -2542, -6304, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       1821,  -921,  4616, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       2550,  -700,  6050, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       3640,  -543,  6450, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       5194,  -310,  5845, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       5707,  -128,  4565, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       5174,    61,  3200, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,       3930,   274,  2425, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -2870,  2837,  2300, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -5980,  3453,   945, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -5636,  4331, -5054, 0, 0, 0, 0, bhvOneCoin),
+    ZONE_OBJECT(MODEL_YELLOW_COIN,      -3233,  4688, -5600, 0, 0, 0, 0, bhvOneCoin),
+};
+
+LEVEL_ZONE(pss_zone_1) = {
+    .terrain = ZONE_TABLE(pss_seg7_collision),
+    .objects = ZONE_TABLE(sArea1Objects),
+};

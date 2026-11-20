@@ -177,7 +177,6 @@ extern const BehaviorScript bhvDddWarp[];
 extern const BehaviorScript bhvMoatGrills[];
 extern const BehaviorScript bhvClockMinuteHand[];
 extern const BehaviorScript bhvClockHourHand[];
-extern const BehaviorScript bhvMacroUkiki[];
 extern const BehaviorScript bhvLllRotatingHexagonalPlatform[];
 extern const BehaviorScript bhvLllSinkingRockBlock[];
 extern const BehaviorScript bhvLllMovingOctagonalMeshPlatform[];
@@ -262,8 +261,6 @@ extern const BehaviorScript bhvBetaBowserAnchor[];
 extern const BehaviorScript bhvStaticCheckeredPlatform[];
 extern const BehaviorScript bhvStar[];
 extern const BehaviorScript bhvStaticObject[];
-// Static object stubs for backwards compatibility
-#define bhvLllHexagonalMesh bhvStaticObject
 #define bhvInsideCannon bhvStaticObject
 extern const BehaviorScript bhvCastleFloorTrap[];
 extern const BehaviorScript bhvFloorTrapInCastle[];

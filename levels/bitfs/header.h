@@ -3,26 +3,9 @@
 
 #include "types.h"
 
+extern const struct LevelZone bitfs_zone_1;
+
 // geo
-extern const GeoLayout bitfs_geo_0004B0[];
-extern const GeoLayout bitfs_geo_0004C8[];
-extern const GeoLayout bitfs_geo_0004E0[];
-extern const GeoLayout bitfs_geo_0004F8[];
-extern const GeoLayout bitfs_geo_000510[];
-extern const GeoLayout bitfs_geo_000528[];
-extern const GeoLayout bitfs_geo_000540[];
-extern const GeoLayout bitfs_geo_000558[];
-extern const GeoLayout bitfs_geo_000570[];
-extern const GeoLayout bitfs_geo_000588[];
-extern const GeoLayout bitfs_geo_0005A0[];
-extern const GeoLayout bitfs_geo_0005B8[];
-extern const GeoLayout bitfs_geo_0005D0[];
-extern const GeoLayout bitfs_geo_0005E8[];
-extern const GeoLayout bitfs_geo_000600[];
-extern const GeoLayout bitfs_geo_000618[];
-extern const GeoLayout bitfs_geo_000630[];
-extern const GeoLayout bitfs_geo_000648[];
-extern const GeoLayout bitfs_geo_000660[];
 extern const GeoLayout bitfs_geo_000678[];
 extern const GeoLayout bitfs_geo_000690[];
 extern const GeoLayout bitfs_geo_0006A8[];
@@ -72,8 +55,6 @@ extern const Gfx bitfs_seg7_dl_07011798[];
 extern const Gfx bitfs_seg7_dl_07011BA0[];
 extern const Gfx bitfs_seg7_dl_07011D98[];
 extern const Gfx bitfs_seg7_dl_07011E28[];
-extern const Collision bitfs_seg7_collision_level[];
-extern const MacroObject bitfs_seg7_macro_objs[];
 extern const Collision bitfs_seg7_collision_elevator[];
 extern const Collision bitfs_seg7_collision_sinking_cage_platform[];
 extern const Collision bitfs_seg7_collision_inverted_pyramid[];

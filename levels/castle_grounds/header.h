@@ -4,9 +4,10 @@
 #include "types.h"
 #include "game/moving_texture.h"
 
+extern const struct LevelZone castle_grounds_zone_1;
+
 // geo
 extern const GeoLayout castle_grounds_geo_000660[];
-extern const GeoLayout castle_grounds_geo_0006F4[];
 extern const GeoLayout castle_grounds_geo_00070C[];
 extern const GeoLayout castle_grounds_geo_000724[];
 extern const GeoLayout castle_grounds_geo_00073C[];
@@ -30,8 +31,6 @@ extern const Gfx castle_grounds_seg7_dl_0700C768[];
 extern const struct Animation *const castle_grounds_seg7_anims_flags[];
 extern const Gfx castle_grounds_seg7_dl_0700EA58[];
 extern const Gfx castle_grounds_seg7_us_dl_0700F2E8[];
-extern const Collision castle_grounds_seg7_collision_level[];
-extern const MacroObject castle_grounds_seg7_macro_objs[];
 extern const Collision castle_grounds_seg7_collision_moat_grills[];
 extern const Collision castle_grounds_seg7_collision_cannon_grill[];
 extern const struct MovtexQuadCollection castle_grounds_movtex_water[];

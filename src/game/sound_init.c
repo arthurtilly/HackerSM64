@@ -34,7 +34,7 @@ static u8 sBgMusicDisabled = FALSE;
 static u16 sCurrentMusic = MUSIC_NONE;
 static u16 sCurrentShellMusic = MUSIC_NONE;
 static u16 sCurrentCapMusic = MUSIC_NONE;
-#ifdef ENABLE_VANILLA_LEVEL_SPECIFIC_CHECKS
+#ifndef UNLOCK_ALL
 static u8 sPlayingInfiniteStairs = FALSE;
 #endif
 // Only the 20th array element is used.
@@ -202,7 +202,7 @@ void play_painting_eject_sound(void) {
  * Called from threads: thread5_game_loop
  */
 void play_infinite_stairs_music(void) {
-#if defined(ENABLE_VANILLA_LEVEL_SPECIFIC_CHECKS) && !defined(UNLOCK_ALL)
+#ifndef UNLOCK_ALL
     u8 shouldPlay = FALSE;
 
     /* Infinite stairs? */

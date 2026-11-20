@@ -81,6 +81,6 @@ void bhv_water_level_pillar_loop(void) {
     } else {
         water_level_pillar_undrained();
     }
-    gEnvironmentRegions[18] = gEnvironmentLevels[2];
-    gEnvironmentRegions[6] = gEnvironmentLevels[0];
+    gEnvironmentRegions->boxes[2].height = gEnvironmentLevels[2];
+    gEnvironmentRegions->boxes[0].height = gEnvironmentLevels[0];
 }

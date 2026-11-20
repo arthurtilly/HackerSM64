@@ -1378,7 +1378,20 @@ const BehaviorScript bhvUnusedParticleSpawn[] = {
 
 const BehaviorScript bhvUkiki[] = {
     BEGIN(OBJ_LIST_GENACTOR),
-    GOTO(bhvMacroUkiki + 1),
+    OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_HOLDABLE | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
+    SET_INT(oInteractType, INTERACT_GRABBABLE),
+    SET_INT(oInteractionSubtype, INT_SUBTYPE_HOLDABLE_NPC),
+    SET_HITBOX(32, 18),
+    SET_INT(oIntangibleTimer, 0),
+    DROP_TO_FLOOR(),
+    LOAD_ANIMATIONS(oAnimations, ukiki_seg5_anims_05015784),
+    ANIMATE(UKIKI_ANIM_RUN),
+    SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 200),
+    SET_HOME(),
+    CALL_NATIVE(bhv_ukiki_init),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_ukiki_loop),
+    END_LOOP(),
 };
 
 const BehaviorScript bhvUkikiCageChild[] = {
@@ -2260,25 +2273,6 @@ const BehaviorScript bhvClockHourHand[] = {
     CALL_NATIVE(bhv_init_room),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_rotating_clock_arm_loop),
-    END_LOOP(),
-};
-
-const BehaviorScript bhvMacroUkiki[] = {
-    BEGIN(OBJ_LIST_GENACTOR),
-    // Ukiki - common:
-    OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_HOLDABLE | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    SET_INT(oInteractType, INTERACT_GRABBABLE),
-    SET_INT(oInteractionSubtype, INT_SUBTYPE_HOLDABLE_NPC),
-    SET_HITBOX(32, 18),
-    SET_INT(oIntangibleTimer, 0),
-    DROP_TO_FLOOR(),
-    LOAD_ANIMATIONS(oAnimations, ukiki_seg5_anims_05015784),
-    ANIMATE(UKIKI_ANIM_RUN),
-    SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 200),
-    SET_HOME(),
-    CALL_NATIVE(bhv_ukiki_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_ukiki_loop),
     END_LOOP(),
 };
 

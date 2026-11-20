@@ -26,14 +26,8 @@ enum ObjActiveFlags {
     ACTIVE_FLAG_IGNORE_ENV_BOXES               = (1 << 10), // 0x0400
 };
 
-/* respawnInfoType */
-enum RespawnInfoType {
-    RESPAWN_INFO_TYPE_NULL,
-    RESPAWN_INFO_TYPE_NORMAL,
-    RESPAWN_INFO_TYPE_MACRO_OBJECT
-};
-
-/* respawnInfo */
+/* Per-placement flags retained when leaving an area. */
+#define RESPAWN_INFO_COINS_DROPPED            0x01
 #define RESPAWN_INFO_DONT_RESPAWN                   0xFF
 
 /* oFlags */
@@ -57,7 +51,6 @@ enum ObjFlags {
     OBJ_FLAG_OCCLUDE_SILHOUETTE                = (1 << 20), // 0x00100000
     OBJ_FLAG_OPACITY_FROM_CAMERA_DIST          = (1 << 21), // 0x00200000
     OBJ_FLAG_EMIT_LIGHT                        = (1 << 22), // 0x00400000
-    OBJ_FLAG_ONLY_PROCESS_INSIDE_ROOM          = (1 << 23), // 0x00800000
     OBJ_FLAG_HITBOX_WAS_SET                    = (1 << 30), // 0x40000000
 };
 
@@ -342,19 +335,12 @@ enum oActionsMovingYellowCoin {
 };
 
 /* Coin Formation */
-enum CoinFormationFlags {
-    COIN_FORMATION_FLAG_NONE     = (0 << 0),
-    COIN_FORMATION_FLAG_VERTICAL = (1 << 0),
-    COIN_FORMATION_FLAG_RING     = (1 << 1),
-    COIN_FORMATION_FLAG_ARROW    = (1 << 2),
-    COIN_FORMATION_FLAG_FLYING   = (1 << 4),
-};
 enum oBehParams2ndByteCoinFormation {
-    COIN_FORMATION_BP_SHAPE_HORIZONTAL_LINE = (COIN_FORMATION_FLAG_NONE),
-    COIN_FORMATION_BP_SHAPE_VERTICAL_LINE   = (COIN_FORMATION_FLAG_VERTICAL),
-    COIN_FORMATION_BP_SHAPE_HORIZONTAL_RING = (COIN_FORMATION_FLAG_RING),
-    COIN_FORMATION_BP_SHAPE_VERTICAL_RING   = (COIN_FORMATION_FLAG_RING | COIN_FORMATION_FLAG_VERTICAL),
-    COIN_FORMATION_BP_SHAPE_ARROW           = (COIN_FORMATION_FLAG_ARROW),
+    COIN_FORMATION_BP_SHAPE_HORIZONTAL_LINE,
+    COIN_FORMATION_BP_SHAPE_VERTICAL_LINE,
+    COIN_FORMATION_BP_SHAPE_HORIZONTAL_RING,
+    COIN_FORMATION_BP_SHAPE_VERTICAL_RING,
+    COIN_FORMATION_BP_SHAPE_ARROW,
     COIN_FORMATION_BP_SHAPE_MASK = 0x07,
     COIN_FORMATION_BP_FLYING     = 0x10
 };
@@ -2494,11 +2480,6 @@ enum animIDsFirePiranhaPlant {
     #define TRIPLET_BUTTERFLY_TYPE_EXPLODES                 0x0
     #define TRIPLET_BUTTERFLY_TYPE_SPAWN_1UP                0x1
 
-
-/* Changing Water Level */
-    /* oAction */
-    #define WATER_LEVEL_ACT_INIT                            0x0
-    #define WATER_LEVEL_ACT_IDLE                            0x1
 
 /* Water Level Diamond */
     /* oAction */

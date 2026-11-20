@@ -53,6 +53,7 @@
  */
 
 s16 gMatStackIndex = 0;
+static Vp *sAreaViewport;
 ALIGNED16 Mat4 gMatStack[32];
 ALIGNED16 Mtx *gMatStackFixed[32];
 f32 sAspectRatio;
@@ -561,9 +562,54 @@ void setup_global_light() {
     gSPSetLights1(gDisplayListHead++, (*curLight));
 }
 
-/**
- * Process a camera node.
- */
+static void draw_planet_sky(const struct PlanetSystem *active, const Vec3f eye) {
+    Quat inverse = { -active->rotation.x, -active->rotation.y, -active->rotation.z, active->rotation.w };
+    Vp *sky = NULL;
+    f32 horizon = MIN(gCurGraphNodeCamFrustum->far * 0.75f, 16000.0f);
+    for (const struct PlanetSystem *other = gPlanetSystems; other; other = other->next) {
+        if (other == active || other->skyGroup != active->skyGroup || !other->distantModel) continue;
+        if (!sky) {
+            // Reserve the far end of the depth buffer for scenery behind the playable system.
+            sky = alloc_display_list(2 * sizeof(Vp));
+            sky[0] = sky[1] = *sAreaViewport;
+            s16 range = sAreaViewport->vp.vscale[2];
+            s16 skyRange = range / 8;
+            sky[0].vp.vscale[2] = skyRange;
+            sky[0].vp.vtrans[2] += range - skyRange;
+            sky[1].vp.vscale[2] -= skyRange + 1;
+            sky[1].vp.vtrans[2] -= skyRange + 1;
+            gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(&sky[0]));
+            gDPPipeSync(gDisplayListHead++);
+            gSPSetGeometryMode(gDisplayListHead++, G_ZBUFFER);
+            gDPSetRenderMode(gDisplayListHead++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
+        }
+
+        Vec3f offset;
+        for (s32 axis = 0; axis < 3; axis++) {
+            offset[axis] = (s64) other->origin[axis] - active->origin[axis];
+        }
+        quat_rotate_vec3f(offset, &inverse, offset);
+        vec3_sub(offset, eye);
+        // Move and scale together about the eye to preserve the apparent size and parallax.
+        f32 scale = horizon / (horizon + vec3_mag(offset));
+        vec3_scale(offset, scale);
+        vec3_add(offset, eye);
+        Quat rotation;
+        Mat4 transform;
+        quat_mul(&rotation, &inverse, &other->rotation);
+        mtxf_from_quat(transform, &rotation, offset);
+        for (s32 axis = 0; axis < 3; axis++) vec3_scale(transform[axis], scale);
+        Mtx *matrix = alloc_display_list(sizeof(*matrix));
+        mtxf_to_mtx(matrix, transform);
+        gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(matrix), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+        gSPDisplayList(gDisplayListHead++, other->distantModel);
+    }
+    if (sky) {
+        gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(&sky[1]));
+        gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(gMatStackFixed[gMatStackIndex]), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+    }
+}
+
 void geo_process_camera(struct GraphNodeCamera *node) {
     Mtx *rollMtx = alloc_display_list(sizeof(*rollMtx));
     Mtx *viewMtx = alloc_display_list(sizeof(Mtx));
@@ -611,6 +657,9 @@ void geo_process_camera(struct GraphNodeCamera *node) {
 #endif
     gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(viewMtx), G_MTX_PROJECTION | G_MTX_MUL | G_MTX_NOPUSH);
     setup_global_light();
+    if (gCurrentArea && gCurrentArea->planet && gCurrentArea->planet->skyGroup && gCurGraphNodeCamFrustum) {
+        draw_planet_sky(gCurrentArea->planet, node->pos);
+    }
 
     if (node->fnNode.node.children != 0) {
         gCurGraphNodeCamera = node;
@@ -1259,6 +1308,7 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
         gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(gMatStackFixed[gMatStackIndex]),
                   G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
         gCurGraphNodeRoot = node;
+        sAreaViewport = viewport;
         if (node->node.children != NULL) {
             geo_process_node_and_siblings(node->node.children);
         }

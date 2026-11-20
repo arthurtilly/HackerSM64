@@ -56,9 +56,9 @@
 #define MODEL_ID_COUNT 256
 
 /**
- * Number of supported areas per level.
+ * Area IDs are stored as signed bytes. Only declared areas allocate a descriptor.
  */
-#define AREA_COUNT 8
+#define AREA_COUNT 128
 
 /**
  * Makes signs and NPCs easier to talk to.

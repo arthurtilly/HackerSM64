@@ -1144,13 +1144,13 @@ void puppyprint_profiler_process(void) {
             }
             if (gPlayer1Controller->buttonPressed & R_JPAD) {
                 sLevelSelectOptionArea++;
-                if (sLevelSelectOptionArea > AREA_COUNT - 1) {
+                if (sLevelSelectOptionArea >= AREA_COUNT - 1) {
                     sLevelSelectOptionArea = 0;
                 }
             } else if (gPlayer1Controller->buttonPressed & L_JPAD) {
                 sLevelSelectOptionArea--;
                 if (sLevelSelectOptionArea < 0) {
-                    sLevelSelectOptionArea = AREA_COUNT - 1;
+                    sLevelSelectOptionArea = AREA_COUNT - 2;
                 }
             }
             if (gPlayer1Controller->buttonPressed & A_BUTTON) {

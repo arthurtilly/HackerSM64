@@ -6,7 +6,7 @@ void bhv_invisible_objects_under_bridge_init(void) {
 #else
     if (save_file_get_flags() & SAVE_FLAG_MOAT_DRAINED) {
 #endif
-        gEnvironmentRegions[6] = -800;
-        gEnvironmentRegions[12] = -800;
+        gEnvironmentRegions->boxes[0].height = -800;
+        gEnvironmentRegions->boxes[1].height = -800;
     }
 }

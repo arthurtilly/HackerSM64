@@ -2,7 +2,7 @@
 short-name: ddd
 full-name: Dire Dire Docks
 texture-file: ["/texture.inc.c"]
-area-count: 2
+area-count: 1
 objects: [pole, sub_door, submarine]
 shared-path: []
 # loaded files

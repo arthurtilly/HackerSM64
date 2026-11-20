@@ -1,3 +1,9 @@
+#define MUSHROOM(x, y, z, mesh, overlay) \
+   GEO_TRANSLATE_NODE_WITH_DL(LAYER_OPAQUE, x, y, z, mesh), \
+   GEO_OPEN_NODE(), \
+      GEO_DISPLAY_LIST(LAYER_TRANSPARENT, overlay), \
+   GEO_CLOSE_NODE()
+
 // 0x0E000A70
 const GeoLayout ttm_geo_000A70[] = {
    GEO_NODE_SCREEN_AREA(10, SCREEN_CENTER_X, SCREEN_CENTER_Y, SCREEN_CENTER_X, SCREEN_CENTER_Y),
@@ -17,6 +23,38 @@ const GeoLayout ttm_geo_000A70[] = {
             GEO_OPEN_NODE(),
                GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700A120),
                GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700A2E0),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_07011C78),
+               GEO_DISPLAY_LIST(LAYER_ALPHA, ttm_seg7_dl_07011D78),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_07011608),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_07011128),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_07010978),
+               GEO_DISPLAY_LIST(LAYER_ALPHA, ttm_seg7_dl_07010A68),
+               GEO_DISPLAY_LIST(LAYER_ALPHA, ttm_seg7_dl_0700F270),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700FA18),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700EAC8),
+               GEO_DISPLAY_LIST(LAYER_ALPHA, ttm_seg7_dl_0700EC58),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700E308),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700DF78),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700D688),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700D1D8),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700CD10),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700CAE0),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700C408),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700C070),
+               GEO_DISPLAY_LIST(LAYER_OPAQUE, ttm_seg7_dl_0700BE20),
+               MUSHROOM( 2317, -4635, -3838, ttm_seg7_dl_0700BAD0, ttm_seg7_dl_0700BC10),
+               MUSHROOM( 1843, -4515, -3583, ttm_seg7_dl_0700BAD0, ttm_seg7_dl_0700BC10),
+               MUSHROOM( 2358, -4594, -4386, ttm_seg7_dl_0700BAD0, ttm_seg7_dl_0700BC10),
+               MUSHROOM(  534, -4490, -4176, ttm_seg7_dl_0700B530, ttm_seg7_dl_0700B670),
+               MUSHROOM( 2509, -4489, -3378, ttm_seg7_dl_0700B530, ttm_seg7_dl_0700B670),
+               MUSHROOM( 3277, -4489, -3071, ttm_seg7_dl_0700B530, ttm_seg7_dl_0700B670),
+               MUSHROOM( 3891, -4489, -3532, ttm_seg7_dl_0700B530, ttm_seg7_dl_0700B670),
+               MUSHROOM( 3277, -4508, -4095, ttm_seg7_dl_0700AF90, ttm_seg7_dl_0700B0D0),
+               MUSHROOM( 1470, -4507, -4298, ttm_seg7_dl_0700AF90, ttm_seg7_dl_0700B0D0),
+               MUSHROOM( 4198, -4508, -2866, ttm_seg7_dl_0700AF90, ttm_seg7_dl_0700B0D0),
+               MUSHROOM( 4938, -5568,  5115, ttm_seg7_dl_0700A8C0, ttm_seg7_dl_0700AB08),
+               MUSHROOM( 7293, -5056,  1429, ttm_seg7_dl_0700A8C0, ttm_seg7_dl_0700AB08),
+               MUSHROOM(-3276, -4423, -3685, ttm_seg7_dl_0700A8C0, ttm_seg7_dl_0700AB08),
                GEO_RENDER_OBJ(),
                GEO_ASM(0,                                 geo_painting_update),
                GEO_ASM(PAINTING_ID(0, 2),                 geo_painting_draw),
