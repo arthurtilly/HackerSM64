@@ -117,6 +117,16 @@ u8 gDoInertia = TRUE;
 static u8 sShouldApplyInertia = FALSE;
 static u8 sInertiaFirstFrame = FALSE;
 
+// A gravity flip carries the platform's movement in Mario's own velocity.
+void take_mario_platform_velocity(Vec3f velocity) {
+    if (sShouldApplyInertia && sMarioDisplacementInfo.prevTimer == gGlobalTimer) {
+        vec3_copy(velocity, sMarioAmountDisplaced);
+    } else {
+        vec3_zero(velocity);
+    }
+    sShouldApplyInertia = FALSE;
+}
+
 /**
  * Apply inertia based on Mario's last platform.
  */

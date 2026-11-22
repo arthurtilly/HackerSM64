@@ -47,7 +47,7 @@ OUTPUT_ARCH (mips)
 #define STANDARD_LEVEL(name) \
    BEGIN_SEG(name##_segment_7, 0x07000000) \
    { \
-      KEEP(BUILD_DIR/levels/name/leveldata.szp.o(.data*)); \
+      KEEP(*/levels/name/leveldata.szp.o(.data*)); \
       . = ALIGN(0x10); \
    } \
    END_SEG(name##_segment_7) \
@@ -339,6 +339,7 @@ SECTIONS
    STANDARD_OBJECTS(group15, 0x06000000, 0x0D000000)
    STANDARD_OBJECTS(group16, 0x06000000, 0x0D000000)
    STANDARD_OBJECTS(group17, 0x06000000, 0x0D000000)
+   STANDARD_OBJECTS(galaxy,  0x05000000, 0x0C000000)
 
    /* load the common actor groups */
    STANDARD_OBJECTS(common0, 0x08000000, 0x0F000000)

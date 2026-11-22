@@ -15,6 +15,10 @@ enum ActionArgsGroundPound { // act_ground_pound
     ACT_ARG_GROUND_POUND_FROM_TRIPLE_JUMP
 };
 
+enum ActionArgsLongJump {
+    ACT_ARG_LONG_JUMP_CURVED = 1
+};
+
 enum ActionStatesGettingBlown { // act_getting_blown
     ACT_STATE_GETTING_BLOWN_ACCEL_BACKWARDS,
     ACT_STATE_GETTING_BLOWN_SLOW_DOWN

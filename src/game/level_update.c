@@ -7,6 +7,7 @@
 #include "audio/synthesis.h"
 #include "debugger/assert.h"
 #include "game_init.h"
+#include "hud.h"
 #include "level_update.h"
 #include "main.h"
 #include "engine/math_util.h"
@@ -441,11 +442,17 @@ void set_mario_initial_action(struct MarioState *m, u32 spawnType, u32 actionArg
         case MARIO_SPAWN_PIPE:
             set_mario_action(m, ACT_EMERGE_FROM_PIPE, 0);
             break;
+        case MARIO_SPAWN_WARP_PIPE:
+            set_mario_action(m, ACT_EXIT_PIPE, 0);
+            break;
         case MARIO_SPAWN_TELEPORT:
             set_mario_action(m, ACT_TELEPORT_FADE_IN, 0);
             break;
         case MARIO_SPAWN_INSTANT_ACTIVE:
             set_mario_action(m, ACT_IDLE, 0);
+            break;
+        case MARIO_SPAWN_GALAXY_FLY_IN:
+            set_mario_action(m, m->area->flyInFrames >= 2 ? ACT_GALAXY_FLY_IN : ACT_IDLE, 0);
             break;
         case MARIO_SPAWN_AIRBORNE:
             set_mario_action(m, ACT_SPAWN_NO_SPIN_AIRBORNE, 0);
@@ -490,12 +497,23 @@ void set_mario_initial_action(struct MarioState *m, u32 spawnType, u32 actionArg
 
 #ifdef PREVENT_DEATH_LOOP
     if (m->isDead) {
-        m->health = 0x880;
+        m->health = MARIO_MAX_HEALTH;
         m->isDead = FALSE;
     }
 #endif
 
     set_mario_initial_cap_powerup(m);
+}
+
+static void start_area_audio(void) {
+#ifdef BETTER_REVERB
+    gBetterReverbPresetValue = gCurrentArea->betterReverbPreset;
+#endif
+    if (gMarioState->action == ACT_GALAXY_FLY_IN) {
+        sound_reset(gCurrentArea->musicParam);
+    } else {
+        set_background_music(gCurrentArea->musicParam, gCurrentArea->musicParam2, 0);
+    }
 }
 
 void init_mario_after_warp(void) {
@@ -508,6 +526,9 @@ void init_mario_after_warp(void) {
         s16 yaw = object->oMoveAngleYaw;
         Vec3f pos;
         vec3_copy(pos, &object->oPosVec);
+        if (marioSpawnType == MARIO_SPAWN_WARP_PIPE) {
+            obj_add_up(object, pos, WARP_PIPE_HEIGHT(object->oBehParams));
+        }
         if (marioSpawnType == MARIO_SPAWN_DOOR_WARP) {
             if (sWarpDest.arg & WARP_FLAG_DOOR_FLIP_MARIO) yaw += 0x8000;
             Vec3f forward;
@@ -531,34 +552,35 @@ void init_mario_after_warp(void) {
         gMarioState->usedObj = object;
     }
 
-    reset_camera(gCurrentArea->camera);
+    if (sWarpDest.arg & WARP_FLAG_CAMERA_PAN) {
+        pan_camera_after_warp(gCurrentArea->camera);
+    } else {
+        reset_camera(gCurrentArea->camera);
+        switch (marioSpawnType) {
+            case MARIO_SPAWN_DOOR_WARP:
+            case MARIO_SPAWN_SPIN_AIRBORNE_CIRCLE:
+                play_transition(WARP_TRANSITION_FADE_FROM_CIRCLE, 0x10, 0x00, 0x00, 0x00);
+                break;
+            case MARIO_SPAWN_TELEPORT:
+                play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x14, 0xFF, 0xFF, 0xFF);
+                break;
+            case MARIO_SPAWN_SPIN_AIRBORNE:
+                play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x1A, 0xFF, 0xFF, 0xFF);
+                break;
+            case MARIO_SPAWN_FADE_FROM_BLACK:
+            case MARIO_SPAWN_GALAXY_FLY_IN:
+                play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x10, 0x00, 0x00, 0x00);
+                break;
+            default:
+                play_transition(WARP_TRANSITION_FADE_FROM_STAR, 0x10, 0x00, 0x00, 0x00);
+                break;
+        }
+    }
     sWarpDest.type = WARP_TYPE_NOT_WARPING;
     sDelayedWarpOp = WARP_OP_NONE;
 
-    switch (marioSpawnType) {
-        case MARIO_SPAWN_DOOR_WARP:
-        case MARIO_SPAWN_SPIN_AIRBORNE_CIRCLE:
-            play_transition(WARP_TRANSITION_FADE_FROM_CIRCLE, 0x10, 0x00, 0x00, 0x00);
-            break;
-        case MARIO_SPAWN_TELEPORT:
-            play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x14, 0xFF, 0xFF, 0xFF);
-            break;
-        case MARIO_SPAWN_SPIN_AIRBORNE:
-            play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x1A, 0xFF, 0xFF, 0xFF);
-            break;
-        case MARIO_SPAWN_FADE_FROM_BLACK:
-            play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x10, 0x00, 0x00, 0x00);
-            break;
-        default:
-            play_transition(WARP_TRANSITION_FADE_FROM_STAR, 0x10, 0x00, 0x00, 0x00);
-            break;
-    }
-
     if (gCurrDemoInput == NULL) {
-#ifdef BETTER_REVERB
-        gBetterReverbPresetValue = gCurrentArea->betterReverbPreset;
-#endif
-        set_background_music(gCurrentArea->musicParam, gCurrentArea->musicParam2, 0);
+        start_area_audio();
 
         if (gMarioState->flags & MARIO_METAL_CAP) {
             play_cap_music(SEQUENCE_ARGS(4, SEQ_EVENT_METAL_CAP));
@@ -795,6 +817,10 @@ void initiate_painting_warp(void) {
                 initiate_warp(warpNode.destLevel & 0x7F, warpNode.destArea, warpNode.destNode, WARP_FLAGS_NONE);
                 check_if_should_set_warp_checkpoint(&warpNode);
 
+                if (sWarpDest.type == WARP_TYPE_SAME_AREA) {
+                    sWarpDest.arg |= WARP_FLAG_CAMERA_PAN;
+                    return;
+                }
                 play_transition_after_delay(WARP_TRANSITION_FADE_INTO_COLOR, 30, 255, 255, 255, 45);
                 level_set_transition(74, basic_update);
 
@@ -809,6 +835,19 @@ void initiate_painting_warp(void) {
                 queue_rumble_decay(1);
             }
         }
+    }
+}
+
+static void start_node_warp_transition(s16 type, s16 frames, u8 shade) {
+    struct ObjectWarpNode *node = area_get_warp_node(sSourceWarpNodeId);
+    if (node && (node->node.destLevel & 0x7F) == gCurrLevelNum && node->node.destArea == gCurrAreaIndex
+        && node->node.destNode < WARP_NODE_CREDITS_MIN && sSourceWarpNodeId != WARP_NODE_DEATH
+        && gCurrDemoInput == NULL && !(gDebugLevelSelect && (sDelayedWarpOp & WARP_OP_TRIGGERS_LEVEL_SELECT))) {
+        sDelayedWarpArg |= WARP_FLAG_CAMERA_PAN;
+        sDelayedWarpTimer = 1;
+    } else {
+        sDelayedWarpTimer = frames;
+        play_transition(type, frames, shade, shade, shade);
     }
 }
 
@@ -851,11 +890,6 @@ s16 level_trigger_warp(struct MarioState *m, s32 warpOp) {
                 break;
 
             case WARP_OP_DEATH:
-#ifdef ENABLE_LIVES
-                if (m->numLives == 0) {
-                    sDelayedWarpOp = WARP_OP_GAME_OVER;
-                }
-#endif
                 sDelayedWarpTimer = 48;
                 sSourceWarpNodeId = WARP_NODE_DEATH;
                 play_transition(WARP_TRANSITION_FADE_INTO_BOWSER, sDelayedWarpTimer, 0x00, 0x00, 0x00);
@@ -871,55 +905,41 @@ s16 level_trigger_warp(struct MarioState *m, s32 warpOp) {
                 } else {
                     sSourceWarpNodeId = WARP_NODE_WARP_FLOOR;
                     if (area_get_warp_node(sSourceWarpNodeId) == NULL) {
-#ifdef ENABLE_LIVES
-                        if (m->numLives == 0) {
-                            sDelayedWarpOp = WARP_OP_GAME_OVER;
-                        } else {
-                            sSourceWarpNodeId = WARP_NODE_DEATH;
-                        }
-#else
                         sSourceWarpNodeId = WARP_NODE_DEATH;
-#endif
-                    }                    
+                    }
                 }
 
-                sDelayedWarpTimer = 20;
-                play_transition(WARP_TRANSITION_FADE_INTO_CIRCLE, sDelayedWarpTimer, 0x00, 0x00, 0x00);
+                start_node_warp_transition(WARP_TRANSITION_FADE_INTO_CIRCLE, 20, 0);
                 break;
 
             case WARP_OP_LOOK_UP: // enter totwc
-                sDelayedWarpTimer = 30;
                 sSourceWarpNodeId = WARP_NODE_LOOK_UP;
-                play_transition(WARP_TRANSITION_FADE_INTO_COLOR, sDelayedWarpTimer, 0xFF, 0xFF, 0xFF);
+                start_node_warp_transition(WARP_TRANSITION_FADE_INTO_COLOR, 30, 255);
                 play_sound(SOUND_MENU_STAR_SOUND, gGlobalSoundSource);
                 break;
 
             case WARP_OP_SPIN_SHRINK: // bbh enter
-                sDelayedWarpTimer = 30;
                 sSourceWarpNodeId = GET_BPARAM2(m->usedObj->oBehParams);
-                play_transition(WARP_TRANSITION_FADE_INTO_COLOR, sDelayedWarpTimer, 0xFF, 0xFF, 0xFF);
+                start_node_warp_transition(WARP_TRANSITION_FADE_INTO_COLOR, 30, 255);
                 break;
 
             case WARP_OP_TELEPORT:
-                sDelayedWarpTimer = 20;
                 sSourceWarpNodeId = GET_BPARAM2(m->usedObj->oBehParams);
                 fadeMusic = !music_unchanged_through_warp(sSourceWarpNodeId);
-                play_transition(WARP_TRANSITION_FADE_INTO_COLOR, sDelayedWarpTimer, 0xFF, 0xFF, 0xFF);
+                start_node_warp_transition(WARP_TRANSITION_FADE_INTO_COLOR, 20, 255);
                 break;
 
             case WARP_OP_WARP_DOOR:
-                sDelayedWarpTimer = 20;
                 sDelayedWarpArg = m->actionArg;
                 sSourceWarpNodeId = GET_BPARAM2(m->usedObj->oBehParams);
                 fadeMusic = !music_unchanged_through_warp(sSourceWarpNodeId);
-                play_transition(WARP_TRANSITION_FADE_INTO_CIRCLE, sDelayedWarpTimer, 0x00, 0x00, 0x00);
+                start_node_warp_transition(WARP_TRANSITION_FADE_INTO_CIRCLE, 20, 0);
                 break;
 
             case WARP_OP_WARP_OBJECT:
-                sDelayedWarpTimer = 20;
                 sSourceWarpNodeId = GET_BPARAM2(m->usedObj->oBehParams);
                 fadeMusic = !music_unchanged_through_warp(sSourceWarpNodeId);
-                play_transition(WARP_TRANSITION_FADE_INTO_STAR, sDelayedWarpTimer, 0x00, 0x00, 0x00);
+                start_node_warp_transition(WARP_TRANSITION_FADE_INTO_STAR, 20, 0);
                 break;
 
             case WARP_OP_CREDITS_START:
@@ -939,7 +959,13 @@ s16 level_trigger_warp(struct MarioState *m, s32 warpOp) {
                 break;
         }
 
-        if (fadeMusic && gCurrDemoInput == NULL) {
+#ifdef ENABLE_LIVES
+        if (warpOp == WARP_OP_DEATH || (warpOp == WARP_OP_WARP_FLOOR && sSourceWarpNodeId == WARP_NODE_DEATH)) {
+            if (m->numLives > 0) m->numLives--;
+            else sDelayedWarpOp = WARP_OP_GAME_OVER;
+        }
+#endif
+        if (fadeMusic && !(sDelayedWarpArg & WARP_FLAG_CAMERA_PAN) && gCurrDemoInput == NULL) {
             fadeout_music((3 * sDelayedWarpTimer / 2) * 8 - 2);
         }
     }
@@ -1015,7 +1041,8 @@ void initiate_delayed_warp(void) {
                                   warpNode->node.destNode, sDelayedWarpArg);
 
                     check_if_should_set_warp_checkpoint(&warpNode->node);
-                    if (sWarpDest.type != WARP_TYPE_CHANGE_LEVEL) {
+                    if (sWarpDest.type == WARP_TYPE_CHANGE_AREA
+                        || (sWarpDest.type == WARP_TYPE_SAME_AREA && !(sWarpDest.arg & WARP_FLAG_CAMERA_PAN))) {
                         level_set_transition(2, NULL);
                     }
                     break;
@@ -1027,25 +1054,16 @@ void initiate_delayed_warp(void) {
 void update_hud_values(void) {
     if (gCurrCreditsEntry == NULL) {
         s16 numHealthWedges = gMarioState->health > 0 ? gMarioState->health >> 8 : 0;
+        u16 counters = gCurrentArea && gCurrentArea->zone ? gCurrentArea->zone->hudCounters : 0;
 
 #ifdef BREATH_METER
         s16 numBreathWedges = gMarioState->breath > 0 ? gMarioState->breath >> 8 : 0;
 #endif
-        COND_BIT((gCurrCourseNum >= COURSE_MIN), gHudDisplay.flags, HUD_DISPLAY_FLAG_COIN_COUNT);
-
-        if (gHudDisplay.coins < gMarioState->numCoins) {
-            if (gGlobalTimer & 1) {
-                u32 coinSound;
-                if (gMarioState->action & (ACT_FLAG_SWIMMING | ACT_FLAG_METAL_WATER)) {
-                    coinSound = SOUND_GENERAL_COIN_WATER;
-                } else {
-                    coinSound = SOUND_GENERAL_COIN;
-                }
-
-                gHudDisplay.coins++;
-                play_sound(coinSound, gMarioState->marioObj->header.gfx.cameraToObject);
-            }
-        }
+        COND_BIT(((counters & HUD_DISPLAY_FLAG_COIN_COUNT) || gCurrCourseNum >= COURSE_MIN),
+                 gHudDisplay.flags, HUD_DISPLAY_FLAG_COIN_COUNT);
+        COND_BIT((gHudDisplay.flags & HUD_DISPLAY_FLAG_STAR_COUNT)
+                 && ((counters & HUD_DISPLAY_FLAG_STAR_BITS) || gMarioState->numStarBits),
+                 gHudDisplay.flags, HUD_DISPLAY_FLAG_STAR_BITS);
 
 #ifdef ENABLE_LIVES
         if (gMarioState->numLives > MAX_NUM_LIVES) {
@@ -1057,10 +1075,7 @@ void update_hud_values(void) {
             gMarioState->numCoins = MAX_NUM_COINS;
         }
 
-        if (gHudDisplay.coins > MAX_NUM_COINS) {
-            gHudDisplay.coins = MAX_NUM_COINS;
-        }
-
+        gHudDisplay.coins = gMarioState->numCoins;
         gHudDisplay.stars = gMarioState->numStars;
         gHudDisplay.lives = gMarioState->numLives;
         gHudDisplay.keys = gMarioState->numKeys;
@@ -1070,7 +1085,6 @@ void update_hud_values(void) {
         }
         gHudDisplay.wedges = numHealthWedges;
 
-        COND_BIT((gMarioState->hurtCounter > 0), gHudDisplay.flags, HUD_DISPLAY_FLAG_EMPHASIZE_POWER);
 #ifdef BREATH_METER
         gHudDisplay.breath = numBreathWedges;
         COND_BIT((gMarioState->breath > 0), gHudDisplay.flags, HUD_DISPLAY_FLAG_BREATH_METER);
@@ -1325,6 +1339,8 @@ extern u32 gInitLevelTime;
 s32 init_level(void) {
     s32 fadeFromColor = FALSE;
 
+    reset_hud();
+
     set_play_mode(PLAY_MODE_NORMAL);
 
     sDelayedWarpOp = WARP_OP_NONE;
@@ -1390,17 +1406,23 @@ s32 init_level(void) {
             }
         }
 #endif
-        if (fadeFromColor) {
+        // Direct level starts (including level select) enter without a destination warp.
+        if (gCurrentArea && gCurrentArea->flyInFrames && !gCurrDemoInput) {
+            struct Object *entry = get_destination_warp_object(WARP_NODE_MAIN_ENTRY);
+            if (entry && get_mario_spawn_type(entry) == MARIO_SPAWN_GALAXY_FLY_IN) {
+                set_mario_initial_action(gMarioState, MARIO_SPAWN_GALAXY_FLY_IN, 0);
+            }
+        }
+        if (gMarioState->action == ACT_GALAXY_FLY_IN) {
+            play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x10, 0, 0, 0);
+        } else if (fadeFromColor) {
             play_transition(WARP_TRANSITION_FADE_FROM_COLOR, 0x5A, 0xFF, 0xFF, 0xFF);
         } else {
             play_transition(WARP_TRANSITION_FADE_FROM_STAR, 0x10, 0xFF, 0xFF, 0xFF);
         }
 
         if (gCurrDemoInput == NULL) {
-#ifdef BETTER_REVERB
-            gBetterReverbPresetValue = gCurrentArea->betterReverbPreset;
-#endif
-            set_background_music(gCurrentArea->musicParam, gCurrentArea->musicParam2, 0);
+            start_area_audio();
         }
     }
     if (gCurrDemoInput == NULL) {
@@ -1478,6 +1500,7 @@ s32 lvl_set_current_level(UNUSED s16 initOrUpdate, s32 levelNum) {
     sWarpCheckpointActive = FALSE;
     gCurrLevelNum = levelNum;
     gCurrCourseNum = gLevelToCourseNumTable[levelNum - 1];
+    gMarioState->numStarBits = 0;
 
     if (gCurrDemoInput != NULL || gCurrCreditsEntry != NULL || gCurrCourseNum == COURSE_NONE) {
         return FALSE;

@@ -416,27 +416,28 @@ static const Vtx coin_seg3_vertex_red[] = {
     {{{   -35,     70,      0}, 0, {     0,      0}, {0xff, 0x00, 0x00, 0xff}}},
 };
 #else
+// The Galaxy frames store reflected light. Vertex RGB supplies the metal's base color.
 static const Vtx coin_seg3_vertex_yellow[] = {
-    {{{   -32,      0,      0}, 0, {     0,   1984}, {0xff, 0xff, 0x00, 0xff}}},
-    {{{    32,      0,      0}, 0, {  1984,   1984}, {0xff, 0xff, 0x00, 0xff}}},
-    {{{    32,     64,      0}, 0, {  1984,      0}, {0xff, 0xff, 0x00, 0xff}}},
-    {{{   -32,     64,      0}, 0, {     0,      0}, {0xff, 0xff, 0x00, 0xff}}},
+    {{{   -50,    -50,      0}, 0, {   -32,   2016}, {0x5a, 0x34, 0x1f, 0xff}}},
+    {{{    50,    -50,      0}, 0, {  2016,   2016}, {0x5e, 0x35, 0x26, 0xff}}},
+    {{{    50,     50,      0}, 0, {  2016,    -32}, {0x5d, 0x48, 0x1e, 0xff}}},
+    {{{   -50,     50,      0}, 0, {   -32,    -32}, {0x59, 0x49, 0x1d, 0xff}}},
 };
 
 // 0x03005700
 static const Vtx coin_seg3_vertex_blue[] = {
-    {{{   -50,      0,      0}, 0, {     0,   1984}, {0x78, 0x78, 0xff, 0xff}}},
-    {{{    50,      0,      0}, 0, {  1984,   1984}, {0x78, 0x78, 0xff, 0xff}}},
-    {{{    50,    100,      0}, 0, {  1984,      0}, {0x78, 0x78, 0xff, 0xff}}},
-    {{{   -50,    100,      0}, 0, {     0,      0}, {0x78, 0x78, 0xff, 0xff}}},
+    {{{   -50,      0,      0}, 0, {   -32,   2016}, {0x26, 0x2a, 0x5a, 0xff}}},
+    {{{    50,      0,      0}, 0, {  2016,   2016}, {0x2b, 0x2e, 0x5e, 0xff}}},
+    {{{    50,    100,      0}, 0, {  2016,    -32}, {0x2d, 0x33, 0x5d, 0xff}}},
+    {{{   -50,    100,      0}, 0, {   -32,    -32}, {0x2c, 0x33, 0x59, 0xff}}},
 };
 
 // 0x03005740
 static const Vtx coin_seg3_vertex_red[] = {
-    {{{   -35,      0,      0}, 0, {     0,   1984}, {0xff, 0x00, 0x00, 0xff}}},
-    {{{    35,      0,      0}, 0, {  1984,   1984}, {0xff, 0x00, 0x00, 0xff}}},
-    {{{    35,     70,      0}, 0, {  1984,      0}, {0xff, 0x00, 0x00, 0xff}}},
-    {{{   -35,     70,      0}, 0, {     0,      0}, {0xff, 0x00, 0x00, 0xff}}},
+    {{{   -35,      0,      0}, 0, {   -32,   2016}, {0x5a, 0x27, 0x24, 0xff}}},
+    {{{    35,      0,      0}, 0, {  2016,   2016}, {0x5e, 0x2c, 0x29, 0xff}}},
+    {{{    35,     70,      0}, 0, {  2016,    -32}, {0x5d, 0x2e, 0x27, 0xff}}},
+    {{{   -35,     70,      0}, 0, {   -32,    -32}, {0x59, 0x2e, 0x27, 0xff}}},
 };
 #endif
 
@@ -462,19 +463,19 @@ ALIGNED8 static const Texture coin_seg3_texture_tilt_left[] = {
 };
 #else
 ALIGNED8 static const Texture coin_seg3_texture_front[] = {
-#include "actors/coin/coin_front.ia16.inc.c"
+#include "actors/coin/galaxy_coin_front.ia8.inc.c"
 };
 
 ALIGNED8 static const Texture coin_seg3_texture_tilt_right[] = {
-#include "actors/coin/coin_tilt_right.ia16.inc.c"
+#include "actors/coin/galaxy_coin_tilt_right.ia8.inc.c"
 };
 
 ALIGNED8 static const Texture coin_seg3_texture_side[] = {
-#include "actors/coin/coin_side.ia16.inc.c"
+#include "actors/coin/galaxy_coin_side.ia8.inc.c"
 };
 
 ALIGNED8 static const Texture coin_seg3_texture_tilt_left[] = {
-#include "actors/coin/coin_tilt_left.ia16.inc.c"
+#include "actors/coin/galaxy_coin_tilt_left.ia8.inc.c"
 };
 #endif
 
@@ -482,7 +483,12 @@ ALIGNED8 static const Texture coin_seg3_texture_tilt_left[] = {
 const Gfx coin_seg3_sub_dl_begin[] = {
     gsDPPipeSync(),
     gsSPClearGeometryMode(G_LIGHTING),
+#ifdef IA8_COINS
     gsDPSetCombineMode(G_CC_MODULATEIA, G_CC_MODULATEIA),
+#else
+    gsDPSetCombineLERP(TEXEL0, 0, PRIMITIVE, SHADE, 0, 0, 0, TEXEL0,
+                       TEXEL0, 0, PRIMITIVE, SHADE, 0, 0, 0, TEXEL0),
+#endif
     gsSPTexture(0x8000, 0x8000, 0, G_TX_RENDERTILE, G_ON),
 #ifdef IA8_COINS
     gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_16b, 0, 0, G_TX_LOADTILE, 0, G_TX_CLAMP, 6, G_TX_NOLOD, G_TX_CLAMP, 6, G_TX_NOLOD),
@@ -491,10 +497,11 @@ const Gfx coin_seg3_sub_dl_begin[] = {
     gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b, 8, 0, G_TX_RENDERTILE, 0, G_TX_CLAMP, 6, G_TX_NOLOD, G_TX_CLAMP, 6, G_TX_NOLOD),
     gsDPSetTileSize(0, 0, 0, (64 - 1) << G_TEXTURE_IMAGE_FRAC, (64 - 1) << G_TEXTURE_IMAGE_FRAC),
 #else
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_16b, 0, 0, G_TX_LOADTILE, 0, G_TX_CLAMP, 5, G_TX_NOLOD, G_TX_CLAMP, 5, G_TX_NOLOD),
+    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b_LOAD_BLOCK, 0, 0, G_TX_LOADTILE, 0, G_TX_CLAMP, 5, G_TX_NOLOD, G_TX_CLAMP, 5, G_TX_NOLOD),
     gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, 32 * 32 - 1, CALC_DXT(32, G_IM_SIZ_16b_BYTES)),
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_16b, 8, 0, G_TX_RENDERTILE, 0, G_TX_CLAMP, 5, G_TX_NOLOD, G_TX_CLAMP, 5, G_TX_NOLOD),
+    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, 32 * 32 / 2 - 1, CALC_DXT(32, G_IM_SIZ_8b_BYTES)),
+    gsDPPipeSync(),
+    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b, 4, 0, G_TX_RENDERTILE, 0, G_TX_CLAMP, 5, G_TX_NOLOD, G_TX_CLAMP, 5, G_TX_NOLOD),
     gsDPSetTileSize(0, 0, 0, (32 - 1) << G_TEXTURE_IMAGE_FRAC, (32 - 1) << G_TEXTURE_IMAGE_FRAC),
 #endif
     gsSPEndDisplayList(),
@@ -505,16 +512,42 @@ const Gfx coin_seg3_sub_dl_end[] = {
     gsSP2Triangles( 0,  1,  2, 0x0,  0,  2,  3, 0x0),
     gsSPTexture(0x0001, 0x0001, 0, G_TX_RENDERTILE, G_OFF),
     gsDPPipeSync(),
+#ifndef IA8_COINS
+    gsDPSetPrimColor(0, 0, 255, 255, 255, 255),
+#endif
     gsDPSetCombineMode(G_CC_SHADE, G_CC_SHADE),
     gsSPSetGeometryMode(G_LIGHTING),
     gsSPEndDisplayList(),
 };
 
+#ifdef IA8_COINS
+#define coin_yellow_begin coin_seg3_sub_dl_begin
+#define coin_blue_begin coin_seg3_sub_dl_begin
+#define coin_red_begin coin_seg3_sub_dl_begin
+#else
+// One reflection tint serves all four views of each coin.
+static const Gfx coin_yellow_begin[] = {
+    gsDPSetPrimColor(0, 0, 255, 204, 44, 255),
+    gsSPBranchList(coin_seg3_sub_dl_begin),
+};
+
+static const Gfx coin_blue_begin[] = {
+    gsDPSetPrimColor(0, 0, 100, 124, 255, 255),
+    gsSPBranchList(coin_seg3_sub_dl_begin),
+};
+
+static const Gfx coin_red_begin[] = {
+    gsDPSetPrimColor(0, 0, 255, 105, 79, 255),
+    gsSPBranchList(coin_seg3_sub_dl_begin),
+};
+
+#endif
+
 // 0x03007800 - 0x03007828
 const Gfx coin_seg3_dl_yellow_front[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_front),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_yellow_begin),
     gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -523,7 +556,7 @@ const Gfx coin_seg3_dl_yellow_front[] = {
 const Gfx coin_seg3_dl_yellow_tilt_right[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_right),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_yellow_begin),
     gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -532,7 +565,7 @@ const Gfx coin_seg3_dl_yellow_tilt_right[] = {
 const Gfx coin_seg3_dl_yellow_side[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_side),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_yellow_begin),
     gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -541,7 +574,7 @@ const Gfx coin_seg3_dl_yellow_side[] = {
 const Gfx coin_seg3_dl_yellow_tilt_left[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_left),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_yellow_begin),
     gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -550,7 +583,7 @@ const Gfx coin_seg3_dl_yellow_tilt_left[] = {
 const Gfx coin_seg3_dl_blue_front[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_front),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_blue_begin),
     gsSPVertex(coin_seg3_vertex_blue, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -559,7 +592,7 @@ const Gfx coin_seg3_dl_blue_front[] = {
 const Gfx coin_seg3_dl_blue_tilt_right[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_right),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_blue_begin),
     gsSPVertex(coin_seg3_vertex_blue, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -568,7 +601,7 @@ const Gfx coin_seg3_dl_blue_tilt_right[] = {
 const Gfx coin_seg3_dl_blue_side[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_side),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_blue_begin),
     gsSPVertex(coin_seg3_vertex_blue, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -577,7 +610,7 @@ const Gfx coin_seg3_dl_blue_side[] = {
 const Gfx coin_seg3_dl_blue_tilt_left[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_left),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_blue_begin),
     gsSPVertex(coin_seg3_vertex_blue, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -586,7 +619,7 @@ const Gfx coin_seg3_dl_blue_tilt_left[] = {
 const Gfx coin_seg3_dl_red_front[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_front),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_red_begin),
     gsSPVertex(coin_seg3_vertex_red, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -595,7 +628,7 @@ const Gfx coin_seg3_dl_red_front[] = {
 const Gfx coin_seg3_dl_red_tilt_right[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_right),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_red_begin),
     gsSPVertex(coin_seg3_vertex_red, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -604,7 +637,7 @@ const Gfx coin_seg3_dl_red_tilt_right[] = {
 const Gfx coin_seg3_dl_red_side[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_side),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_red_begin),
     gsSPVertex(coin_seg3_vertex_red, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };
@@ -613,7 +646,7 @@ const Gfx coin_seg3_dl_red_side[] = {
 const Gfx coin_seg3_dl_red_tilt_left[] = {
     gsDPPipeSync(),
     gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_left),
-    gsSPDisplayList(coin_seg3_sub_dl_begin),
+    gsSPDisplayList(coin_red_begin),
     gsSPVertex(coin_seg3_vertex_red, 4, 0),
     gsSPBranchList(coin_seg3_sub_dl_end),
 };

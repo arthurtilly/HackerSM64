@@ -2,6 +2,7 @@
 
 #include "sm64.h"
 #include "actors/common0.h"
+#include "actors/galaxy.h"
 #include "actors/group11.h"
 #include "actors/group17.h"
 #include "audio/external.h"
@@ -58,7 +59,6 @@ enum ObjPositionOperation {
 Vec3f sObjSavedPos;
 
 void wiggler_jumped_on_attack_handler(void);
-void huge_goomba_weakly_attacked(void);
 
 static s32 obj_is_rendering_enabled(void) {
     if (o->header.gfx.node.flags & GRAPH_RENDER_ACTIVE) {
@@ -451,7 +451,7 @@ static void obj_die_if_health_non_positive(void) {
     if (o->oHealth <= 0) {
         if (o->oDeathSound == 0) {
             spawn_mist_particles_with_sound(SOUND_OBJ_DEFAULT_DEATH);
-        } else if (o->oDeathSound > 0) {
+        } else if (o->oDeathSound != -1) {
             spawn_mist_particles_with_sound(o->oDeathSound);
         } else {
             spawn_mist_particles();
@@ -462,8 +462,6 @@ static void obj_die_if_health_non_positive(void) {
         } else {
             obj_spawn_loot_yellow_coins(o, o->oNumLootCoins, 20.0f);
         }
-        // This doesn't do anything
-        obj_spawn_loot_yellow_coins(o, o->oNumLootCoins, 20.0f);
 
         if (o->oHealth < 0) {
             cur_obj_hide();
@@ -472,6 +470,15 @@ static void obj_die_if_health_non_positive(void) {
             obj_mark_for_deletion(o);
         }
     }
+}
+
+static void finish_squished_enemy(s32 duration, f32 coinOffset) {
+    if (o->oTimer < duration) return;
+    if (o->oNumLootCoins > 0) {
+        obj_spawn_galaxy_coin(o, coinOffset);
+        o->oNumLootCoins = 0;
+    }
+    obj_die_if_health_non_positive();
 }
 
 UNUSED static void obj_unused_die(void) {
@@ -577,14 +584,6 @@ static s32 obj_handle_attacks(struct ObjectHitbox *hitbox, s32 attackedMarioActi
                     wiggler_jumped_on_attack_handler();
                     break;
 
-                case ATTACK_HANDLER_SPECIAL_HUGE_GOOMBA_WEAKLY_ATTACKED:
-                    huge_goomba_weakly_attacked();
-                    break;
-
-                case ATTACK_HANDLER_SQUISHED_WITH_BLUE_COIN:
-                    o->oNumLootCoins = -1;
-                    obj_set_squished_action();
-                    break;
             }
 
             o->oInteractStatus = INT_STATUS_NONE;
@@ -737,6 +736,9 @@ static void treat_far_home_as_mario(f32 threshold) {
 #include "behaviors/swoop.inc.c"
 #include "behaviors/fly_guy.inc.c"
 #include "behaviors/goomba.inc.c"
+#include "behaviors/octoomba.inc.c"
+#include "behaviors/luma.inc.c"
+#include "behaviors/sling_star.inc.c"
 #include "behaviors/chain_chomp.inc.c" // HACKERSM64_DO: chain_chomp_sub_act_lunge documentation
 #include "behaviors/wiggler.inc.c"     // HACKERSM64_DO
 #include "behaviors/spiny.inc.c"

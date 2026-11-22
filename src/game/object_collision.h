@@ -5,6 +5,8 @@
 
 void obj_hitbox_up(struct Object *obj, Vec3f up);
 void obj_sphere_center(struct Object *obj, const Vec3f pos, f32 offset, Vec3f center);
+u32 mario_sphere_attacks(const struct MarioState *m, const Vec3f feet, const Vec3f center,
+                         f32 radius, f32 hurtRadius, s32 *touchingHurtbox);
 f32 obj_local_height(struct Object *obj, const Vec3f pos);
 void obj_set_interaction_volume(struct Object *obj, f32 radius, f32 bottom, f32 top);
 // Limits along local up for climbable poles and other bounded triggers.

@@ -372,47 +372,45 @@ void mtxf_lookat(Mat4 mtx, const Vec3f from, const Vec3f to, const Vec3f up) {
 
 /**
  * Set 'dest' to a transformation matrix that turns an object to face the camera using either spherical or cylindrical billboarding.
- * 'mtx' is the look-at matrix from the camera.
- * 'camera' is the camera's look direction, only used for cylindrical billboarding
- * 'axis' is the direction of the fixed axis around which the object will be rotated, if using cylindrical billboarding
+ * 'mtx' is the parent transform.
+ * 'axis' is the world-space up axis, fixed for cylindrical billboards and projected for spherical ones.
+ * A NULL axis keeps a spherical billboard aligned with the camera.
  * 'position' is the position of the object in the world.
  * 'scale' is the scale of the object.
  * 'isCylindrical' determines which type of billboarding to use.
  */
-void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, Vec3f camera, Vec3f axis, Vec3f position, Vec3f scale, s32 isCylindrical) {
+void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, const Vec3f axis, Vec3f position, Vec3f scale, s32 isCylindrical) {
     PUPPYPRINT_ADD_COUNTER(gPuppyCallCounter.matrix);
-    s32 i;
-    if (isCylindrical) {
-        Vec3f rotAxis;
-        vec3f_copy(rotAxis, axis);
-        vec3f_normalize(rotAxis);
-        Vec3f rightAxis;
-        vec3f_cross(rightAxis, camera, rotAxis);
-        vec3f_normalize(rightAxis);
-        Vec3f forwardAxis;
-        vec3f_cross(forwardAxis, rightAxis, rotAxis);
-
-        vec3f_copy(dest[0], rightAxis);
-        vec3f_copy(dest[1], rotAxis);
-        vec3f_copy(dest[2], forwardAxis);
-    } else {
-        Mat4* cameraMat = &gCameraTransform;
-        for (i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                dest[i][j] = (*cameraMat)[j][i];
-            }
-            dest[i][3] = 0.0f;
+    for (s32 i = 0; i < 3; i++) {
+        for (s32 j = 0; j < 3; j++) {
+            dest[i][j] = gCameraTransform[j][i];
+        }
+    }
+    if (axis != NULL) {
+        Vec3f right;
+        vec3_cross(right, axis, dest[2]);
+        f32 lengthSq = vec3_sumsq(right);
+        if (lengthSq > NEAR_ZERO * vec3_sumsq(axis)) {
+            f32 invLength = 1.0f / sqrtf(lengthSq);
+            vec3_scale_dest(dest[0], right, invLength);
+        }
+        if (isCylindrical) {
+            vec3_copy(dest[1], axis);
+            vec3_normalize(dest[1]);
+            vec3_cross(dest[2], dest[0], dest[1]);
+        } else {
+            vec3_cross(dest[1], dest[2], dest[0]);
         }
     }
 
-    for (i = 0; i < 3; i++) {
+    for (s32 i = 0; i < 3; i++) {
         vec3_scale(dest[i], scale[i]);
     }
 
     // Translation = input translation + position
     vec3f_copy(dest[3], position);
     vec3f_add(dest[3], mtx[3]);
-    dest[3][3] = 1.0f;
+    MTXF_END(dest);
 }
 
 void mtxf_shadow(Mat4 dest, const Vec3f normal, const Vec3f down, const Vec3f forward,

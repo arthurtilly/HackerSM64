@@ -6,6 +6,11 @@
 #include "macros.h"
 #include "types.h"
 
+#define MARIO_MAX_HP 3
+#define MARIO_MAX_HEALTH (MARIO_MAX_HP << 8)
+#define MARIO_FULL_HEAL_TICKS (MARIO_MAX_HP * 4)
+
+s32 mario_take_hit(struct MarioState *m);
 s32 is_anim_at_end(struct MarioState *m);
 s32 is_anim_past_end(struct MarioState *m);
 s16 set_mario_animation(struct MarioState *m, s32 targetAnimID);
@@ -26,7 +31,8 @@ void play_mario_heavy_landing_sound(struct MarioState *m, u32 soundBits);
 void play_mario_heavy_landing_sound_once(struct MarioState *m, u32 soundBits);
 void play_mario_sound(struct MarioState *m, s32 primarySoundBits, s32 scondarySoundBits);
 void mario_set_forward_vel(struct MarioState *m, f32 speed);
-void mario_change_gravity(struct MarioState *m, const Quat *oldFrame, f32 gravityDot);
+s32 mario_can_flip_gravity(const struct MarioState *m);
+void mario_change_gravity(struct MarioState *m, const Quat *oldFrame, s32 flip);
 s32 mario_get_floor_class(struct MarioState *m);
 u32 mario_get_terrain_sound_addend(struct MarioState *m);
 s32 mario_facing_downhill(struct MarioState *m, s32 turnYaw);
@@ -44,7 +50,7 @@ u32 set_mario_action(struct MarioState *m, u32 action, u32 actionArg);
 s32 set_jump_from_landing(struct MarioState *m);
 s32 set_jumping_action(struct MarioState *m, u32 action, u32 actionArg);
 s32 drop_and_set_mario_action(struct MarioState *m, u32 action, u32 actionArg);
-s32 hurt_and_set_mario_action(struct MarioState *m, u32 action, u32 actionArg, s16 hurtCounter);
+s32 hurt_and_set_mario_action(struct MarioState *m, u32 action, u32 actionArg);
 s32 check_common_action_exits(struct MarioState *m);
 s32 check_common_hold_action_exits(struct MarioState *m);
 s32 transition_submerged_to_walking(struct MarioState *m);

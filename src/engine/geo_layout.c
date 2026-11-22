@@ -632,7 +632,10 @@ void geo_layout_cmd_node_display_list(void) {
     void *displayList = cur_geo_cmd_ptr(0x04);
 
     graphNode = init_graph_node_display_list(gGraphNodePool, NULL, drawingLayer, displayList);
-
+    if (cur_geo_cmd_s16(0x02)) {
+        if (graphNode) graphNode->material = segmented_to_virtual(cur_geo_cmd_ptr(0x08));
+        gGeoLayoutCommand += 0x04 << CMD_SIZE_SHIFT;
+    }
     register_scene_graph_node(&graphNode->node);
 
     gGeoLayoutCommand += 0x08 << CMD_SIZE_SHIFT;

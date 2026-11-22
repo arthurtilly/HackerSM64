@@ -86,7 +86,7 @@ enum DialogBoxType {
 #define DEFAULT_DIALOG_BOX_ANGLE 90.0f
 #define DEFAULT_DIALOG_BOX_SCALE 19.0f
 
-u8 gDialogCharWidths[256] = { // HACKERSM64_DO: Is there a way to auto generate this?
+static const u8 sMenuCharWidths[256] = {
     7,  7,  7,  7,  7,  7,  7,  7,  7,  7,  6,  6,  6,  6,  6,  6,
     6,  6,  5,  6,  6,  5,  8,  8,  6,  6,  6,  6,  6,  5,  6,  6,
     8,  7,  6,  6,  6,  5,  5,  6,  5,  5,  6,  5,  4,  5,  5,  3,
@@ -116,6 +116,24 @@ u8 gDialogCharWidths[256] = { // HACKERSM64_DO: Is there a way to auto generate 
 #endif
     0,  0,  5,  7,  7,  6,  6,  8,  0,  8, 10,  6,  4, 10,  0,  0
 };
+
+#ifdef VERSION_US
+static const u8 sDialogCharWidths[256] = {
+    7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6,
+    6, 7, 4, 6, 6, 5, 6, 6, 6, 6, 7, 6, 6, 6, 6, 6,
+    6, 6, 6, 6, 5, 5, 5, 5, 5, 6, 6, 5, 2, 5, 5, 4,
+    6, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 5, 3, 3,
+    [0x40] = 8, 6,
+    [0x50] = 8, 8, 8, 8, 7, 7, 7, 7, 7,
+    [DIALOG_CHAR_COMMA] = 3,
+    [DIALOG_CHAR_SPACE] = 5, 6,
+    [0xE0] = 7, 4, 8, 4, 9, 7, 3,
+    [0xF2] = 4, 8, 7, 6, 6, 8,
+    [0xF9] = 9, 9, 7, 4, 9,
+};
+#else
+#define sDialogCharWidths sMenuCharWidths
+#endif
 
 s8 gDialogBoxState = DIALOG_STATE_OPENING;
 f32 gDialogBoxOpenTimer = DEFAULT_DIALOG_BOX_ANGLE;
@@ -346,13 +364,13 @@ void render_multi_text_string(s8 multiTextID) {
 
     for (i = 0; i < textLengths[multiTextID].length; i++) {
         render_generic_char(textLengths[multiTextID].str[i]);
-        create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(gDialogCharWidths[textLengths[multiTextID].str[i]]), 0.0f, 0.0f);
+        create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(sDialogCharWidths[textLengths[multiTextID].str[i]]), 0.0f, 0.0f);
     }
 }
 
 #define MAX_STRING_WIDTH 16
-#define CHAR_WIDTH_SPACE (f32)(gDialogCharWidths[DIALOG_CHAR_SPACE])
-#define CHAR_WIDTH_DEFAULT (f32)(gDialogCharWidths[str[strPos]])
+#define CHAR_WIDTH_SPACE (f32)(sDialogCharWidths[DIALOG_CHAR_SPACE])
+#define CHAR_WIDTH_DEFAULT (f32)(sDialogCharWidths[str[strPos]])
 
 /**
  * Prints a generic white string.
@@ -427,7 +445,7 @@ void print_generic_string(s16 x, s16 y, const u8 *str) {
                 gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
                 break;
             case DIALOG_CHAR_SLASH:
-                create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(gDialogCharWidths[DIALOG_CHAR_SPACE] * 2), 0.0f, 0.0f);
+                create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(sDialogCharWidths[DIALOG_CHAR_SPACE] * 2), 0.0f, 0.0f);
                 break;
             case DIALOG_CHAR_MULTI_THE:
                 render_multi_text_string(STRING_THE);
@@ -436,7 +454,6 @@ void print_generic_string(s16 x, s16 y, const u8 *str) {
                 render_multi_text_string(STRING_YOU);
                 break;
             case DIALOG_CHAR_SPACE:
-                // create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(gDialogCharWidths[DIALOG_CHAR_SPACE]), 0.0f, 0.0f);
                 create_dl_translation_matrix(MENU_MTX_NOPUSH, CHAR_WIDTH_SPACE, 0.0f, 0.0f);
                 break;
             default:
@@ -463,43 +480,18 @@ void print_generic_string(s16 x, s16 y, const u8 *str) {
  * Prints a hud string depending of the hud table list defined.
  */
 void print_hud_lut_string(s8 hudLUT, s16 x, s16 y, const u8 *str) {
-    s32 strPos = 0;
-    void **hudLUT1 = segmented_to_virtual(menu_hud_lut); // Japanese Menu HUD Color font
-    void **hudLUT2 = segmented_to_virtual(main_hud_lut); // 0-9 A-Z HUD Color Font
-    u32 curX = x;
-    u32 curY = y;
+    const Texture *const *menuGlyphs = segmented_to_virtual(menu_hud_lut);
 
-    u32 xStride; // X separation
-
-    if (hudLUT == HUD_LUT_JPMENU) {
-        xStride = 16;
-    } else { // HUD_LUT_GLOBAL
-        xStride = 12; //? Shindou uses this.
-    }
-
-    while (str[strPos] != GLOBAR_CHAR_TERMINATOR) {
-        switch (str[strPos]) {
-            case GLOBAL_CHAR_SPACE:
-                curX += 8;
-                break;
-            default:
-                gDPPipeSync(gDisplayListHead++);
-
-                if (hudLUT == HUD_LUT_JPMENU) {
-                    gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, hudLUT1[str[strPos]]);
-                }
-
-                if (hudLUT == HUD_LUT_GLOBAL) {
-                    gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, hudLUT2[str[strPos]]);
-                }
-
-                gSPDisplayList(gDisplayListHead++, dl_rgba16_load_tex_block);
-                gSPTextureRectangle(gDisplayListHead++, curX << 2, curY << 2, (curX + 16) << 2,
-                                    (curY + 16) << 2, G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
-
-                curX += xStride;
+    for (; *str != GLOBAR_CHAR_TERMINATOR; str++) {
+        if (*str == GLOBAL_CHAR_SPACE) {
+            x += 8;
+        } else if (hudLUT == HUD_LUT_JPMENU) {
+            draw_hud_tile(x, y, menuGlyphs[*str], 16, 16);
+            x += 16;
+        } else {
+            draw_hud_char(x, y, *str);
+            x += HUD_GLYPH_ADVANCE;
         }
-        strPos++;
     }
 }
 
@@ -538,7 +530,7 @@ void print_menu_generic_string(s16 x, s16 y, const u8 *str) {
 
                     mark = DIALOG_MARK_NONE;
                 }
-                curX += gDialogCharWidths[str[strPos]];
+                curX += sMenuCharWidths[str[strPos]];
         }
         strPos++;
     }
@@ -614,29 +606,22 @@ void handle_menu_scrolling(s8 scrollDirection, s8 *currentIndex, s8 minIndex, s8
     }
 }
 
-s32 get_str_x_pos_from_center(s16 centerPos, u8 *str, UNUSED f32 scale) {
-    s16 strPos = 0;
-    f32 spacesWidth = 0.0f;
+static s32 get_encoded_string_width(const u8 *str, const u8 *charWidths) {
+    s32 width = 0;
 
-    while (str[strPos] != DIALOG_CHAR_TERMINATOR) {
-        spacesWidth += gDialogCharWidths[str[strPos]];
-        strPos++;
-    }
-    // return the x position of where the string starts as half the string's
-    // length from the position of the provided center.
-    return (s16)(centerPos - (s16)(spacesWidth / 2.0f));
-}
-
-
-s32 get_string_width(u8 *str) {
-    s16 strPos = 0;
-    s16 width = 0;
-
-    while (str[strPos] != DIALOG_CHAR_TERMINATOR) {
-        width += gDialogCharWidths[str[strPos]];
-        strPos++;
+    while (*str != DIALOG_CHAR_TERMINATOR) {
+        width += charWidths[*str++];
     }
     return width;
+}
+
+s32 get_str_x_pos_from_center(s16 centerPos, u8 *str, f32 scale) {
+    const u8 *charWidths = (scale == 8.0f) ? sMenuCharWidths : sDialogCharWidths;
+    return centerPos - get_encoded_string_width(str, charWidths) / 2;
+}
+
+s32 get_string_width(u8 *str) {
+    return get_encoded_string_width(str, sDialogCharWidths);
 }
 
 u8 gHudSymCoin[] = { GLYPH_COIN, GLYPH_SPACE };
@@ -830,21 +815,21 @@ void render_star_count_dialog_text(s8 *xMatrix, s16 *linePos) {
 
     if (tensDigit != 0) {
         if (*xMatrix != 1) {
-            create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(gDialogCharWidths[DIALOG_CHAR_SPACE] * *xMatrix), 0, 0);
+            create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(sDialogCharWidths[DIALOG_CHAR_SPACE] * *xMatrix), 0, 0);
         }
 
         render_generic_char(tensDigit);
-        create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32) gDialogCharWidths[tensDigit], 0, 0);
+        create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32) sDialogCharWidths[tensDigit], 0, 0);
         *xMatrix = 1;
         (*linePos)++;
     }
 
     if (*xMatrix != 1) {
-        create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(gDialogCharWidths[DIALOG_CHAR_SPACE] * (*xMatrix - 1)), 0, 0);
+        create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(sDialogCharWidths[DIALOG_CHAR_SPACE] * (*xMatrix - 1)), 0, 0);
     }
 
     render_generic_char(onesDigit);
-    create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32) gDialogCharWidths[onesDigit], 0, 0);
+    create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32) sDialogCharWidths[onesDigit], 0, 0);
     (*linePos)++;
     *xMatrix = 1;
 }
@@ -858,11 +843,11 @@ void render_multi_text_string_lines(s8 multiTextId, s8 lineNum, s16 *linePos, s8
 
     if (lineNum >= lowerBound && lineNum <= (lowerBound + linesPerBox)) {
         if (*linePos != 0 || xMatrix != 1) {
-            create_dl_translation_matrix(MENU_MTX_NOPUSH, (gDialogCharWidths[DIALOG_CHAR_SPACE] * (xMatrix - 1)), 0, 0);
+            create_dl_translation_matrix(MENU_MTX_NOPUSH, (sDialogCharWidths[DIALOG_CHAR_SPACE] * (xMatrix - 1)), 0, 0);
         }
         for (i = 0; i < textLengths[multiTextId].length; i++) {
             render_generic_char(textLengths[multiTextId].str[i]);
-            create_dl_translation_matrix(MENU_MTX_NOPUSH, (gDialogCharWidths[textLengths[multiTextId].str[i]]), 0, 0);
+            create_dl_translation_matrix(MENU_MTX_NOPUSH, (sDialogCharWidths[textLengths[multiTextId].str[i]]), 0, 0);
         }
     }
     linePos += textLengths[multiTextId].length;
@@ -979,11 +964,11 @@ void handle_dialog_text_and_pages(s8 colorMode, struct DialogEntry *dialog, s8 l
                 if ((lineNum >= lowerBound) && (lineNum <= (lowerBound + linesPerBox))) {
                     if (linePos || xMatrix != 1) {
                         create_dl_translation_matrix(
-                            MENU_MTX_NOPUSH, (f32)(gDialogCharWidths[DIALOG_CHAR_SPACE] * (xMatrix - 1)), 0, 0);
+                            MENU_MTX_NOPUSH, (f32)(sDialogCharWidths[DIALOG_CHAR_SPACE] * (xMatrix - 1)), 0, 0);
                     }
 
                     render_generic_char(strChar);
-                    create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(gDialogCharWidths[strChar]), 0, 0);
+                    create_dl_translation_matrix(MENU_MTX_NOPUSH, (f32)(sDialogCharWidths[strChar]), 0, 0);
                     xMatrix = 1;
                     linePos++;
                 }
@@ -1518,21 +1503,18 @@ void render_pause_red_coins(void) {
         }
         guOrtho(mtx, 0.0f, SCREEN_WIDTH, 0.0f, SCREEN_HEIGHT, -10.0f, 10.0f, 1.0f);
         gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(mtx), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
-        gSPDisplayList(gDisplayListHead++, dl_hud_img_begin);
+        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
 
         s8 redCoinCount = gRedCoinsCollected;
         if (redCoinCount > 99) {
             redCoinCount = 99;
         }
 
-        add_glyph_texture(GLYPH_MULTIPLY);
-        render_textrect(GFX_DIMENSIONS_FROM_RIGHT_EDGE(100), 16, 0);
-        add_glyph_texture(char_to_glyph_index((char) (48 + (redCoinCount / 10))));
-        render_textrect(GFX_DIMENSIONS_FROM_RIGHT_EDGE(86), 16, 0);
-        add_glyph_texture(char_to_glyph_index((char) (48 + (redCoinCount % 10))));
-        render_textrect(GFX_DIMENSIONS_FROM_RIGHT_EDGE(86), 16, 1);
+        render_textrect(GFX_DIMENSIONS_FROM_RIGHT_EDGE(100), 16, 0, GLYPH_MULTIPLY);
+        render_textrect(GFX_DIMENSIONS_FROM_RIGHT_EDGE(86), 16, 0, redCoinCount / 10);
+        render_textrect(GFX_DIMENSIONS_FROM_RIGHT_EDGE(86), 16, 1, redCoinCount % 10);
 
-        gSPDisplayList(gDisplayListHead++, dl_hud_img_end);
+        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
     }
 }
 
@@ -1983,7 +1965,7 @@ void print_hud_course_complete_coins(s16 x, s16 y) {
     } else {
         if ((gCourseDoneMenuTimer & 1) || gHudDisplay.coins > 70) {
             gCourseCompleteCoins++;
-            play_sound(SOUND_MENU_YOSHI_GAIN_LIVES, gGlobalSoundSource);
+            play_sound(SOUND_MENU_COLLECT_COIN, gGlobalSoundSource);
 
 #ifdef ENABLE_LIVES
             if (gCourseCompleteCoins && ((gCourseCompleteCoins % 50) == 0)) {

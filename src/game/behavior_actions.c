@@ -17,6 +17,7 @@
 #include "engine/surface_collision.h"
 #include "engine/surface_load.h"
 #include "game_init.h"
+#include "geo_misc.h"
 #include "object_collision.h"
 #include "ingame_menu.h"
 #include "interaction.h"
@@ -99,7 +100,39 @@ void spawn_mist_particles_variable(s32 count, s32 offsetY, f32 size) {
 }
 
 #include "behaviors/sparkle_spawn_star.inc.c"
+
+static s32 galaxy_item_in_water(const Vec3f pos) {
+    f32 level = find_water_level(pos[0], pos[1], pos[2]);
+    return level > FLOOR_LOWER_LIMIT && pos[1] < level;
+}
+
+// Galaxy keeps velocity in world axes even when the gravity field turns mid-flight.
+static s32 move_galaxy_item(f32 centerOffset, f32 radius, struct SweepHit *hit) {
+    Vec3f center, up;
+    vec3_scale_dest(up, o->gravityDir, -1.f);
+    obj_offset_up(o, center, &o->oPosVec, centerOffset);
+    struct ActorShape sphere = { .radius = radius };
+    if (!sweep_actor(center, &o->oVelVec, up, &sphere, hit)) {
+        vec3_add(&o->oPosVec, &o->oVelVec);
+        return FALSE;
+    }
+    f32 inward = vec3_dot(&o->oVelVec, hit->normal);
+    f32 travel = inward < 0.f ? hit->time : 1.f;
+    for (s32 i = 0; i < 3; i++) {
+        (&o->oPosVec)[i] += travel * (&o->oVelVec)[i] + hit->depth * hit->normal[i];
+    }
+    return inward < 0.f;
+}
+
+static s32 galaxy_item_hit_hazard(const struct SweepHit *hit) {
+    return hit->face.type == SURFACE_DEATH_PLANE || hit->face.type == SURFACE_VERTICAL_WIND
+        || hit->face.type == SURFACE_BURNING;
+}
+
 #include "behaviors/coin.inc.c"
+#include "behaviors/star_bit.inc.c"
+#include "behaviors/shooting_star.inc.c"
+#include "behaviors/crystal_cage.inc.c"
 #include "behaviors/collide_particles.inc.c"
 #include "behaviors/door.inc.c"
 #include "behaviors/thwomp.inc.c"
@@ -122,6 +155,7 @@ void spawn_mist_particles_variable(s32 count, s32 offsetY, f32 size) {
 #include "behaviors/spindrift.inc.c"
 #include "behaviors/tower_platform.inc.c"
 #include "behaviors/tree_particles.inc.c"
+#include "behaviors/galaxy_vegetation.inc.c"
 #include "behaviors/square_platform_cycle.inc.c"
 #include "behaviors/piranha_bubbles.inc.c"
 #include "behaviors/purple_switch.inc.c"

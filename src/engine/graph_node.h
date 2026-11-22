@@ -138,6 +138,8 @@ struct DisplayListNode {
     Mtx *transform;
     void *displayList;
     struct DisplayListNode *next;
+    const Color *actorLight;
+    const struct GeoMaterial *material;
 };
 
 /** GraphNode that manages the 8 top-level display lists that will be drawn
@@ -272,6 +274,7 @@ struct GraphNodeBillboard {
 struct GraphNodeDisplayList {
     /*0x00*/ struct GraphNode node;
     /*0x14*/ void *displayList;
+    const struct GeoMaterial *material;
 };
 
 /** GraphNode part that scales itself and its children.

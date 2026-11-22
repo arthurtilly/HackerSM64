@@ -156,43 +156,43 @@ const u8 *const puppyprint_kerning_lut[][95] = {
 #endif
 
 ALIGNED8 static const Texture texture_hud_char_0[] = {
-#include "textures/segment2/segment2.00000.rgba16.inc.c"
+#include "textures/segment2/galaxy_0.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_1[] = {
-#include "textures/segment2/segment2.00200.rgba16.inc.c"
+#include "textures/segment2/galaxy_1.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_2[] = {
-#include "textures/segment2/segment2.00400.rgba16.inc.c"
+#include "textures/segment2/galaxy_2.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_3[] = {
-#include "textures/segment2/segment2.00600.rgba16.inc.c"
+#include "textures/segment2/galaxy_3.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_4[] = {
-#include "textures/segment2/segment2.00800.rgba16.inc.c"
+#include "textures/segment2/galaxy_4.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_5[] = {
-#include "textures/segment2/segment2.00A00.rgba16.inc.c"
+#include "textures/segment2/galaxy_5.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_6[] = {
-#include "textures/segment2/segment2.00C00.rgba16.inc.c"
+#include "textures/segment2/galaxy_6.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_7[] = {
-#include "textures/segment2/segment2.00E00.rgba16.inc.c"
+#include "textures/segment2/galaxy_7.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_8[] = {
-#include "textures/segment2/segment2.01000.rgba16.inc.c"
+#include "textures/segment2/galaxy_8.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_9[] = {
-#include "textures/segment2/segment2.01200.rgba16.inc.c"
+#include "textures/segment2/galaxy_9.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_A[] = {
@@ -395,27 +395,27 @@ ALIGNED8 static const Texture texture_hud_char_minus[] = {
 };
 
 ALIGNED8 static const Texture texture_hud_char_multiply[] = {
-#include "textures/segment2/segment2.05600.rgba16.inc.c"
+#include "textures/segment2/galaxy_multiply.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_coin[] = {
-#include "textures/segment2/segment2.05800.rgba16.inc.c"
+#include "textures/segment2/galaxy_coin.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_red_coin[] = {
-#include "textures/segment2/segment2.red_coin.rgba16.inc.c"
+#include "textures/segment2/galaxy_red_coin.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_silver_coin[] = {
-#include "textures/segment2/segment2.silver_coin.rgba16.inc.c"
+#include "textures/segment2/galaxy_silver_coin.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_mario_head[] = {
-#include "textures/segment2/segment2.05A00.rgba16.inc.c"
+#include "textures/segment2/galaxy_mario.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_star[] = {
-#include "textures/segment2/segment2.05C00.rgba16.inc.c"
+#include "textures/segment2/galaxy_star.rgba32.inc.c"
 };
 
 #if defined(VERSION_JP) || defined(VERSION_SH) || defined(COMPLETE_EN_US_SEGMENT2)
@@ -1623,308 +1623,13 @@ ALIGNED8 static const Texture texture_font_char_eu_eszeet[] = {
 
 // US Small Font
 #else
-ALIGNED8 static const Texture texture_font_char_us_0[] = {
-#include "textures/segment2/font_graphics.05900.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_1[] = {
-#include "textures/segment2/font_graphics.05940.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_2[] = {
-#include "textures/segment2/font_graphics.05980.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_3[] = {
-#include "textures/segment2/font_graphics.059C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_4[] = {
-#include "textures/segment2/font_graphics.05A00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_5[] = {
-#include "textures/segment2/font_graphics.05A40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_6[] = {
-#include "textures/segment2/font_graphics.05A80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_7[] = {
-#include "textures/segment2/font_graphics.05AC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_8[] = {
-#include "textures/segment2/font_graphics.05B00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_9[] = {
-#include "textures/segment2/font_graphics.05B40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_A[] = {
-#include "textures/segment2/font_graphics.05B80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_B[] = {
-#include "textures/segment2/font_graphics.05BC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_C[] = {
-#include "textures/segment2/font_graphics.05C00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_D[] = {
-#include "textures/segment2/font_graphics.05C40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_E[] = {
-#include "textures/segment2/font_graphics.05C80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_F[] = {
-#include "textures/segment2/font_graphics.05CC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_G[] = {
-#include "textures/segment2/font_graphics.05D00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_H[] = {
-#include "textures/segment2/font_graphics.05D40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_I[] = {
-#include "textures/segment2/font_graphics.05D80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_J[] = {
-#include "textures/segment2/font_graphics.05DC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_K[] = {
-#include "textures/segment2/font_graphics.05E00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_L[] = {
-#include "textures/segment2/font_graphics.05E40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_M[] = {
-#include "textures/segment2/font_graphics.05E80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_N[] = {
-#include "textures/segment2/font_graphics.05EC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_O[] = {
-#include "textures/segment2/font_graphics.05F00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_P[] = {
-#include "textures/segment2/font_graphics.05F40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_Q[] = {
-#include "textures/segment2/font_graphics.05F80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_R[] = {
-#include "textures/segment2/font_graphics.05FC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_S[] = {
-#include "textures/segment2/font_graphics.06000.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_T[] = {
-#include "textures/segment2/font_graphics.06040.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_U[] = {
-#include "textures/segment2/font_graphics.06080.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_V[] = {
-#include "textures/segment2/font_graphics.060C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_W[] = {
-#include "textures/segment2/font_graphics.06100.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_X[] = {
-#include "textures/segment2/font_graphics.06140.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_Y[] = {
-#include "textures/segment2/font_graphics.06180.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_Z[] = {
-#include "textures/segment2/font_graphics.061C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_a[] = {
-#include "textures/segment2/font_graphics.06200.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_b[] = {
-#include "textures/segment2/font_graphics.06240.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_c[] = {
-#include "textures/segment2/font_graphics.06280.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_d[] = {
-#include "textures/segment2/font_graphics.062C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_e[] = {
-#include "textures/segment2/font_graphics.06300.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_f[] = {
-#include "textures/segment2/font_graphics.06340.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_g[] = {
-#include "textures/segment2/font_graphics.06380.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_h[] = {
-#include "textures/segment2/font_graphics.063C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_i[] = {
-#include "textures/segment2/font_graphics.06400.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_j[] = {
-#include "textures/segment2/font_graphics.06440.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_k[] = {
-#include "textures/segment2/font_graphics.06480.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_l[] = {
-#include "textures/segment2/font_graphics.064C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_m[] = {
-#include "textures/segment2/font_graphics.06500.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_n[] = {
-#include "textures/segment2/font_graphics.06540.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_o[] = {
-#include "textures/segment2/font_graphics.06580.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_p[] = {
-#include "textures/segment2/font_graphics.065C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_q[] = {
-#include "textures/segment2/font_graphics.06600.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_r[] = {
-#include "textures/segment2/font_graphics.06640.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_s[] = {
-#include "textures/segment2/font_graphics.06680.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_t[] = {
-#include "textures/segment2/font_graphics.066C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_u[] = {
-#include "textures/segment2/font_graphics.06700.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_v[] = {
-#include "textures/segment2/font_graphics.06740.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_w[] = {
-#include "textures/segment2/font_graphics.06780.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_x[] = {
-#include "textures/segment2/font_graphics.067C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_y[] = {
-#include "textures/segment2/font_graphics.06800.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_z[] = {
-#include "textures/segment2/font_graphics.06840.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_left_right_arrow[] = {
-#include "textures/segment2/font_graphics.06880.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_exclamation[] = {
-#include "textures/segment2/font_graphics.068C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_coin[] = {
-#include "textures/segment2/font_graphics.06900.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_multiply[] = {
-#include "textures/segment2/font_graphics.06940.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_open_parentheses[] = {
-#include "textures/segment2/font_graphics.06980.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_close_open_parentheses[] = {
-#include "textures/segment2/font_graphics.069C0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_close_parentheses[] = {
-#include "textures/segment2/font_graphics.06A00.ia4.inc.c"
+// Each 16x8 IA4 tile is one glyph in dialog character order.
+ALIGNED8 static const Texture sm64ds_font[][16 * 8 / 2] = {
+#include "textures/segment2/sm64ds_font.ia4.inc.c"
 };
 
 ALIGNED8 static const Texture texture_font_char_us_tilde[] = {
 #include "textures/segment2/font_graphics.06A40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_period[] = {
-#include "textures/segment2/font_graphics.06A80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_percent[] = {
-#include "textures/segment2/font_graphics.06AC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_interpunct[] = {
-#include "textures/segment2/font_graphics.06B00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_comma[] = {
-#include "textures/segment2/font_graphics.06B40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_apostrophe[] = {
-#include "textures/segment2/font_graphics.06B80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_question[] = {
-#include "textures/segment2/font_graphics.06BC0.ia4.inc.c"
 };
 
 ALIGNED8 static const Texture texture_font_char_us_star_filled[] = {
@@ -1933,46 +1638,6 @@ ALIGNED8 static const Texture texture_font_char_us_star_filled[] = {
 
 ALIGNED8 static const Texture texture_font_char_us_star_hollow[] = {
 #include "textures/segment2/font_graphics.06C40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_double_quote_open[] = {
-#include "textures/segment2/font_graphics.06C80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_double_quote_close[] = {
-#include "textures/segment2/font_graphics.06CC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_ellipsis[] = {
-#include "textures/segment2/font_graphics.06D00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_slash[] = {
-#include "textures/segment2/font_graphics.06D40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_ampersand[] = {
-#include "textures/segment2/font_graphics.06D80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_button_A[] = {
-#include "textures/segment2/font_graphics.06DC0.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_button_B[] = {
-#include "textures/segment2/font_graphics.06E00.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_button_C[] = {
-#include "textures/segment2/font_graphics.06E40.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_button_Z[] = {
-#include "textures/segment2/font_graphics.06E80.ia4.inc.c"
-};
-
-ALIGNED8 static const Texture texture_font_char_us_button_R[] = {
-#include "textures/segment2/font_graphics.06EC0.ia4.inc.c"
 };
 
 ALIGNED8 static const Texture texture_font_char_us_button_C_up[] = {
@@ -1993,23 +1658,23 @@ ALIGNED8 static const Texture texture_font_char_us_button_C_right[] = {
 #endif
 
 ALIGNED8 static const Texture texture_hud_char_camera[] = {
-#include "textures/segment2/segment2.07B50.rgba16.inc.c"
+#include "textures/segment2/galaxy_camera.rgba32.inc.c"
 };
 
-ALIGNED8 static const Texture texture_hud_char_lakitu[] = {
-#include "textures/segment2/segment2.07D50.rgba16.inc.c"
+ALIGNED8 static const Texture texture_hud_char_eye[] = {
+#include "textures/segment2/galaxy_eye.rgba32.inc.c"
+};
+
+ALIGNED8 static const Texture texture_hud_char_dpad[] = {
+#include "textures/segment2/galaxy_dpad.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_no_camera[] = {
-#include "textures/segment2/segment2.07F50.rgba16.inc.c"
+#include "textures/segment2/galaxy_camera_fixed.rgba32.inc.c"
 };
 
-ALIGNED8 static const Texture texture_hud_char_arrow_up[] = {
-#include "textures/segment2/segment2.08150.rgba16.inc.c"
-};
-
-ALIGNED8 static const Texture texture_hud_char_arrow_down[] = {
-#include "textures/segment2/segment2.081D0.rgba16.inc.c"
+ALIGNED8 static const Texture texture_hud_char_star_bit[] = {
+#include "textures/segment2/galaxy_star_bit.rgba32.inc.c"
 };
 
 // Main HUD print table 0x02008250-0x02008337
@@ -2024,7 +1689,7 @@ const Texture *const main_hud_lut[] = {
     texture_hud_char_S, texture_hud_char_T, texture_hud_char_U, texture_hud_char_V,
     texture_hud_char_W, texture_hud_char_X, texture_hud_char_Y, texture_hud_char_Z,
     texture_hud_char_exclamation, texture_hud_char_double_exclamation, texture_hud_char_question, texture_hud_char_ampersand,
-    texture_hud_char_percent,                0x0,                0x0,                0x0,
+    texture_hud_char_percent, texture_hud_char_star_bit,         0x0,                0x0,
                    0x0,                0x0,                0x0, texture_hud_char_minus,
     texture_hud_char_multiply, texture_hud_char_coin, texture_hud_char_red_coin, texture_hud_char_silver_coin,
     texture_hud_char_mario_head, texture_hud_char_star, texture_hud_char_decimal_point, texture_hud_char_beta_key,
@@ -2032,7 +1697,7 @@ const Texture *const main_hud_lut[] = {
 };
 
 // Main small font print table 0x02008338-0x02008737
-const Texture *const main_font_lut[] = {
+const Texture *const main_font_lut[256] = {
 #ifdef VERSION_EU // EU Font Table
     texture_font_char_eu_0, texture_font_char_eu_1, texture_font_char_eu_2, texture_font_char_eu_3,
     texture_font_char_eu_4, texture_font_char_eu_5, texture_font_char_eu_6, texture_font_char_eu_7,
@@ -2101,70 +1766,33 @@ const Texture *const main_font_lut[] = {
     texture_font_char_eu_star_hollow,
     0x0, 0x0,
 #elif defined(VERSION_US) // US Font Table
-    texture_font_char_us_0, texture_font_char_us_1, texture_font_char_us_2, texture_font_char_us_3,
-    texture_font_char_us_4, texture_font_char_us_5, texture_font_char_us_6, texture_font_char_us_7,
-    texture_font_char_us_8, texture_font_char_us_9, texture_font_char_us_A, texture_font_char_us_B,
-    texture_font_char_us_C, texture_font_char_us_D, texture_font_char_us_E, texture_font_char_us_F,
-    texture_font_char_us_G, texture_font_char_us_H, texture_font_char_us_I, texture_font_char_us_J,
-    texture_font_char_us_K, texture_font_char_us_L, texture_font_char_us_M, texture_font_char_us_N,
-    texture_font_char_us_O, texture_font_char_us_P, texture_font_char_us_Q, texture_font_char_us_R,
-    texture_font_char_us_S, texture_font_char_us_T, texture_font_char_us_U, texture_font_char_us_V,
-    texture_font_char_us_W, texture_font_char_us_X, texture_font_char_us_Y, texture_font_char_us_Z,
-    texture_font_char_us_a, texture_font_char_us_b, texture_font_char_us_c, texture_font_char_us_d,
-    texture_font_char_us_e, texture_font_char_us_f, texture_font_char_us_g, texture_font_char_us_h,
-    texture_font_char_us_i, texture_font_char_us_j, texture_font_char_us_k, texture_font_char_us_l,
-    texture_font_char_us_m, texture_font_char_us_n, texture_font_char_us_o, texture_font_char_us_p,
-    texture_font_char_us_q, texture_font_char_us_r, texture_font_char_us_s, texture_font_char_us_t,
-    texture_font_char_us_u, texture_font_char_us_v, texture_font_char_us_w, texture_font_char_us_x,
-    texture_font_char_us_y, texture_font_char_us_z, texture_font_char_us_apostrophe, texture_font_char_us_period,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-    texture_font_char_us_button_C_up, texture_font_char_us_button_C_down, texture_font_char_us_button_C_left, texture_font_char_us_button_C_right,
-    texture_font_char_us_button_A, texture_font_char_us_button_B, texture_font_char_us_button_C, texture_font_char_us_button_Z,
-    texture_font_char_us_button_R,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0, texture_font_char_us_comma,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0, texture_font_char_us_slash,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0, texture_font_char_us_open_parentheses, texture_font_char_us_close_open_parentheses, texture_font_char_us_close_parentheses,
-    texture_font_char_us_left_right_arrow, texture_font_char_us_ampersand, texture_font_char_us_ellipsis,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0,               0x0,               0x0,
-                  0x0,               0x0, texture_font_char_us_exclamation, texture_font_char_us_percent,
-    texture_font_char_us_question, texture_font_char_us_double_quote_open, texture_font_char_us_double_quote_close, texture_font_char_us_tilde,
-                  0x0, texture_font_char_us_coin, texture_font_char_us_star_filled, texture_font_char_us_multiply,
-    texture_font_char_us_interpunct, texture_font_char_us_star_hollow,               0x0,               0x0,
+    sm64ds_font[0], sm64ds_font[1], sm64ds_font[2], sm64ds_font[3],
+    sm64ds_font[4], sm64ds_font[5], sm64ds_font[6], sm64ds_font[7],
+    sm64ds_font[8], sm64ds_font[9], sm64ds_font[10], sm64ds_font[11],
+    sm64ds_font[12], sm64ds_font[13], sm64ds_font[14], sm64ds_font[15],
+    sm64ds_font[16], sm64ds_font[17], sm64ds_font[18], sm64ds_font[19],
+    sm64ds_font[20], sm64ds_font[21], sm64ds_font[22], sm64ds_font[23],
+    sm64ds_font[24], sm64ds_font[25], sm64ds_font[26], sm64ds_font[27],
+    sm64ds_font[28], sm64ds_font[29], sm64ds_font[30], sm64ds_font[31],
+    sm64ds_font[32], sm64ds_font[33], sm64ds_font[34], sm64ds_font[35],
+    sm64ds_font[36], sm64ds_font[37], sm64ds_font[38], sm64ds_font[39],
+    sm64ds_font[40], sm64ds_font[41], sm64ds_font[42], sm64ds_font[43],
+    sm64ds_font[44], sm64ds_font[45], sm64ds_font[46], sm64ds_font[47],
+    sm64ds_font[48], sm64ds_font[49], sm64ds_font[50], sm64ds_font[51],
+    sm64ds_font[52], sm64ds_font[53], sm64ds_font[54], sm64ds_font[55],
+    sm64ds_font[56], sm64ds_font[57], sm64ds_font[58], sm64ds_font[59],
+    sm64ds_font[60], sm64ds_font[61], sm64ds_font[62], sm64ds_font[63],
+    [0x50] = texture_font_char_us_button_C_up, texture_font_char_us_button_C_down,
+             texture_font_char_us_button_C_left, texture_font_char_us_button_C_right,
+    [0x54] = sm64ds_font[64], sm64ds_font[65], sm64ds_font[66], sm64ds_font[67], sm64ds_font[68], // A, B, C, Z, R
+    [0x6F] = sm64ds_font[69], // comma
+    [0x9F] = sm64ds_font[70], // hyphen
+    [0xE1] = sm64ds_font[71], sm64ds_font[72], sm64ds_font[73], // (, )(, )
+    [0xE4] = sm64ds_font[74], sm64ds_font[75], sm64ds_font[76], // arrow, ampersand, colon
+    [0xF2] = sm64ds_font[77], sm64ds_font[78], sm64ds_font[79], // !, %, ?
+    [0xF5] = sm64ds_font[80], sm64ds_font[81], texture_font_char_us_tilde,
+    [0xF9] = sm64ds_font[82], texture_font_char_us_star_filled, sm64ds_font[83],
+             sm64ds_font[84], texture_font_char_us_star_hollow,
 #elif defined(VERSION_JP) || defined(VERSION_SH)
     texture_font_char_jp_0, texture_font_char_jp_1, texture_font_char_jp_2, texture_font_char_jp_3,
     texture_font_char_jp_4, texture_font_char_jp_5, texture_font_char_jp_6, texture_font_char_jp_7,
@@ -2249,8 +1877,7 @@ const Texture *const main_credits_font_lut[] = {
 
 // HUD camera table 0x020087CC-0x020087E3
 const Texture *const main_hud_camera_lut[] = {
-    texture_hud_char_camera, texture_hud_char_mario_head, texture_hud_char_lakitu, texture_hud_char_no_camera,
-    texture_hud_char_arrow_up, texture_hud_char_arrow_down,
+    texture_hud_char_camera, texture_hud_char_eye, texture_hud_char_dpad, texture_hud_char_no_camera,
 };
 
 // If you change the language here, the following Makefile rule also needs to
@@ -2262,25 +1889,13 @@ const Texture *const main_hud_camera_lut[] = {
 #include "text/us/define_text.inc.c"
 #endif
 
-// 0x0200EC60 - 0x0200EC98
-const Gfx dl_hud_img_begin[] = {
-    gsDPPipeSync(),
-    gsDPSetCycleType(G_CYC_COPY),
-    gsDPSetTexturePersp(G_TP_NONE),
-    gsDPSetAlphaCompare(G_AC_THRESHOLD),
-    gsDPSetBlendColor(255, 255, 255, 255),
-    gsDPSetRenderMode(G_RM_NOOP, G_RM_NOOP2),
-    gsDPSetTextureFilter(G_TF_POINT),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200EC98 - 0x0200ECC8
-const Gfx dl_hud_img_load_tex_block[] = {
-    gsDPSetTile(G_IM_FMT_RGBA, G_IM_SIZ_16b, 0, 0, G_TX_LOADTILE, 0, (G_TX_WRAP | G_TX_NOMIRROR), 4, G_TX_NOLOD, (G_TX_WRAP | G_TX_NOMIRROR), 4, G_TX_NOLOD),
+const Gfx dl_hud_load_rgba32[] = {
+    gsDPSetTile(G_IM_FMT_RGBA, G_IM_SIZ_32b, 0, 0, G_TX_LOADTILE, 0, G_TX_CLAMP, 0, 0, G_TX_CLAMP, 0, 0),
     gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsDPSetTile(G_IM_FMT_RGBA, G_IM_SIZ_16b, 4, 0, G_TX_RENDERTILE, 0, (G_TX_WRAP | G_TX_NOMIRROR), 4, G_TX_NOLOD, (G_TX_WRAP | G_TX_NOMIRROR), 4, G_TX_NOLOD),
-    gsDPSetTileSize(0, 0, 0, ((16 - 1) << G_TEXTURE_IMAGE_FRAC), ((16 - 1) << G_TEXTURE_IMAGE_FRAC)),
+    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, 32 * 32 - 1, CALC_DXT(32, G_IM_SIZ_32b_BYTES)),
+    gsDPPipeSync(),
+    gsDPSetTile(G_IM_FMT_RGBA, G_IM_SIZ_32b, 8, 0, G_TX_RENDERTILE, 0, G_TX_CLAMP, 5, 0, G_TX_CLAMP, 5, 0),
+    gsDPSetTileSize(G_TX_RENDERTILE, 0, 0, 31 << G_TEXTURE_IMAGE_FRAC, 31 << G_TEXTURE_IMAGE_FRAC),
     gsSPEndDisplayList(),
 };
 
@@ -2295,13 +1910,27 @@ const Gfx dl_hud_img_end[] = {
     gsSPEndDisplayList(),
 };
 
-// 0x0200ED00 - 0x0200ED38
+// HUD quad vertices use quarter pixels, the RDP's native screen precision.
+static const Mtx matrix_hud = {
+#ifndef GBI_FLOATS
+    {{ 0, 0, 0, 0 },
+     { 0, 0x00010000, 0, 0x00000001 },
+     { 0x40000000, 0, 0x00004000, 0 },
+     { 0, 0, 0, 0 }}
+#else
+    {{ 0.25f, 0, 0, 0 }, { 0, 0.25f, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 }}
+#endif
+};
+
 const Gfx dl_rgba16_text_begin[] = {
     gsDPPipeSync(),
-    gsDPSetTexturePersp(G_TP_NONE),
+    gsDPSetCycleType(G_CYC_1CYCLE),
+    gsSPMatrix(&matrix_hud, G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_PUSH),
+    gsSPTexture(0xffff, 0xffff, 0, G_TX_RENDERTILE, G_ON),
+    gsDPSetTexturePersp(G_TP_PERSP),
     gsDPSetCombineMode(G_CC_FADEA, G_CC_FADEA),
     gsDPSetEnvColor(255, 255, 255, 255),
-    gsDPSetRenderMode(G_RM_AA_XLU_SURF, G_RM_AA_XLU_SURF2),
+    gsDPSetRenderMode(G_RM_XLU_SURF, G_RM_XLU_SURF2),
     gsDPSetTextureFilter(G_TF_POINT),
     gsSPEndDisplayList(),
 };
@@ -2319,6 +1948,7 @@ const Gfx dl_rgba16_load_tex_block[] = {
 // 0x0200ED68 - 0x0200EDA8
 const Gfx dl_rgba16_text_end[] = {
     gsDPPipeSync(),
+    gsSPPopMatrix(G_MTX_MODELVIEW),
     gsDPSetTexturePersp(G_TP_PERSP),
     gsDPSetRenderMode(G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2),
     gsDPSetCombineMode(G_CC_SHADE, G_CC_SHADE),
@@ -2477,11 +2107,6 @@ const Gfx dl_billboard_num_begin[] = {
     gsDPSetTextureFilter(G_TF_POINT),
     gsDPSetCombineMode(G_CC_DECALRGBA, G_CC_DECALRGBA),
     gsSPClearGeometryMode(G_LIGHTING),
-    gsDPSetTile(G_IM_FMT_RGBA, G_IM_SIZ_16b, 0, 0, G_TX_LOADTILE, 0, (G_TX_WRAP | G_TX_NOMIRROR), G_TX_NOMASK, G_TX_NOLOD, (G_TX_WRAP | G_TX_NOMIRROR), G_TX_NOMASK, G_TX_NOLOD),
-    gsSPTexture(0x8000, 0x8000, 0, G_TX_RENDERTILE, G_ON),
-    gsDPTileSync(),
-    gsDPSetTile(G_IM_FMT_RGBA, G_IM_SIZ_16b, 4, 0, G_TX_RENDERTILE, 0, G_TX_CLAMP, 4, G_TX_NOLOD, G_TX_CLAMP, 4, G_TX_NOLOD),
-    gsDPSetTileSize(0, 0, 0, ((16 - 1) << G_TEXTURE_IMAGE_FRAC), ((16 - 1) << G_TEXTURE_IMAGE_FRAC)),
     gsSPEndDisplayList(),
 };
 
@@ -2497,161 +2122,35 @@ const Gfx dl_billboard_num_end[] = {
     gsSPEndDisplayList(),
 };
 
-// 0x0200F078 - 0x0200F0A8
-const Gfx dl_billboard_num_0[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_0),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
+#define BILLBOARD_GLYPH(glyph, format, load, scale) \
+const Gfx dl_billboard_num_##glyph[] = { \
+    gsSPDisplayList(dl_billboard_num_begin), \
+    gsDPSetTextureImage(G_IM_FMT_RGBA, format, 1, texture_hud_char_##glyph), \
+    gsSPDisplayList(load), \
+    gsSPTexture(scale, scale, 0, G_TX_RENDERTILE, G_ON), \
+    gsSPBranchList(dl_billboard_num_end), \
+}
 
-// 0x0200F0A8 - 0x0200F0D8
-const Gfx dl_billboard_num_1[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_1),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F0D8 - 0x0200F108
-const Gfx dl_billboard_num_2[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_2),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F108 - 0x0200F138
-const Gfx dl_billboard_num_3[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_3),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F138 - 0x0200F168
-const Gfx dl_billboard_num_4[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_4),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F168 - 0x0200F198
-const Gfx dl_billboard_num_5[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_5),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F198 - 0x0200F1C8
-const Gfx dl_billboard_num_6[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_6),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F1C8 - 0x0200F1F8
-const Gfx dl_billboard_num_7[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_7),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F1F8 - 0x0200F228
-const Gfx dl_billboard_num_8[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_8),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-// 0x0200F228 - 0x0200F258
-const Gfx dl_billboard_num_9[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_9),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
+BILLBOARD_GLYPH(0, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(1, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(2, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(3, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(4, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(5, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(6, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(7, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(8, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
+BILLBOARD_GLYPH(9, G_IM_SIZ_32b, dl_hud_load_rgba32, 0xffff);
 
 #ifdef DIALOG_INDICATOR
-const Gfx dl_billboard_num_A[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_A),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-const Gfx dl_billboard_num_B[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_B),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-const Gfx dl_billboard_num_C[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_C),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-const Gfx dl_billboard_num_D[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_D),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-const Gfx dl_billboard_num_E[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_E),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
-
-const Gfx dl_billboard_num_F[] = {
-    gsSPDisplayList(dl_billboard_num_begin),
-    gsDPSetTextureImage(G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture_hud_char_F),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, ((16 * 16) - 1), CALC_DXT(16, G_IM_SIZ_16b_BYTES)),
-    gsSPDisplayList(dl_billboard_num_end),
-    gsSPEndDisplayList(),
-};
+BILLBOARD_GLYPH(A, G_IM_SIZ_16b, dl_rgba16_load_tex_block, 0x8000);
+BILLBOARD_GLYPH(B, G_IM_SIZ_16b, dl_rgba16_load_tex_block, 0x8000);
+BILLBOARD_GLYPH(C, G_IM_SIZ_16b, dl_rgba16_load_tex_block, 0x8000);
+BILLBOARD_GLYPH(D, G_IM_SIZ_16b, dl_rgba16_load_tex_block, 0x8000);
+BILLBOARD_GLYPH(E, G_IM_SIZ_16b, dl_rgba16_load_tex_block, 0x8000);
+BILLBOARD_GLYPH(F, G_IM_SIZ_16b, dl_rgba16_load_tex_block, 0x8000);
 #endif
+#undef BILLBOARD_GLYPH
 
 #ifdef HD_SHADOWS
 ALIGNED8 static const Texture texture_shadow_quarter_circle_64[] = {
@@ -2670,10 +2169,6 @@ ALIGNED8 static const Texture texture_shadow_quarter_square[] = {
 #include "textures/segment2/shadow_quarter_square.ia8.inc.c"
 };
 #endif
-
-UNUSED ALIGNED8 static const Texture texture_radial_light[] = {
-#include "textures/segment2/light_quarter_circle.ia16.inc.c"
-};
 
 const Texture texture_transition_star_half[] = {
 #include "textures/segment2/segment2.0F458.ia8.inc.c"

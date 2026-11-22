@@ -792,7 +792,7 @@ void bowser_act_hit_edge(void) {
  */
 void bowser_act_spit_fire_onto_floor(void) {
     // Set fixed rand value if Mario is low health
-    if (gHudDisplay.wedges < 4) {
+    if (gHudDisplay.wedges <= 1) {
         o->oBowserRandSplitFloor = 3;
     } else {
         o->oBowserRandSplitFloor = random_float() * 3.0f + 1.0f;

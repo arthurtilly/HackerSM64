@@ -68,7 +68,13 @@ LEVEL_ZONE(moon) = {
 
 ### Gravity fields
 
-Mario and objects sample the highest-priority fields containing their position. Overlapping fields at the same priority combine with Galaxy's inverse-square weighting. This changes the direction of pull while each actor keeps its own acceleration. Stock maps use local down `(0, -1, 0)` without allocating a gravity table.
+Each gravity sample combines the highest-priority fields at that point with Galaxy's inverse-square weighting. Objects sample at their origin. Mario spawns using his feet, then samples both his feet and his body center (60 units along local up, or 40 with a short hitbox). He uses the center direction unless the two directions have a dot product below 0.9 and the foot direction is closer to his previous pull. Each actor keeps its own acceleration. Stock maps use local down `(0, -1, 0)` without allocating a gravity table.
+
+Actors align to gravity at spawn. During movement they turn toward the sampled direction by up to 5.625 degrees per 30 Hz frame. Dropped coins and Star Bits split that turn across their two physics steps. When Mario's current action permits a gravity flip, a change of at least 72 degrees starts one. Mario takes the new pull immediately and holds it for 15 Wii ticks (eight 30 Hz game updates). A grounded Mario leaves his support with only the platform's motion. An airborne Mario sheds his old vertical speed and keeps half his tangential speed. Wing-cap flight and cannon shots carry their launch velocity through the turn. When Mario is more than 160 units above his next floor, the air collision sweep also accounts for his feet swinging around the 80-unit pivot. [Galaxy's gravity transition](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Player/MarioActorGravity.cpp#L194-L246) [Galaxy's airborne pivot](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Player/MarioActorGravity.cpp#L330-L348)
+
+Galaxy's "Short Jump" animation plays `GravityChange.bck` from `MarioAnime.arc`. Its center joint pitches Mario forward almost a full revolution while the gravity code turns him toward the new floor. Gravity samples every other Wii frame for SM64 Mario's 30-frame clip. The root translation moves the rendered pose around his hips, and the hands close during the tuck. A landing or a new action interrupts the clip. If Mario stays airborne, it finishes in his falling pose. [Galaxy's animation lookup](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/include/Game/Player/MarioAnimatorData.hpp#L246-L251) [Galaxy's jump-to-fall transition](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Player/MarioJump.cpp#L365-L367)
+
+Over a curved rim, Mario carries his jump velocity in world space. Once gravity changes during a long jump, steering tapers with time in the air. After half a second, drag reduces tangential speed by 1% per Wii tick. During a sharp flip, regular jumps coast with 30% gravity in open air. Below 300 units of floor clearance, gravity pauses. Below 200 units, Mario sheds speed along the new pull and receives a small outward push. [Galaxy's jump physics](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Player/MarioJump.cpp#L1404-L1436) [Galaxy's long-jump drag and air control](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Player/MarioJump.cpp#L2000-L2100)
 
 | Galaxy placement | Native field |
 | --- | --- |
@@ -93,21 +99,31 @@ Good Egg's starting planet, `DiskGardenZone`, uses one two-sided disc of radius 
 }
 ```
 
+### Actor lighting
+
+Set `.lights = ZONE_TABLE(lights)` on the zone descriptor. A `ZoneLight` has a `color` in RGB bytes and a `transitionFrames` duration at 30 Hz. Set `center`, `halfSize` and Z-X-Y `angle` for boxes and cylinders. A cylinder uses `halfSize[0]` for its radius and `halfSize[1]` for its half-height. List higher-priority volumes first. An optional final `ZONE_LIGHT_DEFAULT` covers gaps, which otherwise use white.
+
+The renderer samples each visible actor at its rendered origin, including carried actors at the hand. Each draw layer receives the actor's environment RGB. A material can multiply its shaded color by `ENVIRONMENT` in the second combiner cycle and keep its own alpha, as Mario and the garden vegetation do.
+
 ### Camera zones
 
 Mario's position selects the highest-priority camera box containing him. The first entry wins a tie. Give a box a `center` and three positive half-extents in area coordinates. `boxAngle` rotates the box about its center. All-zero half-extents cover the whole area. Every stock area uses the shared, unbounded, upright Follow camera, which also fills gaps between authored boxes.
 
+For a cylinder, set `ZONE_CAMERA_CYLINDER`, use the radius for both horizontal half-extents and half the height for the vertical extent. `ZONE_CAMERA_START` supplies the initial view before the first gameplay volume takes over. `ZONE_CAMERA_TARGET_OFFSET` sets the target relative to Mario with `targetOffset` in area coordinates and `forwardOffset` along his facing. `ZONE_CAMERA_INVERT_UP` rolls the horizon half a turn. Good Egg uses these for the garden's authored views. [Good Egg import and export guide](good_egg/README.md)
+
 | Camera type | Placement and behavior |
 | --- | --- |
-| `CAM_TYPE_FOLLOW` | `angle` orients the camera frame. Local +Y is up and +Z is yaw zero. Mario's movement turns the camera as he travels past it. When he stops, it eases behind him. Lakitu's view holds the selected bearing. |
+| `CAM_TYPE_FOLLOW` | `angle` orients the camera frame. With `ZONE_CAMERA_FOLLOW_GRAVITY`, Mario's gravity frame supplies the orbit axes and the axes for `targetOffset`. Mario's movement turns the camera as he travels past it. When he stops, it eases behind him. Lakitu's view holds the selected bearing. |
 | `CAM_TYPE_WONDER_PLANET` | Wander Planet uses Mario's gravity to measure elevation. In Mario view at wide zoom, he can move between `nearDistance` and `farDistance` before the camera has to move. Close zoom holds the near distance. Lakitu view holds the selected orbit. The horizon follows changes in sightline as Mario circles the planet. Switching back to Mario view with R recenters behind him and levels the horizon. `pitch` sets the minimum elevation and defaults to 45 degrees. |
 | `CAM_TYPE_TOWER` | The camera looks inward from Mario's side of an axis through `towerPoint` in area coordinates. `towerAxis` is a direction in the camera frame. Its default is local +Y. The frame's `angle` sets the horizon independently of the tower axis. `pitch` raises the eye above the outward radial direction. C-left and C-right turn in 45-degree steps up to 90 degrees either side. |
 | `CAM_TYPE_EYEPOS_FIX` | Place `eyePos` in area coordinates. The eye stays there and looks at Mario. `eyeUp` selects the zone's +Y (`CAM_EYE_UP_ZONE`, default), carries the previous horizon as the sightline turns (`CAM_EYE_UP_TURN`), or follows Mario's up (`CAM_EYE_UP_PLAYER`). |
 | `CAM_TYPE_XZ_PARA` | The eye follows Mario at the same angle and `distance` in the zone frame. `azimuth` runs from local -X at zero to +Z at 90 degrees. Positive `pitch` raises the eye. Distance defaults to 1200 and has a minimum of 300. With `allowTurn = 1`, C-left and C-right rotate in 45-degree steps and R returns to the authored bearing. |
 
-Use engine angles for `pitch` and the Z-X-Y rotations. Zero zoom distances select the defaults. On entry, `transitionFrames` blends the view rotation, distance and focus around Mario. Zero selects 16 frames. Crossing another boundary during the blend starts from the current view.
+Use engine angles for `pitch` and the Z-X-Y rotations. Zero zoom distances select the defaults. On entry, `transitionFrames` blends the view orientation as a quaternion and eases the orbit distance and focus offset around Mario. Zero selects 16 frames. Crossing another boundary starts the new blend from the rendered view. Good Egg's gravity-following orbit carries a trailing eye over the rim as Mario descends into the Tower zone. [Galaxy view interpolation](https://github.com/SMGCommunity/Petari/blob/master/src/Game/Camera/CameraViewInterpolator.cpp)
 
-Swimming and flying keep the fixed-eye or parallel view. C-up opens first person when Mario's action allows it. Camera collision can pull the rendered eye forward while scenery blocks Mario.
+Imported Follow zones use SM64's zoom stops and turning. Their forward offset contributes to the smoothed look-ahead while Mario stays at the center of the orbit. Swimming and flying keep the fixed-eye or parallel view. C-up opens first person when Mario's action allows it.
+
+The camera checks whether scenery hides Mario's upper body. Low rails and narrow posts can pass through the view. A wall steers the eye sideways at the zone's chosen pitch. In tight spaces the camera eases closer and reduces look-ahead. Set `ZONE_CAMERA_NO_COLLISION` to disable these checks for an authored shot.
 
 Only the current zone has a live scene graph, camera, collision BVH, actors, gravity fields and camera boxes. The loader releases the source triangle and placement tables after use. The level keeps its warp definitions. Visited zones retain a byte of respawn state per object placement and their water heights. The original castle, haunted house and Hazy Maze Cave also use their surface tags for indoor visibility and events.
 

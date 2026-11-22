@@ -1,9 +1,27 @@
-// 0x16000388
 const GeoLayout warp_pipe_geo[] = {
-   GEO_CULLING_RADIUS(350),
-   GEO_OPEN_NODE(),
-      GEO_DISPLAY_LIST(LAYER_OPAQUE, warp_pipe_seg3_dl_03008F98),
-      GEO_DISPLAY_LIST(LAYER_OPAQUE, warp_pipe_seg3_dl_03009A50),
-   GEO_CLOSE_NODE(),
-   GEO_END(),
+    GEO_SCALE(LAYER_OPAQUE, 2 << 16),
+    GEO_OPEN_NODE(),
+        GEO_ASM(PIPE_GREEN, geo_draw_warp_pipe),
+    GEO_CLOSE_NODE(),
+    GEO_END(),
+};
+
+const GeoLayout tall_warp_pipe_geo[] = {
+    GEO_SCALE(LAYER_OPAQUE, 2 << 16),
+    GEO_OPEN_NODE(),
+        GEO_TRANSLATE_NODE(LAYER_OPAQUE, 0, -37, 0),
+        GEO_OPEN_NODE(),
+            GEO_ASM(PIPE_SKIRT, geo_draw_warp_pipe),
+        GEO_CLOSE_NODE(),
+        GEO_ASM(PIPE_GREEN, geo_draw_warp_pipe),
+    GEO_CLOSE_NODE(),
+    GEO_END(),
+};
+
+const GeoLayout orange_warp_pipe_geo[] = {
+    GEO_SCALE(LAYER_OPAQUE, 2 << 16),
+    GEO_OPEN_NODE(),
+        GEO_ASM(PIPE_ORANGE, geo_draw_warp_pipe),
+    GEO_CLOSE_NODE(),
+    GEO_END(),
 };

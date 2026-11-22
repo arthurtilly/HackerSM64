@@ -2,6 +2,8 @@
 
 #include "sm64.h"
 #include "mario_actions_airborne.h"
+#include "actors/sling_star/sling_star.h"
+#include "object_helpers.h"
 #include "area.h"
 #include "audio/external.h"
 #include "camera.h"
@@ -51,7 +53,7 @@ s32 lava_boost_on_wall(struct MarioState *m) {
     }
 
     if (!(m->flags & MARIO_METAL_CAP)) {
-        m->hurtCounter += (m->flags & MARIO_CAP_ON_HEAD) ? 12 : 18;
+        mario_take_hit(m);
     }
 
     play_sound(SOUND_MARIO_ON_FIRE, m->marioObj->header.gfx.cameraToObject);
@@ -71,13 +73,13 @@ s32 check_fall_damage(struct MarioState *m, u32 hardFallAction) {
     if (m->action != ACT_TWIRLING && m->floorType != SURFACE_BURNING) {
         if (m->vel[1] < -55.0f) {
             if (fallHeight > FALL_DAMAGE_HEIGHT_LARGE) {
-                m->hurtCounter += (m->flags & MARIO_CAP_ON_HEAD) ? 16 : 24;
+                mario_take_hit(m);
                 queue_rumble_data(5, 80);
                 set_camera_shake_from_hit(SHAKE_FALL_DAMAGE);
                 play_sound(SOUND_MARIO_ATTACKED, m->marioObj->header.gfx.cameraToObject);
                 return drop_and_set_mario_action(m, hardFallAction, 4);
             } else if (fallHeight > damageHeight && !mario_floor_is_slippery(m)) {
-                m->hurtCounter += (m->flags & MARIO_CAP_ON_HEAD) ? 8 : 12;
+                mario_take_hit(m);
                 m->squishTimer = 30;
                 queue_rumble_data(5, 80);
                 set_camera_shake_from_hit(SHAKE_FALL_DAMAGE);
@@ -179,9 +181,18 @@ static void update_air_velocity(struct MarioState *m, s32 turn) {
     // Gravity can leave sideways momentum in the frame Mario is steering from.
     f32 side = air_side_speed(m);
     f32 targetSide = 0.0f;
+    f32 mag = m->intendedMag / 32.0f;
+    if (m->action == ACT_LONG_JUMP && m->actionArg == ACT_ARG_LONG_JUMP_CURVED) {
+        mag *= 150.f / (150.f + m->actionTimer); // Galaxy's 300-tick air-control falloff at 30 Hz.
+        if (m->actionTimer > 15) {
+            // After 30 Wii ticks Galaxy damps the tangent by 1% per tick.
+            forward *= 0.99f * 0.99f;
+            side *= 0.99f * 0.99f;
+            dragThreshold = 2.f * 16.5f; // Galaxy's long-jump launch speed at 30 Hz.
+        }
+    }
     if (m->input & INPUT_NONZERO_ANALOG) {
         s16 angle = m->intendedYaw - m->faceAngle[1];
-        f32 mag = m->intendedMag / 32.0f;
         f32 steer = sins(angle) * mag;
         forward += 1.5f * coss(angle) * mag;
         if (turn) {
@@ -315,16 +326,34 @@ void update_flying(struct MarioState *m) {
     m->slideVelZ = m->vel[2];
 }
 
+static void set_air_step_animation(struct MarioState *m, s32 animation) {
+    s32 frame = m->gravityFlipFrame;
+    if (frame < 0) {
+        set_mario_animation(m, animation);
+    } else if (frame < 30) {
+        set_mario_animation(m, MARIO_ANIM_GRAVITY_CHANGE);
+        set_anim_to_frame(m, frame);
+        // The Wii clip's PartsControl track selects fists through the middle of the tuck.
+        if (frame < 13 || frame >= 25) m->marioBodyState->handState = MARIO_HAND_OPEN;
+        m->gravityFlipFrame++;
+    } else {
+        set_mario_animation(m, MARIO_ANIM_GENERAL_FALL);
+    }
+}
+
 u32 common_air_action_step(struct MarioState *m, u32 landAction, s32 animation, u32 stepArg) {
     u32 stepResult;
 
-    update_air_velocity(m, FALSE);
-    if (m->gravityTurnFrames && !m->heldObj) animation = MARIO_ANIM_SINGLE_JUMP;
+    if (m->gravityTurnTicks) {
+        stepArg |= AIR_STEP_GRAVITY_TURN;
+    } else {
+        update_air_velocity(m, FALSE);
+    }
 
     stepResult = perform_air_step(m, stepArg);
     switch (stepResult) {
         case AIR_STEP_NONE:
-            set_mario_animation(m, animation);
+            set_air_step_animation(m, animation);
             break;
 
         case AIR_STEP_LANDED:
@@ -334,12 +363,14 @@ u32 common_air_action_step(struct MarioState *m, u32 landAction, s32 animation, 
             break;
 
         case AIR_STEP_HIT_WALL:
-            set_mario_animation(m, animation);
+            set_air_step_animation(m, animation);
 
             if (m->forwardVel > 16.0f) {
                 queue_rumble_data(5, 40);
                 mario_bonk_reflection(m, FALSE);
                 m->faceAngle[1] += 0x8000;
+                // Knockback reads sideways speed relative to the new facing.
+                mario_set_forward_vel(m, m->forwardVel);
 
                 set_mario_action(m, ACT_AIR_HIT_WALL, 0);
             } else {
@@ -545,6 +576,7 @@ s32 act_wall_kick_air(struct MarioState *m) {
 
 s32 act_long_jump(struct MarioState *m) {
     s32 animation;
+    m->actionTimer++;
     if (!m->marioObj->oMarioLongJumpIsSlow) {
         animation = MARIO_ANIM_FAST_LONGJUMP;
     } else {
@@ -902,10 +934,6 @@ s32 act_burning_jump(struct MarioState *m) {
 
     m->marioObj->oMarioBurnTimer += 3;
 
-    m->health -= 10;
-    if (m->health < 0x100) {
-        m->health = 0xFF;
-    }
     reset_rumble_timers_slip();
     return FALSE;
 }
@@ -920,10 +948,6 @@ s32 act_burning_fall(struct MarioState *m) {
     m->particleFlags |= PARTICLE_FIRE;
     m->marioObj->oMarioBurnTimer += 3;
 
-    m->health -= 10;
-    if (m->health < 0x100) {
-        m->health = 0xFF;
-    }
     reset_rumble_timers_slip();
     return FALSE;
 }
@@ -1384,7 +1408,7 @@ s32 act_lava_boost(struct MarioState *m) {
             if (m->floorType == SURFACE_BURNING) {
                 m->actionState = ACT_STATE_LAVA_BOOST_HIT_LAVA;
                 if (!(m->flags & MARIO_METAL_CAP)) {
-                    m->hurtCounter += (m->flags & MARIO_CAP_ON_HEAD) ? 12 : 18;
+                    mario_take_hit(m);
                 }
                 m->vel[1] = 84.0f;
                 play_sound(SOUND_MARIO_ON_FIRE, m->marioObj->header.gfx.cameraToObject);
@@ -1863,6 +1887,89 @@ s32 act_special_triple_jump(struct MarioState *m) {
     return FALSE;
 }
 
+static s32 act_in_sling_star(struct MarioState *m) {
+    struct Object *star = m->usedObj;
+    if (!star || !(star->activeFlags & ACTIVE_FLAG_ACTIVE)
+        || (star->oAction != SLING_STAR_CAPTURE && star->oAction != SLING_STAR_WINDUP)) {
+        return set_mario_action(m, ACT_FREEFALL, 0);
+    }
+    Quat target, facing;
+    Vec3f axis;
+    obj_get_gfx_rotation(star, &target);
+    quat_rotate_vec3f(axis, &target, gVec3fY);
+    f32 align;
+    if (star->oAction == SLING_STAR_CAPTURE && (m->actionArg || (m->input & INPUT_B_PRESSED))) {
+        vec3_copy(&star->oHomeVec, m->pos);
+        m->actionState = MIN(m->actionTimer, 20);
+        m->actionTimer = 0;
+        star->oAction = SLING_STAR_WINDUP;
+        play_sound(SOUND_ACTION_SPIN, m->marioObj->header.gfx.cameraToObject);
+    }
+    if (star->oAction == SLING_STAR_CAPTURE) {
+        set_mario_animation(m, MARIO_ANIM_SPIN_DRIVER_WAIT);
+        // SpinDriver::moveBindPosToCenter, two Wii ticks per game frame.
+        Vec3f delta;
+        for (s32 tick = 0; tick < 2; tick++) {
+            vec3_add(m->pos, &star->oVelVec);
+            vec3_diff(delta, &star->oPosVec, m->pos);
+            for (s32 i = 0; i < 3; i++) {
+                (&star->oVelVec)[i] = .8f * ((&star->oVelVec)[i] + delta[i] / 80.f);
+            }
+        }
+        align = MIN(m->actionTimer / 20.f, 1.f);
+        if (m->actionTimer++ >= 20 && vec3_sumsq(delta) < 15.f * 15.f) {
+            m->usedObj = NULL;
+            star->oAction = SLING_STAR_RELEASED;
+            return set_mario_action(m, ACT_FREEFALL, 0);
+        }
+    } else {
+        set_mario_animation(m, MARIO_ANIM_SPIN_DRIVER_SPIN);
+        f32 t = m->actionTimer / 10.f;
+        f32 blend = MIN(2.f * t, 1.f);
+        f32 pull = 200.f * (1.f - sqr(sqr(2.f * t - 1.f)));
+        for (s32 i = 0; i < 3; i++) {
+            m->pos[i] = lerpf((&star->oHomeVec)[i], (&star->oPosVec)[i] - axis[i] * pull, blend);
+        }
+        align = lerpf(m->actionState / 20.f, 1.f, blend);
+        if (m->actionTimer++ >= 10) {
+            obj_world_to_local(m->marioObj, axis, axis);
+            f32 speed = 2.f * (star->oBehParams2ndByte ? star->oBehParams2ndByte : 40);
+            f32 lateral = sqrtf(sqr(axis[0]) + sqr(axis[2]));
+            m->faceAngle[1] = lateral > .001f ? atan2s(axis[2], axis[0])
+                : obj_yaw_in_frame(m->marioObj, star, star->oFaceAngleYaw);
+            mario_set_forward_vel(m, lateral * speed);
+            m->vel[1] = axis[1] * speed;
+            play_sound(SOUND_SLING_STAR_LAUNCH, star->header.gfx.cameraToObject);
+            star->oAction = SLING_STAR_COOLDOWN;
+            m->usedObj = NULL;
+            return set_mario_action(m, ACT_SLING_STAR_LAUNCH, 0);
+        }
+    }
+    quat_from_yaw(&facing, m->faceAngle[1]);
+    quat_mul(&facing, &m->marioObj->gravityFrame, &facing);
+    quat_nlerp(&m->marioObj->orientation, &facing, &target, align);
+    m->marioObj->header.gfx.rotation = &m->marioObj->orientation;
+    vec3_copy(m->marioObj->header.gfx.pos, m->pos);
+    m->peakHeight = obj_height(m->marioObj, m->pos);
+    return FALSE;
+}
+
+static s32 act_sling_star_launch(struct MarioState *m) {
+    s32 step = perform_air_step(m, m->gravityTurnTicks ? AIR_STEP_GRAVITY_TURN : AIR_STEP_CHECK_NONE);
+    switch (step) {
+        case AIR_STEP_LANDED: return set_mario_action(m, ACT_FREEFALL_LAND, 0);
+        case AIR_STEP_HIT_LAVA_WALL: return lava_boost_on_wall(m);
+        case AIR_STEP_HIT_WALL:
+            mario_set_forward_vel(m, 0.f);
+            return set_mario_action(m, ACT_FREEFALL, 0);
+    }
+    set_mario_animation(m, m->actionState ? MARIO_ANIM_SPACE_FLY_SHORT : MARIO_ANIM_SPACE_FLY_SHORT_START);
+    m->marioObj->header.gfx.angle[0] = atan2s(MAX(m->vel[1], 0.f), m->forwardVel);
+    if (is_anim_at_end(m)) m->actionState = 1;
+    if (m->actionState && m->vel[1] <= 0.f) return set_mario_action(m, ACT_FREEFALL, 0);
+    return FALSE;
+}
+
 s32 check_common_airborne_cancels(struct MarioState *m) {
     if (m->pos[1] < m->waterLevel - 100) {
         return set_water_plunge_action(m);
@@ -1896,6 +2003,8 @@ s32 mario_execute_airborne_action(struct MarioState *m) {
         case ACT_JUMP:                 cancel = act_jump(m);                 break;
         case ACT_DOUBLE_JUMP:          cancel = act_double_jump(m);          break;
         case ACT_FREEFALL:             cancel = act_freefall(m);             break;
+        case ACT_IN_SLING_STAR:        cancel = act_in_sling_star(m);        break;
+        case ACT_SLING_STAR_LAUNCH:    cancel = act_sling_star_launch(m);    break;
         case ACT_HOLD_JUMP:            cancel = act_hold_jump(m);            break;
         case ACT_HOLD_FREEFALL:        cancel = act_hold_freefall(m);        break;
         case ACT_SIDE_FLIP:            cancel = act_side_flip(m);            break;

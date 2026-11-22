@@ -32,6 +32,7 @@ enum CollisionFlags {
     COLLISION_FLAG_INCLUDE_INTANGIBLE = (1 << 3),
     COLLISION_FLAG_EXCLUDE_DYNAMIC    = (1 << 4),
     COLLISION_FLAG_WATER_ONLY         = (1 << 5),
+    COLLISION_FLAG_TWO_SIDED          = (1 << 6),
 };
 
 // On a miss surface is NULL. The remaining fields describe a successful hit.
@@ -43,12 +44,12 @@ struct SurfaceContact {
 };
 
 // Limits on the absolute dot product of the face normal and the actor's up vector.
-#define WALL_MAX_UP      0.30f
-#define WALL_KICK_MAX_UP 0.01f
+#define WALL_MAX_UP      0.3f
+#define WALL_KICK_MAX_UP 0.1f
 
 struct ActorShape {
-    f32 radius, lowerOffset, upperOffset; // Wall spheres, measured along up from the feet.
-    f32 height;
+    f32 radius, lowerOffset, upperOffset; // Wall spheres, measured along up from the feet. Zero radius skips walls.
+    f32 height; // Zero uses the lower sphere against floors and ceilings too.
 };
 
 struct SweepHit {
@@ -63,7 +64,7 @@ s32 sweep_actor(const Vec3f pos, const Vec3f move, const Vec3f up, const struct 
                 struct SweepHit *hit);
 
 // Returns travel along the unit direction, including both endpoints, or -1 on a miss.
-// minFacing is the minimum dot product between the face normal and the reverse ray.
+// minFacing is the minimum dot with the reverse ray, in absolute value for two-sided casts.
 f32 collision_raycast(const Vec3f origin, const Vec3f direction, f32 length, f32 minFacing,
                       s32 flags, struct SurfaceContact *hit);
 f32 find_actor_floor(const struct Object *obj, const Vec3f pos, f32 offset, struct SurfaceContact *hit);

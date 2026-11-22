@@ -43,6 +43,8 @@ void bhv_red_coin_init(void) {
 void bhv_red_coin_loop(void) {
     // If Mario interacted with the object...
     if (o->oInteractStatus & INT_STATUS_INTERACTED) {
+        u32 sound = SOUND_MENU_COLLECT_RED_COIN;
+
         // ...and there is a red coin star in the level...
         if (o->parentObj != NULL) {
             // ...increment the star's counter.
@@ -64,23 +66,15 @@ void bhv_red_coin_loop(void) {
                 }
             }
 
-#ifdef JP_RED_COIN_SOUND
-            // For JP version, play an identical sound for all coins.
-            create_sound_spawner(SOUND_GENERAL_RED_COIN);
-#else
-            if (o->parentObj->oHiddenStarTriggerTotal - o->parentObj->oHiddenStarTriggerCounter > 7) {
-                // Play the first red coin sound until it gets to the final 8
-                play_sound(SOUND_MENU_COLLECT_RED_COIN, gGlobalSoundSource);
-            }
-            else {
-                // On all versions but the JP version, each coin collected plays a higher noise.
-                play_sound(SOUND_MENU_COLLECT_RED_COIN
-                        + (((u8) 7 - (o->parentObj->oHiddenStarTriggerTotal - o->parentObj->oHiddenStarTriggerCounter)) << 16),
-                        gGlobalSoundSource);
+#ifndef JP_RED_COIN_SOUND
+            s32 remaining = o->parentObj->oHiddenStarTriggerTotal - o->parentObj->oHiddenStarTriggerCounter;
+            if (remaining >= 0 && remaining < 8) {
+                sound += (7 - remaining) << SOUNDARGS_SHIFT_SOUNDID;
             }
 #endif
         }
 
+        play_sound(sound, gGlobalSoundSource);
         coin_collected();
         // Despawn the coin.
         o->oInteractStatus = INT_STATUS_NONE;

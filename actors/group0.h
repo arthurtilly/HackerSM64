@@ -281,6 +281,8 @@ extern const Gfx sparkles_animation_seg4_dl_04035318[];
 extern const Gfx sparkles_animation_seg4_dl_04035330[];
 extern const Gfx sparkles_animation_seg4_dl_04035348[];
 extern const Gfx sparkles_animation_seg4_dl_04035360[];
+extern const Gfx sparkles_animation_blue_white[];
+extern const Gfx sparkles_animation_yellow_centered[];
 
 // small water splash
 extern const GeoLayout small_water_splash_geo[];

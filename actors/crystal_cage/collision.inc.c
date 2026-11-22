@@ -1,0 +1,22 @@
+// CrystalCageS.kcl, in Galaxy world units.
+const Collision crystal_cage_collision[] = {
+    COL_INIT(),
+    COL_VERTEX_INIT(12),
+    COL_VERTEX(32, 170, -56),   COL_VERTEX(32, -140, -56),
+    COL_VERTEX(-32, -140, -56), COL_VERTEX(-32, 170, -56),
+    COL_VERTEX(-64, -140, 0),   COL_VERTEX(-64, 170, 0),
+    COL_VERTEX(-32, -140, 56),  COL_VERTEX(-32, 170, 56),
+    COL_VERTEX(32, -140, 56),   COL_VERTEX(32, 170, 56),
+    COL_VERTEX(64, -140, 0),    COL_VERTEX(64, 170, 0),
+    COL_TRI_INIT(SURFACE_DEFAULT, 16),
+    COL_TRI(0, 1, 2),   COL_TRI(0, 2, 3),
+    COL_TRI(3, 2, 4),   COL_TRI(3, 4, 5),
+    COL_TRI(5, 4, 6),   COL_TRI(5, 6, 7),
+    COL_TRI(7, 6, 8),   COL_TRI(7, 8, 9),
+    COL_TRI(9, 8, 10),  COL_TRI(9, 10, 11),
+    COL_TRI(11, 10, 1), COL_TRI(0, 11, 1),
+    COL_TRI(5, 7, 9),   COL_TRI(5, 9, 11),
+    COL_TRI(0, 5, 11),  COL_TRI(0, 3, 5),
+    COL_TRI_STOP(),
+    COL_END(),
+};

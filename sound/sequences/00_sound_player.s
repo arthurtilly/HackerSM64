@@ -1,5 +1,16 @@
 #include "seq_macros.inc"
 
+.macro sample_sound name, instrument, duration, velocity=127
+.\name:
+chan_setbank 0
+chan_setinstr \instrument
+chan_setlayer 0, .layer_\name
+chan_end
+.layer_\name:
+layer_note1 39, \duration, \velocity
+layer_end
+.endm
+
 .section .rodata
 .align 0
 
@@ -114,7 +125,7 @@ chan_jump .main_loop_023589
 chan_largenoteson
 chan_setinstr 0
 chan_setpanmix 127
-chan_setnotepriority 14
+chan_setnotepriority 15
 chan_setval 0
 chan_iowriteval 5
 chan_stereoheadseteffects 1
@@ -125,7 +136,7 @@ chan_jump .main_loop_023589
 chan_largenoteson
 chan_setinstr 0
 chan_setpanmix 127
-chan_setnotepriority 14
+chan_setnotepriority 13
 chan_setval 0
 chan_iowriteval 5
 chan_stereoheadseteffects 1
@@ -3079,80 +3090,8 @@ layer_note0 29, 0x9, 127, 64
 layer_note0 24, 0x8, 127, 64
 layer_end
 
-.sound_general_coin:
-chan_setbank 9
-chan_setinstr 3
-chan_setenvelope .envelope_3358
-chan_setvibratoextent 3
-chan_setvibratorate 60
-chan_setval 25
-chan_call .set_reverb
-chan_setlayer 0, .layer_11E4
-chan_setval 0x45
-chan_call .delay
-chan_setvibratoextent 0xff
-chan_end
-
-.layer_11E4:
-layer_transpose 24
-
-.layer_fn_11E6:
-layer_note1 25, 0x2, 40
-layer_note1 37, 0x7, 85
-layer_note1 30, 0x5, 40
-layer_note1 42, 0x37, 85
-layer_end
-
 .sound_general_coin_water:
-chan_setbank 9
-chan_setinstr 3
-chan_setenvelope .envelope_3358
-chan_setvibratoextent 12
-chan_setval 25
-chan_call .set_reverb
-chan_setlayer 0, .layer_1242
-chan_setlayer 1, .layer_1254
-chan_setval 1
-chan_call .delay
-chan_setbank 4
-chan_setinstr 6
-chan_setval 1
-chan_call .delay
-chan_setbank 9
-chan_setinstr 3
-chan_setenvelope .envelope_3358
-chan_setval 9
-chan_call .delay
-chan_setbank 4
-chan_setinstr 6
-chan_setval 3
-chan_call .delay
-chan_setbank 9
-chan_setinstr 3
-chan_setenvelope .envelope_3358
-chan_setval 6
-chan_call .delay
-chan_setbank 4
-chan_setinstr 6
-chan_setval 49
-chan_call .delay
-chan_setvibratoextent 0xff
-chan_end
-
-.layer_1242:
-layer_delay 1
-layer_setinstr 6
-layer_transpose 22
-layer_note1 39, 0xa, 55
-layer_note1 39, 0x9, 60
-layer_note1 39, 0x8, 65
-layer_delay 0x29
-layer_end
-
-.layer_1254:
-layer_transpose 23
-layer_call .layer_fn_11E6
-layer_end
+sample_sound sound_general_coin, 16, 96
 
 .sound_general_short_star:
 chan_setbank 4
@@ -3364,18 +3303,7 @@ layer_end
 layer_note1 22, 0x96, 127
 layer_end
 
-.sound_general_coin_spurt:
-chan_setbank 9
-chan_setinstr 3
-chan_setval 20
-chan_call .set_reverb
-chan_setlayer 0, .layer_13B2
-chan_end
-
-.layer_13B2:
-layer_portamento 0x81, 36, 255
-layer_note1 48, 0x6, 80
-layer_end
+sample_sound sound_general_coin_spurt, 18, 126
 
 .sound_general_explosion6:
 chan_setbank 4
@@ -3430,27 +3358,7 @@ layer_portamento 0x81, 15, 255
 layer_note1 11, 0x6e, 127
 layer_end
 
-.sound_general_coin_drop:
-chan_setbank 9
-chan_setinstr 3
-chan_setval 40
-chan_call .set_reverb
-#ifdef VERSION_SH
-  chan_setreverb 40
-#endif
-chan_setlayer 0, .layer_141A
-chan_end
-
-.layer_141A:
-layer_transpose 24
-#ifdef VERSION_SH
-  layer_note1 51, 0xc, 90
-#endif
-layer_note1 39, 0x4, 90
-layer_note1 51, 0xc, 90
-layer_note1 39, 0x4, 50
-layer_note1 51, 0xc, 50
-layer_end
+sample_sound sound_general_coin_drop, 17, 64
 
 .chan_1429:
 chan_setbank 9
@@ -4165,40 +4073,7 @@ layer_portamento 0x82, 15, 255
 layer_note1 31, 0x14, 127
 layer_end
 
-.sound_general_red_coin:
-chan_setbank 9
-chan_setinstr 3
-# chan_setenvelope .envelope_3378 // Envelope for EU/SH not authentic to JP sound
-chan_setlayer 0, .layer_1907
-chan_setlayer 1, .layer_1902
-chan_setlayer 2, .layer_1909
-chan_end
-
-.layer_1902:
-layer_transpose 7
-layer_jump .layer_190B
-
-.layer_1907:
-layer_delay 0x6
-
-.layer_1909:
-layer_transpose 12
-.layer_190B:
-layer_note0 46, 0xc, 90, 20
-layer_note0 45, 0xc, 90, 20
-layer_note0 46, 0xc, 90, 20
-layer_note0 58, 0x10, 100, 80
-layer_note0 58, 0x10, 60, 80
-layer_note0 58, 0x10, 40, 80
-layer_note0 58, 0x10, 25, 80
-// This small delay should not have any effect, but decreases the probability of
-// encountering double red coin glitch. Without it, layer 0 finishes in 1.04
-// seconds, and with some bad luck around scheduling/lag the sound spawner with
-// a lifetime of 30 frames that creates the sound may deactivate on the same
-// frame. That leads to double sound glitch on JP, see src/audio/external.c.
-// With the delay, the same thing can still happen but requires more CPU lag.
-layer_delay 0xa
-layer_end
+sample_sound sound_general_red_coin, 19, 212
 
 .sound_general_birds_fly_away:
 chan_setbank 5
@@ -4980,7 +4855,7 @@ sound_ref .sound_obj_bully_attacked
 sound_ref .chan_2177
 sound_ref .chan_218E
 sound_ref .sound_obj_baby_penguin_dive
-sound_ref .sound_obj_goomba_walk
+sound_ref .sound_goomba_dash
 sound_ref .sound_obj_ukiki_chatter_long
 sound_ref .sound_obj_monty_mole_lakitu_attack
 sound_ref .chan_21FF
@@ -5495,23 +5370,6 @@ layer_portamento 0x81, 39, 255
 layer_note1 44, 0xc, 110
 layer_portamento 0x81, 46, 255
 layer_note1 58, 0x30, 110
-layer_end
-
-.sound_obj_goomba_walk:
-chan_setbank 6
-chan_setinstr 12
-chan_setlayer 0, .layer_21C9
-chan_setval 1
-chan_call .delay
-chan_setbank 0
-chan_setinstr 4
-chan_end
-
-.layer_21C9:
-layer_portamento 0x82, 24, 255
-layer_note1 12, 0x4, 100
-layer_note1 51, 0x8, 80
-layer_delay 0x1e
 layer_end
 
 .sound_obj_ukiki_chatter_long:
@@ -6943,8 +6801,8 @@ sound_ref .sound_menu_read_sign
 sound_ref .sound_menu_message_next_page
 sound_ref .sound_menu_coin_its_a_me_mario
 sound_ref .sound_menu_yoshi_gain_lives
-sound_ref .sound_menu_enter_pipe
-sound_ref .sound_menu_exit_pipe
+sound_ref .pipe_warp
+sound_ref .pipe_warp
 sound_ref .sound_menu_bowser_laugh
 sound_ref .sound_menu_enter_hole
 sound_ref .sound_menu_click_change_view
@@ -6959,8 +6817,8 @@ sound_ref .sound_menu_mario_castle_warp2
 sound_ref .sound_menu_star_sound_okey_dokey
 sound_ref .sound_menu_star_sound_lets_a_go
 sound_ref .sound_menu_yoshi_gain_lives
-sound_ref .sound_menu_enter_pipe
-sound_ref .sound_menu_exit_pipe
+sound_ref .pipe_warp
+sound_ref .pipe_warp
 sound_ref .sound_menu_collect_red_coin
 sound_ref .sound_menu_collect_red_coin
 sound_ref .sound_menu_collect_red_coin
@@ -6985,6 +6843,7 @@ sound_ref .chan_2D18
 sound_ref .sound_menu_power_meter
 sound_ref .sound_menu_camera_buzz
 sound_ref .sound_menu_camera_turn
+sound_ref .sound_general_coin
 
 .sound_menu_change_select:
 chan_setbank 9
@@ -7347,49 +7206,24 @@ layer_note1 51, 0x5, 73
 layer_end
 
 .sound_menu_coin_its_a_me_mario:
-chan_setbank 9
-chan_setinstr 3
-chan_setenvelope .envelope_3358
-chan_setvibratoextent 3
-chan_setvibratorate 60
-chan_setval 25
-chan_call .set_reverb
-chan_setlayer 0, .layer_2E28
-chan_setlayer 1, .layer_2E3D
-chan_setlayer 2, .layer_2E34
-chan_setval 70
+chan_call .sound_general_coin
+chan_setval 87
 chan_call .delay
 chan_setbank 10
 chan_setinstr 8
-chan_setval 0x7f
-chan_call .delay
-chan_setval 0x7f
-chan_call .delay
-chan_setval 0x4
-chan_call .delay
-chan_setvibratoextent 0xff
+chan_setval 25
+chan_call .set_reverb
+chan_setlayer 0, .layer_title_mario_echo
+chan_setlayer 1, .layer_title_mario
 chan_end
 
-.layer_2E28:
-layer_call .layer_11E4
-layer_delay 0x12
-layer_transpose 0
+.layer_title_mario:
 layer_note1 39, 0xc8, 120
 layer_end
 
-.layer_2E34:
-layer_delay 0x6e
-layer_transpose 0
+.layer_title_mario_echo:
+layer_delay 23
 layer_note1 39, 0xc8, 31
-layer_end
-
-.layer_2E3D:
-layer_transpose 24
-layer_delay 0x1e
-layer_note1 25, 0x2, 18
-layer_note1 37, 0x7, 36
-layer_note1 30, 0x5, 18
-layer_note1 42, 0x37, 36
 layer_end
 
 .sound_menu_yoshi_gain_lives:
@@ -7417,108 +7251,6 @@ layer_setpan 20
 layer_note1 53, 0x5, 20
 layer_setpan 108
 layer_note1 58, 0x5, 20
-layer_end
-
-.sound_menu_enter_pipe:
-chan_reservenotes 4
-chan_setbank 9
-chan_setinstr 2
-chan_setpanmix 0
-chan_stereoheadseteffects 1
-chan_setval 30
-chan_call .set_reverb
-chan_setenvelope .envelope_33BC
-chan_setdecayrelease 220
-chan_setlayer 0, .layer_2EA3
-chan_setlayer 1, .layer_2E9E
-chan_end
-
-.layer_2E9E:
-layer_transpose -12
-layer_jump .layer_2EA5
-
-.layer_2EA3:
-layer_transpose -24
-.layer_2EA5:
-layer_call .layer_fn_2EAB
-layer_call .layer_fn_2EAB
-
-.layer_fn_2EAB:
-layer_portamento 0x85, 60, 192
-layer_setpan 117
-layer_note1 60, 0x3, 126
-layer_setpan 105
-layer_note1 58, 0x3, 126
-layer_setpan 93
-layer_note1 55, 0x3, 126
-layer_setpan 81
-layer_note1 51, 0x3, 126
-layer_setpan 46
-layer_note1 50, 0x3, 126
-layer_setpan 34
-layer_note1 46, 0x3, 126
-layer_setpan 22
-layer_note1 44, 0x3, 126
-layer_setpan 10
-layer_note1 41, 0x3, 126
-layer_end
-
-.sound_menu_exit_pipe:
-chan_reservenotes 4
-chan_setbank 9
-chan_setinstr 2
-#ifdef VERSION_SH
-  chan_setval 15
-  .set EXIT_PIPE_NOTE_VELOCITY, 106
-#else
-  chan_setval 30
-  .set EXIT_PIPE_NOTE_VELOCITY, 126
-#endif
-chan_call .set_reverb
-chan_setenvelope .envelope_3464
-chan_setdecayrelease 220
-chan_setlayer 0, .layer_2EF4
-chan_setlayer 1, .layer_2EEF
-chan_end
-
-.layer_2EEF:
-layer_transpose 24
-layer_jump .layer_2EF6
-
-.layer_2EF4:
-layer_transpose 12
-.layer_2EF6:
-layer_portamento 0x85, 15, 128
-layer_note1 15, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 19, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 22, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 27, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 22, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 27, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 31, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 34, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 39, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 34, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 23, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 27, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 30, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 35, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 30, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 35, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 39, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 42, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 47, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 42, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 25, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 29, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 32, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 37, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 32, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 37, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 41, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 44, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 49, 0x3, EXIT_PIPE_NOTE_VELOCITY
-layer_note1 44, 0x3, EXIT_PIPE_NOTE_VELOCITY
 layer_end
 
 .sound_menu_bowser_laugh:
@@ -7762,17 +7494,15 @@ layer_note1 39, 0xb4, 127
 layer_end
 
 .sound_menu_collect_red_coin:
-chan_setinstr 128
+chan_setbank 0
+chan_setinstr 19
 chan_setnotepriority 14
 chan_setpanmix 0
-chan_setenvelope .envelope_3378
 chan_ioreadval 4
 chan_subtract 0x28
 chan_readseq .major_scale
-chan_writeseq 0, .transpose_by_coin_index, 1
-chan_setlayer 0, .layer_3146
-chan_setlayer 1, .layer_3168
-chan_setlayer 2, .layer_3148
+chan_writeseq 0, .layer_menu_red_coin, 1
+chan_setlayer 0, .layer_menu_red_coin
 chan_end
 
 .major_scale:
@@ -7785,41 +7515,9 @@ chan_end
 .byte 11
 .byte 12
 
-.layer_3146:
-layer_delay 0x6
-
-#ifdef VERSION_SH
-  .set RED_COIN_NOTE_VELOCITY_SUB, 10
-#else
-  .set RED_COIN_NOTE_VELOCITY_SUB, 0
-#endif
-
-.layer_3148:
-layer_call .transpose_by_coin_index
-layer_note0 46, 0xc, (75 - RED_COIN_NOTE_VELOCITY_SUB), 20
-layer_note0 45, 0xc, (75 - RED_COIN_NOTE_VELOCITY_SUB), 20
-layer_note0 46, 0xc, (75 - RED_COIN_NOTE_VELOCITY_SUB), 20
-layer_note0 58, 0x10, (80 - RED_COIN_NOTE_VELOCITY_SUB), 80
-layer_note0 58, 0x10, (45 - RED_COIN_NOTE_VELOCITY_SUB), 80
-layer_note0 58, 0x10, (20 - RED_COIN_NOTE_VELOCITY_SUB), 80
-layer_note0 58, 0x10, (15 - RED_COIN_NOTE_VELOCITY_SUB), 80
-
-layer_end
-
-.layer_3168:
-layer_call .transpose_by_coin_index
-layer_note0 41, 0xc, (75 - RED_COIN_NOTE_VELOCITY_SUB), 20
-layer_note0 40, 0xc, (75 - RED_COIN_NOTE_VELOCITY_SUB), 20
-layer_note0 41, 0xc, (75 - RED_COIN_NOTE_VELOCITY_SUB), 20
-layer_note0 53, 0x10, (80 - RED_COIN_NOTE_VELOCITY_SUB), 80
-layer_note0 53, 0x10, (45 - RED_COIN_NOTE_VELOCITY_SUB), 80
-layer_note0 53, 0x10, (20 - RED_COIN_NOTE_VELOCITY_SUB), 80
-layer_note0 53, 0x10, (15 - RED_COIN_NOTE_VELOCITY_SUB), 80
-layer_end
-
-.transpose_by_coin_index:
+.layer_menu_red_coin:
 layer_transpose 0
-layer_end
+layer_jump .layer_sound_general_red_coin
 
 .sound_menu_collect_secret:
 chan_setbank 4
@@ -7977,23 +7675,59 @@ layer_jump .layer_32B7
 
 
 .channelA_table:
-// Add custom sounds for Channel A here!
+sound_ref .sound_galaxy_leaves_swing
+sound_ref .sound_goomba_find
+sound_ref .sound_goomba_dash
+sound_ref .sound_goomba_crash
+sound_ref .sound_goomba_death
+sound_ref .crystal_cage_break
+sound_ref .pipe_warp
+sound_ref .sling_star_appear
+sound_ref .sling_star_launch
+sound_ref .fly_in_wind
+
+sample_sound sound_goomba_find,  12, 24
+sample_sound sound_goomba_dash,  13, 16
+sample_sound sound_goomba_crash, 14, 128
+sample_sound sound_goomba_death, 15, 144
+sample_sound crystal_cage_break, 20, 180
+sample_sound pipe_warp,          21, 192
+sample_sound sling_star_appear,  22, 240
+sample_sound sling_star_launch,  23, 250
+sample_sound fly_in_wind,        24, 0x7fff, 110
+
+.sound_galaxy_leaves_swing:
+chan_setbank 0
+chan_setinstr 6
+chan_setlayer 0, .layer_galaxy_leaves_swing
+chan_end
+
+.layer_galaxy_leaves_swing:
+layer_somethingon
+.hold_galaxy_leaves_swing:
+layer_note1 39, 96, 127
+layer_jump .hold_galaxy_leaves_swing
 
 
 .channelB_table:
-// Add custom sounds for Channel B here!
+sound_ref .star_bit_burst
+sound_ref .star_bit_break
 
 
 .channelC_table:
-// Add custom sounds for Channel C here!
-
+sound_ref .star_bit_get
 
 .channelD_table:
-// Add custom sounds for Channel D here!
-
+sound_ref .star_bit_fly
 
 .channelE_table:
-// Add custom sounds for Channel E here!
+sound_ref .star_bit_hit
+
+sample_sound star_bit_burst,  7, 150
+sample_sound star_bit_hit,    8,  88, 88
+sample_sound star_bit_break,  9,  95
+sample_sound star_bit_fly,   10, 120
+sample_sound star_bit_get,   11,  74
 
 
 .channelF_table:
@@ -8067,13 +7801,6 @@ envelope_line 10 32700
 envelope_line 1 32700
 envelope_line 10 0
 envelope_goto 2
-
-.envelope_3378:
-envelope_line 3 32700
-envelope_line 10 30000
-envelope_line 10 10000
-envelope_line 100 0
-envelope_goto 3
 
 .envelope_338C:
 envelope_line 1 32700
@@ -8157,13 +7884,6 @@ envelope_goto 2
 
 .envelope_3454:
 envelope_line 13 32760
-envelope_line 50 32760
-envelope_line 200 0
-envelope_goto 2
-
-.envelope_3464:
-envelope_line 6 12000
-envelope_line 4 32760
 envelope_line 50 32760
 envelope_line 200 0
 envelope_goto 2

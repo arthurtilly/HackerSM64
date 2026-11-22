@@ -9,6 +9,15 @@
 
 extern struct GraphNodeObject gMirrorMario;
 extern struct MarioBodyState gBodyStates[2];
+extern ColorRGB gMarioEnvColor;
+extern Vec3f gMarioSleepingCapPos;
+
+enum MarioMaterialFlags {
+    MARIO_MATERIAL_BEGIN = 0,
+    MARIO_MATERIAL_WINGS = 1 << 0,
+    MARIO_MATERIAL_END = 1 << 1,
+    MARIO_MATERIAL_HELD_OBJECT = 1 << 2,
+};
 
 #ifdef KEEP_MARIO_HEAD
 Gfx *geo_draw_mario_head_goddard(s32 callContext, struct GraphNode *node, Mat4 *mtx);
@@ -17,7 +26,7 @@ void bhv_toad_message_loop(void);
 void bhv_toad_message_init(void);
 void bhv_unlock_door_star_init(void);
 void bhv_unlock_door_star_loop(void);
-Gfx *geo_mirror_mario_set_alpha(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx);
+Gfx *geo_mario_material(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx);
 Gfx *geo_switch_mario_stand_run(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx);
 Gfx *geo_switch_mario_eyes(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx);
 Gfx *geo_mario_tilt_torso(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx);

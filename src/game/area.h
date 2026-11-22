@@ -52,6 +52,10 @@ struct Area {
     struct GraphNodeRoot *graphNode;
     struct Camera *camera;
     const struct LevelZone *zone;
+    const struct GalaxyFlyInFrame *flyIn;
+    u16 flyInFrames;
+    const struct ZoneLight *lights;
+    u16 lightCount;
     struct PlanetSystem *planet;
     TerrainData *terrainData; // Inline terrain for the title and file menus.
     struct SpawnInfo *objectSpawnInfos;
@@ -182,7 +186,9 @@ void unload_area(void);
 void load_mario_area(void);
 void unload_mario_area(void);
 void area_update_objects(void);
+enum { GRAVITY_TURN_STEP = 0x400 }; // 5.625 degrees per 30 Hz frame.
 void apply_zone_gravity(struct Object *obj);
+const struct ZoneLight *area_light_at(const Vec3f pos);
 extern const struct ZoneGravity *gZoneGravity;
 void play_transition(s16 transType, s16 time, u8 red, u8 green, u8 blue);
 void play_transition_after_delay(s16 transType, s16 time, u8 red, u8 green, u8 blue, s16 delay);

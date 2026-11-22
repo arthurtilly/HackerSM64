@@ -58,7 +58,7 @@
 // #define DISABLE_AA
 
 /**
- * Makes the coins ia8 64x64 instead of ia16 32x32. Uses new ia8 textures so that vanilla coins look better.
+ * Uses 64x64 SM64-style coin frames in place of the default 32x32 Galaxy frames.
  */
 // #define IA8_COINS
 

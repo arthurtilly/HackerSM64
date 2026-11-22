@@ -189,7 +189,7 @@ static s32 clamp_to_level(Vec3f pos) {
 }
 
 static void sweep_mario(struct MarioState *m, enum MarioMovement mode, const Vec3f displacement, struct MarioSweep *result) {
-    const struct ActorShape *shape = mario_shape(m, mode);
+    struct ActorShape shape = *mario_shape(m, mode);
     Vec3f move, end, up;
     vec3_scale_dest(up, m->marioObj->gravityDir, -1.0f);
     vec3_copy(move, displacement);
@@ -197,15 +197,21 @@ static void sweep_mario(struct MarioState *m, enum MarioMovement mode, const Vec
     result->floor.surface = result->ceil.surface = result->wall.surface = NULL;
     result->atBoundary = FALSE;
 
-    // Only cast again when a contact leaves motion to slide along another face.
-    for (s32 i = 0; i < 3 && vec3_sumsq(move) > 0.000001f; i++) {
+    for (s32 i = 0; i <= 3 && vec3_sumsq(move) > 0.000001f; i++) {
         struct SweepHit hit;
+        if (i == 3) {
+            // Wedged between walls, Mario can still rise to a ceiling or fall to a floor.
+            f32 vertical = vec3_dot(move, up);
+            if (absf(vertical) <= 0.001f) break;
+            vec3_scale_dest(move, up, vertical);
+            shape.radius = 0.0f;
+        }
         vec3_sum(end, result->pos, move);
         if (clamp_to_level(end)) {
             result->atBoundary = TRUE;
             vec3_diff(move, end, result->pos);
         }
-        if (!sweep_actor(result->pos, move, up, shape, &hit)) {
+        if (!sweep_actor(result->pos, move, up, &shape, &hit)) {
             vec3_copy(result->pos, end);
             break;
         }
@@ -220,19 +226,18 @@ static void sweep_mario(struct MarioState *m, enum MarioMovement mode, const Vec
             if (faceUp > 0.0f) result->floor = hit.face;
             else result->ceil = hit.face;
             if (mode == MOVE_AIR) break;
-        } else if (mode == MOVE_SWIM || (absf(faceUp) <= WALL_KICK_MAX_UP
-                                      && absf(contactUp) <= WALL_KICK_MAX_UP)) {
-            result->wall = hit.face;
-        }
-
-        f32 lateralSq = 1.0f - sqr(contactUp);
-        // Walk along upward-facing contacts, including the rounded lip of an obstacle.
-        // Against a wall, keep the vertical component of the movement.
-        if ((!wall && absf(contactUp) > 0.0001f) || (mode == MOVE_GROUND && contactUp > WALL_MAX_UP)) {
             vec3_scale_dest(hit.normal, up, 1.0f / contactUp);
-        } else if (lateralSq > 0.25f) {
+        } else {
+            if (mode == MOVE_SWIM || (absf(faceUp) <= WALL_KICK_MAX_UP && absf(contactUp) <= WALL_KICK_MAX_UP)) {
+                result->wall = hit.face;
+            }
+            // Near the pole of a sphere the edge normal has little sideways direction.
+            if (1.0f - sqr(contactUp) < 0.25f) {
+                vec3_set(hit.normal, hit.face.normal.x, hit.face.normal.y, hit.face.normal.z);
+                contactUp = faceUp;
+            }
             for (s32 axis = 0; axis < 3; axis++) hit.normal[axis] -= up[axis] * contactUp;
-            vec3_scale(hit.normal, 1.0f / lateralSq);
+            vec3_scale(hit.normal, 1.0f / (1.0f - sqr(contactUp)));
         }
         f32 push = wall ? hit.depth + 0.02f : 0.0f;
         for (s32 axis = 0; axis < 3; axis++) {
@@ -317,6 +322,10 @@ static s32 move_mario_in_air(struct MarioState *m, u32 stepArg) {
     struct MarioSweep step;
     Vec3f move;
     obj_local_to_world(m->marioObj, move, m->vel);
+    if (m->gravityTurnLift != 0.f) {
+        obj_add_up(m->marioObj, move, m->gravityTurnLift);
+        m->gravityTurnLift = 0.f;
+    }
     sweep_mario(m, MOVE_AIR, move, &step);
     vec3_copy(m->pos, step.pos);
     set_mario_wall(m, &step.wall);
@@ -336,6 +345,11 @@ static s32 move_mario_in_air(struct MarioState *m, u32 stepArg) {
         m->ceil = step.ceil.surface;
         m->ceilHeight = obj_height(m->marioObj, m->pos) + sMarioShapes[MOVE_AIR].height;
         if (m->vel[1] < 0.0f) return AIR_STEP_HIT_CEILING;
+        struct Object *ceilingObj = m->ceil->object;
+        if (m->vel[1] > 0.0f && step.ceil.type == SURFACE_BUMPABLE && ceilingObj && !ceilingObj->oIntangibleTimer) {
+            attack_object(ceilingObj, INT_HIT_FROM_BELOW);
+            hit_object_from_below(m, ceilingObj);
+        }
         m->vel[1] = 0.0f;
 #ifdef HANGING_FIX
         if (!(m->prevAction & ACT_FLAG_HANGING) && step.ceil.type == SURFACE_HANGABLE) return AIR_STEP_GRABBED_CEILING;
@@ -346,7 +360,8 @@ static s32 move_mario_in_air(struct MarioState *m, u32 stepArg) {
     if (m->hasWall) {
         if ((stepArg & AIR_STEP_CHECK_LEDGE_GRAB) && try_ledge_grab(m, &step.wall)) return AIR_STEP_GRABBED_LEDGE;
         if (step.wall.type == SURFACE_BURNING) return AIR_STEP_HIT_LAVA_WALL;
-        if (abs_angle_diff(m->wallYaw, m->faceAngle[1]) > DEGREES(180 - WALL_KICK_DEGREES)) {
+        if (abs_angle_diff(m->wallYaw, m->faceAngle[1]) > DEGREES(180 - WALL_KICK_DEGREES)
+            && m->vel[0] * sins(m->wallYaw) + m->vel[2] * coss(m->wallYaw) < 0.0f) {
             m->flags |= MARIO_AIR_HIT_WALL;
             return AIR_STEP_HIT_WALL;
         }
@@ -390,7 +405,7 @@ static s32 should_shorten_jump(struct MarioState *m) {
         && !(m->input & INPUT_A_DOWN) && m->vel[1] > 20.f;
 }
 
-static void apply_gravity(struct MarioState *m) {
+static void apply_gravity(struct MarioState *m, f32 scale) {
     f32 acceleration = 4.f;
     f32 terminal = -75.f;
     if (m->action == ACT_TWIRLING && m->vel[1] < 0.f) {
@@ -402,6 +417,8 @@ static void apply_gravity(struct MarioState *m) {
         acceleration *= weight;
     } else if (m->action == ACT_SHOT_FROM_CANNON) {
         acceleration = 1.f;
+    } else if (m->action == ACT_SLING_STAR_LAUNCH) {
+        acceleration = 3.6f; // Mario's Galaxy power jump uses 0.9 units per Wii tick squared.
     } else if (m->action == ACT_LONG_JUMP || m->action == ACT_SLIDE_KICK || m->action == ACT_BBH_ENTER_SPIN) {
         acceleration = 2.f;
     } else if (m->action == ACT_LAVA_BOOST || m->action == ACT_FALL_AFTER_STAR_GRAB) {
@@ -422,7 +439,7 @@ static void apply_gravity(struct MarioState *m) {
         terminal = -37.5f;
     }
     // A fast tangent velocity can already exceed terminal speed along the new down.
-    m->vel[1] = approach_f32_symmetric(m->vel[1], terminal, acceleration);
+    m->vel[1] += CLAMP(terminal - m->vel[1], -acceleration, acceleration) * scale;
     if (m->vel[1] <= 20.f) m->flags &= ~MARIO_JUMPING;
 }
 
@@ -449,6 +466,16 @@ void apply_vertical_wind(struct MarioState *m) {
 }
 
 s32 perform_air_step(struct MarioState *m, u32 stepArg) {
+    f32 gravityScale = 1.f;
+    if (stepArg & AIR_STEP_GRAVITY_TURN) {
+        // Galaxy lets Mario coast through a flip and pushes him off a nearby floor.
+        f32 height = m->floor ? obj_height(m->marioObj, m->pos) - m->floorHeight : LEVEL_RAY_LENGTH;
+        gravityScale = height < 300.f ? 0.f : 0.3f;
+        if (height < 200.f) {
+            m->vel[1] = 0.f;
+            gravityScale = -0.1f;
+        }
+    }
     s32 stepResult = move_mario_in_air(m, stepArg);
 
     if (m->vel[1] >= 0.0f) {
@@ -458,7 +485,7 @@ s32 perform_air_step(struct MarioState *m, u32 stepArg) {
     m->terrainSoundAddend = mario_get_terrain_sound_addend(m);
 
     if (m->action != ACT_FLYING) {
-        apply_gravity(m);
+        apply_gravity(m, gravityScale);
     }
     apply_vertical_wind(m);
 

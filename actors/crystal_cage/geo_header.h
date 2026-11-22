@@ -1,0 +1,13 @@
+extern const GeoLayout crystal_cage_geo[];
+extern const Gfx crystal_cage_roots[];
+extern u8 crystal_cage_cage_reflection_i8[];
+extern Vtx crystal_cage_crystal_cage_mesh_layer_5_vtx_0[202];
+extern Gfx crystal_cage_crystal_cage_mesh_layer_5_tri_0[];
+extern Vtx crystal_cage_Rear_crystal_wall_mesh_layer_1_vtx_0[385];
+extern Gfx crystal_cage_Rear_crystal_wall_mesh_layer_1_tri_0[];
+extern Gfx mat_crystal_cage_Crystal_glass_layer5[];
+extern Gfx mat_revert_crystal_cage_Crystal_glass_layer5[];
+extern Gfx mat_crystal_cage_Crystal_interior_layer1[];
+extern Gfx mat_revert_crystal_cage_Crystal_interior_layer1[];
+extern Gfx crystal_cage_crystal_cage_mesh_layer_5_with_revert[];
+extern Gfx crystal_cage_Rear_crystal_wall_mesh_layer_1_with_revert[];

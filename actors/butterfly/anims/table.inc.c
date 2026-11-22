@@ -1,5 +1,5 @@
-// 0x030056B0
-const struct Animation *const butterfly_seg3_anims_030056B0[] = {
-    &butterfly_seg3_anim_030055B0,
-    &butterfly_seg3_anim_03005698,
+#include "table_enum.h"
+const struct Animation *const galaxy_butterfly_anims[] = {
+	&galaxy_butterfly_anim_Flight,
+	&galaxy_butterfly_anim_Perch,
 };

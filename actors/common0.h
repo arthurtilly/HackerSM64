@@ -100,31 +100,10 @@ extern const struct Animation *const chuckya_seg8_anims_0800C070[];
 
 // exclamation_box
 extern const GeoLayout exclamation_box_geo[];
-extern const Gfx exclamation_box_seg8_dl_08018FA8[];
-extern const Gfx exclamation_box_seg8_dl_08019008[];
-extern const Gfx exclamation_box_seg8_dl_08019058[];
-extern const Gfx exclamation_box_seg8_dl_08019220[];
-extern const Gfx exclamation_box_seg8_dl_08019280[];
-extern const Gfx exclamation_box_seg8_dl_080192D0[];
-extern const Gfx exclamation_box_seg8_dl_08019318[];
-extern const Gfx exclamation_box_seg8_dl_08019378[];
-extern const Gfx exclamation_box_seg8_dl_080193D8[];
-extern const Gfx exclamation_box_seg8_dl_08019438[];
-
-// exclamation_box_outline
-extern const GeoLayout exclamation_box_outline_geo[];
-extern const Gfx exclamation_box_outline_seg8_dl_08024EB8[];
-extern const Gfx exclamation_box_outline_seg8_dl_08024F30[];
-extern const Gfx exclamation_box_outline_seg8_dl_08024F58[];
-extern const Gfx exclamation_box_outline_seg8_dl_08024F88[];
-extern const Gfx exclamation_box_outline_seg8_dl_08024FA8[];
-extern const Gfx exclamation_box_outline_seg8_dl_08024FC8[];
-extern const Gfx exclamation_box_outline_seg8_dl_08024FE8[];
-extern const Gfx exclamation_box_outline_seg8_dl_08025968[];
-extern const Gfx exclamation_box_outline_seg8_dl_080259F8[];
-extern const Gfx exclamation_box_outline_seg8_dl_08025EC0[];
-extern const Gfx exclamation_box_outline_seg8_dl_exclamation_point[];
-extern const Collision exclamation_box_outline_seg8_collision_08025F78[];
+extern const Collision question_block_collision[];
+extern Gfx galaxy_question_block_galaxy_question_block_mesh[];
+Gfx *geo_question_block_shadow_origin(s32 context, struct GraphNode *node, Mat4 matrix);
+Gfx *geo_draw_question_block(s32 context, struct GraphNode *node, void *matrix);
 
 // flyguy
 extern const GeoLayout flyguy_geo[];
@@ -140,16 +119,15 @@ extern const Gfx flyguy_seg8_dl_08011710[];
 extern const struct Animation *const flyguy_seg8_anims_08011A64[];
 
 // goomba
-extern const GeoLayout goomba_geo[];
+#include "galaxy_goomba/geo_header.h"
+#include "galaxy_goomba/anim_header.h"
+#ifdef FLOOMBAS
+extern const GeoLayout floomba_geo[];
 extern const Gfx goomba_seg8_dl_0801B2E8[];
 extern const Gfx goomba_seg8_dl_0801B560[];
 extern const Gfx goomba_seg8_dl_0801B5A0[];
-extern const Gfx goomba_seg8_dl_0801B5C8[];
-extern const Gfx goomba_seg8_dl_0801B5F0[];
-#ifdef FLOOMBAS
 extern const Gfx floomba_seg8_dl_face[];
 extern const Gfx floomba_seg8_dl_blink[];
-#endif
 extern const Gfx goomba_seg8_dl_0801B658[];
 extern const Gfx goomba_seg8_dl_0801B690[];
 extern const Gfx goomba_seg8_dl_0801CE20[];
@@ -158,6 +136,7 @@ extern const Gfx goomba_seg8_dl_0801D0D0[];
 extern const Gfx goomba_seg8_dl_0801D360[];
 extern const Gfx goomba_seg8_dl_0801D760[];
 extern const struct Animation *const goomba_seg8_anims_0801DA4C[];
+#endif
 
 // heart
 extern const GeoLayout heart_geo[];

@@ -34,7 +34,7 @@ s16 sCoinArrowPositions[][2] = {
 s32 bhv_coin_sparkles_init(void) {
     if (o->oInteractStatus & INT_STATUS_INTERACTED
         && !(o->oInteractStatus & INT_STATUS_TOUCHED_BOB_OMB)) {
-        spawn_object(o, MODEL_SPARKLES, bhvCoinSparklesSpawner);
+        try_to_spawn_object(0, 1.f, o, MODEL_SPARKLES, bhvCoinSparklesSpawner);
         obj_mark_for_deletion(o);
         return TRUE;
     }
@@ -91,6 +91,93 @@ void bhv_coin_init(void) {
     cur_obj_set_behavior(bhvYellowCoin);
     obj_set_hitbox(o, &sYellowCoinHitbox);
     cur_obj_become_intangible();
+}
+
+static s32 spawn_galaxy_coin_at(struct Object *parent, const Vec3f pos, s32 sampleGravity) {
+    struct Object *coin = spawn_object_if_available(parent, MODEL_YELLOW_COIN, bhvGalaxyCoinDrop);
+    if (!coin) return FALSE;
+    vec3_copy(&coin->oPosVec, pos);
+    if (sampleGravity && gZoneGravity) apply_zone_gravity(coin);
+    vec3_scale_dest(&coin->oVelVec, coin->gravityDir, -25.f);
+    return TRUE;
+}
+
+s32 obj_spawn_galaxy_coin(struct Object *parent, f32 offset) {
+    Vec3f pos;
+    obj_offset_up(parent, pos, &parent->oPosVec, offset);
+    return spawn_galaxy_coin_at(parent, pos, offset != 0.f);
+}
+
+static void spawn_box_coin_circle(s32 count) {
+    if (count == 1) {
+        obj_spawn_galaxy_coin(o, 0.f);
+        return;
+    }
+
+    // CoinHolder rotates projected galaxy +Z about gravity, falling back to +X at the pole.
+    Vec3f axis, tangent;
+    for (s32 i = 0; i < 2; i++) {
+        vec3_set(axis, i, 0, 1 - i);
+        if (gCurrentArea->planet) quat_unrotate_vec3f(axis, &gCurrentArea->planet->rotation, axis);
+        obj_add_up(o, axis, vec3_dot(axis, o->gravityDir));
+        if (vec3_sumsq(axis) > NEAR_ZERO) break;
+    }
+    vec3_normalize(axis);
+    vec3_cross(tangent, o->gravityDir, axis);
+    f32 rise = 30.f / sqrtf(1.f + 0.25f * 0.25f);
+    for (s32 i = 0; i < count; i++) {
+        struct Object *coin = spawn_object_if_available(o, MODEL_YELLOW_COIN, bhvGalaxyCoinDrop);
+        if (!coin) break;
+        s16 angle = i * 0x10000 / count;
+        for (s32 j = 0; j < 3; j++) {
+            (&coin->oVelVec)[j] = rise * (0.25f * (coss(angle) * axis[j] + sins(angle) * tangent[j]) - o->gravityDir[j]);
+        }
+    }
+}
+
+void bhv_galaxy_coin_init(void) {
+    o->gravityTurnStep = GRAVITY_TURN_STEP / 2;
+    cur_obj_set_behavior(bhvYellowCoin);
+    vec3_zero(&o->oFaceAngleVec);
+    o->oGravity = galaxy_item_in_water(&o->oPosVec) ? -0.3f : -1.f;
+    cur_obj_play_sound_2(SOUND_GENERAL_COIN_SPURT);
+}
+
+void bhv_galaxy_coin_loop(void) {
+    for (s32 tick = 0; tick < 2; tick++) {
+        if (tick && gZoneGravity) apply_zone_gravity(o);
+        f32 drag = o->oGravity == -0.3f ? 0.8f : (o->oMoveFlags & OBJ_MOVE_ON_GROUND ? 0.9f : 0.995f);
+        obj_add_up(o, &o->oVelVec, o->oGravity);
+        vec3_scale(&o->oVelVec, drag);
+        struct SweepHit hit;
+        o->oMoveFlags = 0;
+        if (move_galaxy_item(70.f, 55.f, &hit)) {
+            Vec3f normal;
+            vec3_copy(normal, hit.normal);
+            f32 impact = -vec3_dot(normal, &o->oVelVec);
+            f32 bounce = 0.6f;
+            if (vec3_dot(normal, o->gravityDir) < -WALL_MAX_UP) {
+                if (galaxy_item_hit_hazard(&hit)) {
+                    obj_mark_for_deletion(o);
+                    return;
+                }
+                bounce = impact >= 2.f ? 0.75f : 0.f;
+                if (bounce) cur_obj_play_sound_2(SOUND_GENERAL_COIN_DROP);
+                else o->oMoveFlags = OBJ_MOVE_ON_GROUND;
+                vec3_scale_dest(normal, o->gravityDir, -1.f);
+                impact = -vec3_dot(normal, &o->oVelVec);
+            }
+            if (impact > 0.f) {
+                for (s32 i = 0; i < 3; i++) {
+                    (&o->oVelVec)[i] = 0.5f * (&o->oVelVec)[i] + (0.5f + bounce) * impact * normal[i];
+                }
+            }
+        }
+    }
+    cur_obj_wait_then_blink(280, 20);
+    if (o->oTimer >= 300) obj_mark_for_deletion(o);
+    bhv_coin_sparkles_init();
+    o->oAnimState++;
 }
 
 void bhv_coin_loop(void) {
@@ -320,7 +407,8 @@ void bhv_coin_sparkles_loop(void) {
 }
 
 void bhv_golden_coin_sparkles_loop(void) {
-    struct Object *sparkleObj = spawn_object(o, MODEL_SPARKLES, bhvCoinSparkles);
+    struct Object *sparkleObj = try_to_spawn_object(0, 1.f, o, MODEL_SPARKLES, bhvCoinSparkles);
+    if (!sparkleObj) return;
     sparkleObj->oPosX += random_float() * 30.0f - 15.0f;
     sparkleObj->oPosZ += random_float() * 30.0f - 15.0f;
 }

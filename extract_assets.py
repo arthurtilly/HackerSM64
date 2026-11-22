@@ -90,7 +90,7 @@ def usage():
 def main():
     # In case we ever need to change formats of generated files, we keep a
     # revision ID in the local asset file.
-    new_version = 8
+    new_version = 10
 
     try:
         local_asset_file = open(".assets-local.txt")

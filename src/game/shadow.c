@@ -83,8 +83,7 @@ static struct Surface *find_shadow_floor(const struct Object *obj, const Vec3f p
     return hit.surface;
 }
 
-static s32 project_shadow(const struct Object *obj, Vec3f pos, Vec3f normal, f32 *distance) {
-    f32 range = obj == gMarioObject ? LEVEL_RAY_LENGTH : 1024.0f;
+s32 project_shadow(const struct Object *obj, Vec3f pos, Vec3f normal, f32 range, f32 *distance) {
     struct Surface *floor = find_shadow_floor(obj, pos, range, distance);
     f32 waterRange = floor == NULL ? range : MIN(*distance, range);
     f32 water = raycast_water_surface(pos, obj->gravityDir, waterRange, normal);
@@ -112,14 +111,19 @@ static s32 project_shadow(const struct Object *obj, Vec3f pos, Vec3f normal, f32
 }
 
 Gfx *create_shadow(const struct Object *obj, const struct GraphNodeShadow *node, Vec3f pos, Mat4 transform) {
+    if (obj->header.gfx.transformFlags & GRAPH_OBJ_NO_SHADOW) return NULL;
     Vec3f normal, forward;
     f32 distance;
-    if (!project_shadow(obj, pos, normal, &distance)) return NULL;
-    f32 fade = node->shadowType == SHADOW_SQUARE_PERMANENT ? 0.0f : CLAMP(distance / 600.0f, 0.0f, 1.0f);
+    s32 fixedSize = node->shadowType == SHADOW_SQUARE_FIXED_SIZE;
+    f32 range = obj == gMarioObject ? LEVEL_RAY_LENGTH : 1024.0f;
+    if (!project_shadow(obj, pos, normal, range, &distance)) return NULL;
+    s32 fixed = fixedSize || node->shadowType == SHADOW_SQUARE_PERMANENT || node->shadowType == SHADOW_CIRCLE_FIXED;
+    f32 fade = fixed ? 0.0f : CLAMP(distance / 600.0f, 0.0f, 1.0f);
     s32 solidity = shadow_solidity(obj, node->shadowSolidity, fade);
     if (!solidity) return NULL;
 
-    f32 radius = 0.5f * node->shadowScale * obj->header.gfx.scale[0] * (1.0f - 0.5f * fade);
+    f32 radius = 0.5f * node->shadowScale;
+    if (!fixedSize) radius *= obj->header.gfx.scale[0] * (1.0f - 0.5f * fade);
     Vec3f scale = { radius, radius, radius };
     if (node->shadowType >= SHADOW_RECTANGLE_HARDCODED_OFFSET) {
         const f32 *size = sShadowRectangles[node->shadowType - SHADOW_RECTANGLE_HARDCODED_OFFSET];
@@ -131,7 +135,8 @@ Gfx *create_shadow(const struct Object *obj, const struct GraphNodeShadow *node,
 
     Gfx *displayList = alloc_display_list(4 * sizeof(Gfx));
     if (displayList == NULL) return NULL;
-    gSPDisplayList(&displayList[0], node->shadowType == SHADOW_CIRCLE ? dl_shadow_circle : dl_shadow_square);
+    s32 circle = node->shadowType == SHADOW_CIRCLE || node->shadowType == SHADOW_CIRCLE_FIXED;
+    gSPDisplayList(&displayList[0], circle ? dl_shadow_circle : dl_shadow_square);
     gDPSetEnvColor(&displayList[1], 255, 255, 255, solidity);
     gSPDisplayList(&displayList[2], dl_shadow_end);
     gSPEndDisplayList(&displayList[3]);

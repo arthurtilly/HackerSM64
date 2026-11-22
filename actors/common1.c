@@ -19,6 +19,7 @@ UNUSED static const u64 binid_1 = 1;
 UNUSED static const u64 binid_2 = 2;
 
 #include "coin/model.inc.c"
+#include "star_bit/model.inc.c"
 UNUSED static const u64 binid_3 = 3;
 
 #include "warp_pipe/model.inc.c"
@@ -81,8 +82,8 @@ UNUSED static const u64 binid_19 = 19;
 #include "white_particle/model.inc.c"
 UNUSED static const u64 binid_20 = 20;
 
-#include "wooden_signpost/model.inc.c"
-#include "wooden_signpost/collision.inc.c"
+#include "bill_board/model.inc.c"
+#include "bill_board/collision.inc.c"
 UNUSED static const u64 binid_21 = 21;
 
 #include "tree/model.inc.c"

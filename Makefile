@@ -415,6 +415,9 @@ SOUND_SAMPLE_DIRS   := $(wildcard sound/samples/*)
 SOUND_SAMPLE_AIFFS  := $(foreach dir,$(SOUND_SAMPLE_DIRS),$(wildcard $(dir)/*.aiff))
 SOUND_SAMPLE_TABLES := $(foreach file,$(SOUND_SAMPLE_AIFFS),$(BUILD_DIR)/$(file:.aiff=.table))
 SOUND_SAMPLE_AIFCS  := $(foreach file,$(SOUND_SAMPLE_AIFFS),$(BUILD_DIR)/$(file:.aiff=.aifc))
+SOUND_STEREO_AIFS   := $(wildcard sound/samples/*/*.stereo.aif)
+SOUND_STEREO_VOICES := $(foreach side,left right,$(SOUND_STEREO_AIFS:%.stereo.aif=%_$(side)))
+SOUND_SAMPLE_AIFCS  += $(addprefix $(BUILD_DIR)/,$(SOUND_STEREO_VOICES:=.aifc))
 SOUND_SEQUENCE_DIRS := sound/sequences sound/sequences/$(VERSION)
 # all .m64 files in SOUND_SEQUENCE_DIRS, plus all .m64 files that are generated from .s files in SOUND_SEQUENCE_DIRS
 SOUND_SEQUENCE_FILES := \
@@ -435,6 +438,7 @@ GODDARD_O_FILES := $(foreach file,$(GODDARD_C_FILES),$(BUILD_DIR)/$(file:.c=.o))
 # Automatic dependency files
 DEP_FILES := $(O_FILES:.o=.d) $(GODDARD_O_FILES:.o=.d) $(BUILD_DIR)/$(LD_SCRIPT).d
 DEP_FILES += $(ZONE_BANK_FILES:%=$(BUILD_DIR)/levels/%.d)
+O_FILES += $(SHARED_LEVEL_BANKS:%=$(BUILD_DIR)/levels/%.szp.o)
 
 #==============================================================================#
 # Compiler Options                                                             #
@@ -792,11 +796,17 @@ endif
 # Sound File Generation                                                        #
 #==============================================================================#
 
-$(BUILD_DIR)/%.table: %.aiff
+$(BUILD_DIR)/%_left.aiff $(BUILD_DIR)/%_right.aiff: %.stereo.aif tools/split_stereo_aiff.py
+	$(V)$(PYTHON) tools/split_stereo_aiff.py $< $(BUILD_DIR)/$*_left.aiff $(BUILD_DIR)/$*_right.aiff
+
+# Stereo voices use generated AIFFs. Stock samples are already mono.
+sample_aiff = $(if $(filter $*,$(SOUND_STEREO_VOICES)),$(BUILD_DIR)/)$*.aiff
+
+$(BUILD_DIR)/%.table: $$(sample_aiff)
 	$(call print,Extracting codebook:,$<,$@)
 	$(V)$(AIFF_EXTRACT_CODEBOOK) $< $@
 
-$(BUILD_DIR)/%.aifc: $(BUILD_DIR)/%.table %.aiff
+$(BUILD_DIR)/%.aifc: $(BUILD_DIR)/%.table $$(sample_aiff)
 	$(call print,Encoding ADPCM:,$(word 2,$^),$@)
 	$(V)$(VADPCM_ENC) -c $^ $@
 
@@ -904,6 +914,7 @@ $(BUILD_DIR)/rsp/%.bin $(BUILD_DIR)/rsp/%_data.bin: rsp/%.s
 
 # Run linker script through the C preprocessor
 zone_bank_command = ZONE_BANK($(word 1,$(subst /, ,$(1))),$(word 3,$(subst /, ,$(1))))
+$(BUILD_DIR)/$(LD_SCRIPT) $(BUILD_DIR)/sm64_prelim.ld: Makefile Makefile.split
 $(BUILD_DIR)/$(LD_SCRIPT) $(BUILD_DIR)/sm64_prelim.ld: private CPPFLAGS += '-DZONE_BANKS=$(foreach bank,$(ZONE_BANK_FILES),$(call zone_bank_command,$(bank)))'
 $(BUILD_DIR)/$(LD_SCRIPT): $(LD_SCRIPT) $(BUILD_DIR)/goddard.txt
 	$(call print,Preprocessing linker script:,$<,$@)

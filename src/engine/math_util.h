@@ -724,8 +724,8 @@ void mtxf_rotate_zxy_and_translate(Mat4 dest, Vec3f trans, Vec3s rot);
 void mtxf_rotate_xyz_and_translate(Mat4 dest, Vec3f trans, Vec3s rot);
 void mtxf_rotate_zxy_and_translate_and_mul(Vec3s rot, Vec3f trans, Mat4 dest, Mat4 src);
 void mtxf_rotate_xyz_and_translate_and_mul(Vec3s rot, Vec3f trans, Mat4 dest, Mat4 src);
-void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, Vec3f camera, Vec3f axis, Vec3f position, Vec3f scale, s32 isCylindrical);
-#define mtxf_billboard(dest, mtx, position, scale) mtxf_billboard_generic(dest, mtx, gVec3fZero, gVec3fZero, position, scale, FALSE)
+void mtxf_billboard_generic(Mat4 dest, Mat4 mtx, const Vec3f axis, Vec3f position, Vec3f scale, s32 isCylindrical);
+#define mtxf_billboard(dest, mtx, position, scale) mtxf_billboard_generic(dest, mtx, NULL, position, scale, FALSE)
 void mtxf_shadow(Mat4 dest, const Vec3f normal, const Vec3f down, const Vec3f forward,
                  const Vec3f pos, const Vec3f scale);
 void mtxf_align_terrain_triangle(Mat4 mtx, Vec3f pos, s16 yaw, f32 radius);

@@ -111,7 +111,7 @@ s32 act_idle(struct MarioState *m) {
         return set_mario_action(m, ACT_COUGHING, 0);
     }
 
-    if (!(m->actionArg & 1) && m->health < 0x300) {
+    if (!(m->actionArg & 1) && m->health < 0x200) {
         return set_mario_action(m, ACT_PANTING, 0);
     }
 
@@ -544,7 +544,7 @@ s32 act_panting(struct MarioState *m) {
         return set_mario_action(m, ACT_SHOCKWAVE_BOUNCE, 0);
     }
 
-    if (m->health >= 0x500) {
+    if (m->health >= 0x200) {
         return set_mario_action(m, ACT_IDLE, 0);
     }
 
@@ -571,7 +571,7 @@ s32 act_hold_panting_unused(struct MarioState *m) {
         return drop_and_set_mario_action(m, ACT_SHOCKWAVE_BOUNCE, 0);
     }
 
-    if (m->health >= 0x500) {
+    if (m->health >= 0x200) {
         return set_mario_action(m, ACT_HOLD_IDLE, 0);
     }
 
@@ -766,13 +766,13 @@ s32 act_stop_crawling(struct MarioState *m) {
 s32 act_shockwave_bounce(struct MarioState *m) {
     if (m->marioObj->oInteractStatus & INT_STATUS_MARIO_SHOCKWAVE) {
         queue_rumble_data(70, 40);
-        return hurt_and_set_mario_action(m, ACT_SHOCKED, 0, 4);
+        return hurt_and_set_mario_action(m, ACT_SHOCKED, 0);
     }
 
     if (m->actionTimer == 0) {
         queue_rumble_data(70, 40);
         if (m->marioObj->oInteractStatus & INT_STATUS_MARIO_KNOCKBACK_DMG) {
-            return hurt_and_set_mario_action(m, ACT_BACKWARD_GROUND_KB, 0, 0xc);
+            return hurt_and_set_mario_action(m, ACT_BACKWARD_GROUND_KB, 0);
         }
     }
 

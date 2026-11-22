@@ -476,8 +476,7 @@ static s32 bhv_cmd_bit_clear(void) {
     return BHV_PROC_CONTINUE;
 }
 
-// Command 0x27: Loads the animations for the object. <field> is always set to oAnimations.
-// Usage: LOAD_ANIMATIONS(field, anims)
+// Command 0x27: Stores a pointer in an object field, usually the animation table.
 static s32 bhv_cmd_load_animations(void) {
     u8 field = BHV_CMD_GET_2ND_U8(0);
 

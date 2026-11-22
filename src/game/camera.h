@@ -239,22 +239,6 @@ struct PlayerCameraState {
 };
 
 /**
- * Struct containing info that is used when transition_next_state() is called. Stores the intermediate
- * distances and angular displacements from lakitu's goal position and focus.
- */
-struct TransitionInfo {
-    /*0x00*/ s16 posPitch;
-    /*0x02*/ s16 posYaw;
-    /*0x04*/ f32 posDist;
-    /*0x08*/ s16 focPitch;
-    /*0x0A*/ s16 focYaw;
-    /*0x0C*/ f32 focDist;
-    /*0x10*/ s32 framesLeft;
-    /*0x14*/ Vec3f marioPos;
-    /*0x20*/ u8 unused; // for the structs to align, there has to be an extra unused variable here. type is unknown.
-};
-
-/**
  * A point that's used in a spline, controls the direction to move the camera in
  * during the shake effect.
  */
@@ -316,28 +300,6 @@ struct CutsceneSplinePoint {
 };
 
 /**
- * Point used in transitioning between camera modes and C-Up.
- */
-struct LinearTransitionPoint {
-    Vec3f focus;
-    Vec3f pos;
-    f32 dist;
-    s16 pitch;
-    s16 yaw;
-};
-
-/**
- * Info about transitioning between camera modes.
- */
-struct ModeTransitionInfo {
-    s16 lastMode;
-    s16 max;
-    s16 frame;
-    struct LinearTransitionPoint transitionStart;
-    struct LinearTransitionPoint transitionEnd;
-};
-
-/**
  * Stores the camera's info
  */
 struct CameraStoredInfo {
@@ -388,7 +350,7 @@ struct Camera {
  */
 struct LakituState {
     /**
-     * The smoothed focus and position used to render the next frame.
+     * The smoothed target pose before collision and shake.
      */
     Vec3f curFocus;
     Vec3f curPos;
@@ -457,6 +419,7 @@ extern s16 sCameraSoundFlags;
 extern u16 sCButtonsPressed;
 extern struct PlayerCameraState gPlayerCameraState[2];
 extern struct LakituState gLakituState;
+extern struct CameraFOVStatus sFOVState;
 extern s16 gCameraMovementFlags;
 extern s32 gObjCutsceneDone;
 extern struct Camera *gCamera;
@@ -475,6 +438,8 @@ void set_camera_mode(struct Camera *c, s16 mode, s16 frames);
 void update_camera(struct Camera *c);
 s16 camera_control_yaw(const struct Object *obj, const s16 *heldYaw);
 void reset_camera(struct Camera *c);
+void pan_camera_after_warp(struct Camera *c);
+void release_pipe_camera(struct Camera *c);
 void init_camera(struct Camera *c);
 Gfx *geo_camera_main(s32 callContext, struct GraphNode *g, void *context);
 void object_pos_to_vec3f(Vec3f dst, struct Object *obj);
@@ -489,6 +454,7 @@ s32 update_camera_hud_status(struct Camera *c);
 void clamp_pitch(Vec3f from, Vec3f to, s16 maxPitch, s16 minPitch);
 s32 set_or_approach_f32_asymptotic(f32 *dst, f32 goal, f32 scale);
 void approach_vec3f_asymptotic(Vec3f current, Vec3f target, f32 xMul, f32 yMul, f32 zMul);
+s32 camera_approach_s16_symmetric(s16 current, s16 target, s16 increment);
 s32 camera_approach_s16_symmetric_bool(s16 *current, s16 target, s16 increment);
 s32 set_or_approach_s16_symmetric(s16 *current, s16 target, s16 increment);
 s32 camera_approach_f32_symmetric_bool(f32 *current, f32 target, f32 increment);
@@ -521,7 +487,6 @@ void start_cutscene(struct Camera *c, u8 cutscene);
 u8 get_cutscene_from_mario_status(struct Camera *c);
 void offset_camera(Vec3f displacement);
 void offset_rotated(Vec3f dst, Vec3f from, Vec3f to, Vec3s rotation);
-s16 next_lakitu_state(Vec3f newPos, Vec3f newFoc, Vec3f curPos, Vec3f curFoc, Vec3f oldPos, Vec3f oldFoc, s16 yaw);
 void start_object_cutscene_without_focus(u8 cutscene);
 s16 cutscene_object_with_dialog(u8 cutscene, struct Object *obj, s16 dialogID);
 s16 cutscene_object_without_dialog(u8 cutscene, struct Object *obj);

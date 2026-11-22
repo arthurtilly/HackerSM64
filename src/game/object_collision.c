@@ -95,38 +95,69 @@ static s32 sphere_touches_volume(const Vec3f delta, const Vec3f up, f32 radius, 
     return vec3_sumsq(delta) - sqr(height) < sqr(reach);
 }
 
+u32 mario_sphere_attacks(const struct MarioState *m, const Vec3f feet, const Vec3f center,
+                         f32 radius, f32 hurtRadius, s32 *touchingHurtbox) {
+    Vec3f delta;
+    vec3_diff(delta, center, feet);
+    f32 height = -vec3_dot(delta, m->marioObj->gravityDir);
+    f32 lateralSq = MAX(0.0f, vec3_sumsq(delta) - sqr(height));
+    f32 marioCenter = (m->action & ACT_FLAG_SHORT_HITBOX) ? 40.0f : 60.0f;
+    f32 centerHeight = height - marioCenter;
+    f32 distanceSq = lateralSq + sqr(centerHeight);
+
+    // SM64's punches, kicks and shell attacks still use Mario's normal body sphere.
+    u32 attacks = INT_NONE;
+    if (lateralSq + sqr(height - m->marioObj->hitboxOffset) < sqr(radius + m->marioObj->hitboxRadius)) {
+        attacks = INT_ATTACK_NOT_FROM_BELOW & ~(INT_HIT_FROM_ABOVE | INT_GROUND_POUND_OR_TWIRL);
+    }
+    if (height <= 0.0f && m->vel[1] < 0.0f && lateralSq < sqr(radius + 35.0f)) {
+        // Convert the 30 Hz fall speed to Wii ticks for Galaxy's stomp and ground-pound reaches.
+        f32 fall = -0.5f * m->vel[1];
+        if (distanceSq < sqr(radius + MIN(120.0f, 80.0f + 1.5f * fall))) attacks |= INT_HIT_FROM_ABOVE;
+        if (distanceSq < sqr(radius + 80.0f + fall)) attacks |= INT_GROUND_POUND_OR_TWIRL;
+    }
+    if (touchingHurtbox) {
+        *touchingHurtbox = distanceSq < sqr(hurtRadius + 100.f) && lateralSq < sqr(hurtRadius + 35.f)
+                        && absf(centerHeight) < hurtRadius + 60.f;
+    }
+    return attacks;
+}
+
+static s32 objects_overlap(struct Object *a, const Vec3f center, const Vec3f hurtCenter, struct Object *b) {
+    if (a == gMarioObject && b->oMarioOverlap) return b->oMarioOverlap(b, center);
+    Vec3f delta, up;
+    f32 radius = a->hitboxRadius + b->hitboxRadius;
+    vec3_diff(delta, center, &b->oPosVec);
+    // Reject distant pairs before looking up the target's orientation.
+    if (vec3_sumsq(delta) >= sqr(radius + absf(b->hitboxOffset) + b->interactionHalfHeight)) return FALSE;
+    obj_hitbox_up(b, up);
+    for (s32 i = 0; i < 3; i++) delta[i] -= up[i] * b->hitboxOffset;
+    if (b->interactionHalfHeight > 0.0f) {
+        if (!sphere_touches_volume(delta, up, a->hitboxRadius, b)) return FALSE;
+    } else if (vec3_sumsq(delta) >= sqr(radius)) {
+        return FALSE;
+    }
+    if (a == gMarioObject && b->hurtboxRadius > 0.0f) {
+        for (s32 i = 0; i < 3; i++) {
+            delta[i] = hurtCenter[i] - (&b->oPosVec)[i] - up[i] * b->hurtboxOffset;
+        }
+        COND_BIT(vec3_sumsq(delta) >= sqr(a->hurtboxRadius + b->hurtboxRadius),
+                 b->oInteractionSubtype, INT_SUBTYPE_DELAY_INVINCIBILITY);
+    }
+    return TRUE;
+}
+
 static void check_collision_in_list(struct Object *a, const Vec3f center, const Vec3f hurtCenter,
                                     struct Object *b, struct Object *end) {
     for (; b != end; b = (struct Object *) b->header.next) {
         if (a->numCollidedObjs == ARRAY_COUNT(a->collidedObjs)) break;
         if (b->oIntangibleTimer != 0 || b->hitboxRadius <= 0.0f
             || b->numCollidedObjs == ARRAY_COUNT(b->collidedObjs)) continue;
-
-        Vec3f delta, up;
-        f32 radius = a->hitboxRadius + b->hitboxRadius;
-        vec3_diff(delta, center, &b->oPosVec);
-        // Reject distant pairs before looking up the target's orientation.
-        if (vec3_sumsq(delta) >= sqr(radius + absf(b->hitboxOffset) + b->interactionHalfHeight)) continue;
-        obj_hitbox_up(b, up);
-        for (s32 i = 0; i < 3; i++) delta[i] -= up[i] * b->hitboxOffset;
-        if (b->interactionHalfHeight > 0.0f) {
-            if (!sphere_touches_volume(delta, up, a->hitboxRadius, b)) continue;
-        } else if (vec3_sumsq(delta) >= sqr(radius)) {
-            continue;
-        }
-
+        if (!objects_overlap(a, center, hurtCenter, b)) continue;
         a->collidedObjs[a->numCollidedObjs++] = b;
         b->collidedObjs[b->numCollidedObjs++] = a;
         a->collidedObjInteractTypes |= b->oInteractType;
         b->collidedObjInteractTypes |= a->oInteractType;
-
-        if (a == gMarioObject && b->hurtboxRadius > 0.0f) {
-            for (s32 i = 0; i < 3; i++) {
-                delta[i] = hurtCenter[i] - (&b->oPosVec)[i] - up[i] * b->hurtboxOffset;
-            }
-            COND_BIT(vec3_sumsq(delta) >= sqr(a->hurtboxRadius + b->hurtboxRadius),
-                     b->oInteractionSubtype, INT_SUBTYPE_DELAY_INVINCIBILITY);
-        }
     }
 }
 

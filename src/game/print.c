@@ -1,6 +1,8 @@
 #include <ultra64.h>
 
-#include "config.h"
+#include "sm64.h"
+#include "geo_misc.h"
+#include "engine/math_util.h"
 #include "game_init.h"
 #include "memory.h"
 #include "print.h"
@@ -275,7 +277,7 @@ void print_text_centered(s32 x, s32 y, const char *str) {
     }
 
     sTextLabels[sTextLabelsCount]->length = length;
-    sTextLabels[sTextLabelsCount]->x = x - length * 6; // * 12 / 2;
+    sTextLabels[sTextLabelsCount]->x = x - length * HUD_GLYPH_ADVANCE / 2;
     sTextLabels[sTextLabelsCount]->y = y;
     sTextLabelsCount++;
 }
@@ -348,6 +350,10 @@ s32 char_to_glyph_index(char c) {
         return GLYPH_STAR; // star
     }
 
+    if (c == '~') {
+        return GLYPH_STAR_BIT;
+    }
+
     if (c == '.') {
         return GLYPH_PERIOD; // large shaded dot, JP only
     }
@@ -359,15 +365,50 @@ s32 char_to_glyph_index(char c) {
     return GLYPH_SPACE;
 }
 
-/**
- * Adds an individual glyph to be rendered.
- */
-void add_glyph_texture(s8 glyphIndex) {
-    const Texture *const *glyphs = segmented_to_virtual(main_hud_lut);
+static void draw_hud_quad(f32 x0, f32 y0, f32 x1, f32 y1, s32 s, s32 t, s32 w, s32 h) {
+    Vtx *verts = alloc_display_list(4 * sizeof(*verts));
+    if (verts == NULL) return;
+    s32 left = roundf(x0 * 4), right = roundf(x1 * 4);
+    s32 top = roundf((SCREEN_HEIGHT - y0) * 4), bottom = roundf((SCREEN_HEIGHT - y1) * 4);
+    make_vertex(verts, 0, left,  bottom, 0, s << 5,       (t + h) << 5, 255, 255, 255, 255);
+    make_vertex(verts, 1, right, bottom, 0, (s + w) << 5, (t + h) << 5, 255, 255, 255, 255);
+    make_vertex(verts, 2, right, top,    0, (s + w) << 5, t << 5,       255, 255, 255, 255);
+    make_vertex(verts, 3, left,  top,    0, s << 5,       t << 5,       255, 255, 255, 255);
+    gSPVertex(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(verts), 4, 0);
+    gSP2Triangles(gDisplayListHead++, 0, 1, 2, 0, 0, 2, 3, 0);
+}
 
+void draw_hud_tile(f32 x, f32 y, const Texture *texture, s32 textureSize, f32 displaySize) {
     gDPPipeSync(gDisplayListHead++);
-    gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, glyphs[glyphIndex]);
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_load_tex_block);
+    if (textureSize == 32) {
+        gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_RGBA, G_IM_SIZ_32b, 1, texture);
+        gSPDisplayList(gDisplayListHead++, dl_hud_load_rgba32);
+    } else {
+        gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture);
+        gSPDisplayList(gDisplayListHead++, dl_rgba16_load_tex_block);
+    }
+    draw_hud_quad(x, y, x + displaySize, y + displaySize, 0, 0, textureSize, textureSize);
+}
+
+// Each 32x32 RGBA32 tile fills TMEM. Share screen edges between neighboring tiles.
+void draw_hud_image(s32 x, s32 y, s32 width, s32 height, const Texture *texture, s32 texWidth, s32 texHeight) {
+    for (s32 t = 0; t < texHeight; t += 32) {
+        s32 bottom = MIN(t + 32, texHeight);
+        for (s32 s = 0; s < texWidth; s += 32) {
+            s32 right = MIN(s + 32, texWidth);
+            gDPPipeSync(gDisplayListHead++);
+            gDPLoadTextureTile(gDisplayListHead++, texture, G_IM_FMT_RGBA, G_IM_SIZ_32b, texWidth, texHeight,
+                               s, t, right - 1, bottom - 1, 0, G_TX_CLAMP, G_TX_CLAMP, 0, 0, 0, 0);
+            draw_hud_quad(x + (f32)s * width / texWidth, y + (f32)t * height / texHeight,
+                          x + (f32)right * width / texWidth, y + (f32)bottom * height / texHeight, s, t, right - s, bottom - t);
+        }
+    }
+}
+
+void draw_hud_char(s32 x, s32 y, u8 glyph) {
+    const Texture *const *glyphs = segmented_to_virtual(main_hud_lut);
+    s32 galaxyGlyph = glyph < 10 || glyph == GLYPH_STAR_BIT || (glyph >= GLYPH_MULTIPLY && glyph <= GLYPH_STAR);
+    draw_hud_tile(x, y, glyphs[glyph], galaxyGlyph ? 32 : 16, 16);
 }
 
 #ifndef WIDESCREEN
@@ -396,20 +437,15 @@ void clip_to_bounds(s32 *x, s32 *y) {
 /**
  * Renders the glyph that's set at the given position.
  */
-void render_textrect(s32 x, s32 y, s32 pos) {
-    s32 rectBaseX = x + pos * 12;
+void render_textrect(s32 x, s32 y, s32 pos, u8 glyph) {
+    s32 rectBaseX = x + pos * HUD_GLYPH_ADVANCE;
     s32 rectBaseY = 224 - y;
-    s32 rectX;
-    s32 rectY;
 
 #ifndef WIDESCREEN
     // For widescreen we must allow drawing outside the usual area
     clip_to_bounds(&rectBaseX, &rectBaseY);
 #endif
-    rectX = rectBaseX;
-    rectY = rectBaseY;
-    gSPTextureRectangle(gDisplayListHead++, rectX << 2, rectY << 2, (rectX + 15) << 2,
-                        (rectY + 15) << 2, G_TX_RENDERTILE, 0, 0, 4 << 10, 1 << 10);
+    draw_hud_char(rectBaseX, rectBaseY, glyph);
 }
 
 /**
@@ -436,7 +472,7 @@ void render_text_labels(void) {
     guOrtho(mtx, 0.0f, SCREEN_WIDTH, 0.0f, SCREEN_HEIGHT, -10.0f, 10.0f, 1.0f);
     gSPPerspNormalize((Gfx *) (gDisplayListHead++), 0xFFFF);
     gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(mtx), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_begin);
+    gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
 
     for (i = 0; i < sTextLabelsCount; i++) {
         for (j = 0; j < sTextLabels[i]->length; j++) {
@@ -447,26 +483,19 @@ void render_text_labels(void) {
                 // Beta Key was removed by EU, so glyph slot reused.
                 // This produces a colorful Ü.
                 if (glyphIndex == GLYPH_BETA_KEY) {
-                    add_glyph_texture(GLYPH_U);
-                    render_textrect(sTextLabels[i]->x, sTextLabels[i]->y, j);
-
-                    add_glyph_texture(GLYPH_UMLAUT);
-                    render_textrect(sTextLabels[i]->x, sTextLabels[i]->y + 3, j);
-                } else {
-                    add_glyph_texture(glyphIndex);
-                    render_textrect(sTextLabels[i]->x, sTextLabels[i]->y, j);
+                    render_textrect(sTextLabels[i]->x, sTextLabels[i]->y, j, GLYPH_U);
+                    render_textrect(sTextLabels[i]->x, sTextLabels[i]->y + 3, j, GLYPH_UMLAUT);
+                    continue;
                 }
-#else
-                add_glyph_texture(glyphIndex);
-                render_textrect(sTextLabels[i]->x, sTextLabels[i]->y, j);
 #endif
+                render_textrect(sTextLabels[i]->x, sTextLabels[i]->y, j, glyphIndex);
             }
         }
 
         mem_pool_free(gEffectsMemoryPool, sTextLabels[i]);
     }
 
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_end);
+    gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
 
     sTextLabelsCount = 0;
 }

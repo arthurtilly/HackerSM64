@@ -84,7 +84,7 @@ Gfx *geo_update_layer_transparency(s32 callContext, struct GraphNode *node, UNUS
                 gDPSetAlphaCompare(dlHead++, G_AC_DITHER);
             }
         }
-        gDPSetEnvColor(dlHead++, 255, 255, 255, objectOpacity);
+        gDPSetEnvColor(dlHead++, gCurActorLight[0], gCurActorLight[1], gCurActorLight[2], objectOpacity);
         gSPEndDisplayList(dlHead);
     }
 
@@ -403,6 +403,15 @@ struct Object *spawn_object(struct Object *parent, ModelID32 model, const Behavi
     vec3i_copy(&obj->oMoveAngleVec, &parent->oMoveAngleVec);
     vec3i_copy(&obj->oFaceAngleVec, &parent->oFaceAngleVec);
     return obj;
+}
+
+// Optional spawns may reclaim a particle without entering the required-object allocator's exhaustion loop.
+struct Object *spawn_object_if_available(struct Object *parent, ModelID32 model, const BehaviorScript *behavior) {
+    if (!gFreeObjectList.next) {
+        struct Object *victim = find_unimportant_object();
+        if (!victim || victim == parent || victim == gCurrentObject) return NULL;
+    }
+    return spawn_object(parent, model, behavior);
 }
 
 struct Object *try_to_spawn_object(s16 offsetY, f32 scale, struct Object *parent, ModelID32 model,
@@ -1177,7 +1186,7 @@ static s32 cur_obj_detect_steep_floor(void) {
 s32 cur_obj_resolve_wall_collisions(void) {
     struct SurfaceContact wall;
     if (o->oWallHitboxRadius <= 0.1f
-        || !resolve_actor_wall(o, &o->oPosVec, 10.0f, o->oWallHitboxRadius, 1.0f, &wall)) return FALSE;
+        || !resolve_actor_wall(o, &o->oPosVec, o->oWallHitboxOffset, o->oWallHitboxRadius, 1.0f, &wall)) return FALSE;
     struct Normal n = obj_local_normal(o, wall.normal);
     o->oWallAngle = atan2s(n.z, n.x);
     return abs_angle_diff(o->oWallAngle, o->oMoveAngleYaw) > 0x4000;
@@ -1304,19 +1313,20 @@ void obj_set_gravity_direction(struct Object *obj, const Vec3f down) {
     if (direction[0] == obj->gravityDir[0] && direction[1] == obj->gravityDir[1] && direction[2] == obj->gravityDir[2]) return;
     f32 oldHeight = obj_height(obj, &obj->oPosVec);
     f32 gravityDot = vec3_dot(direction, obj->gravityDir);
-    s32 mario = obj == gMarioObject && gMarioState && gMarioState->marioObj == obj;
+    s32 mario = obj->gravityTurnStep && obj == gMarioObject && gMarioState && gMarioState->marioObj == obj;
+    s32 flip = mario && gravityDot <= COS72 && mario_can_flip_gravity(gMarioState);
     Quat oldFrame = obj->gravityFrame;
-    if (mario && gravityDot < -0.98f) {
-        // Near a half turn the cross product has no reliable axis. Flip end over end.
-        Vec3f up;
-        obj_yaw_direction(obj, heading, gMarioState->faceAngle[1] + 0x4000);
-        Quat flip = { heading[0], heading[1], heading[2], 0.f };
-        vec3_scale_dest(up, obj->gravityDir, -1.f);
-        quat_from_to(&turn, up, direction, heading);
-        quat_mul(&turn, &turn, &flip);
-    } else {
-        obj_yaw_direction(obj, heading, obj->oFaceAngleYaw);
-        quat_from_to(&turn, obj->gravityDir, direction, heading);
+    // At opposite poles Mario can keep his facing by rolling about his front axis.
+    obj_yaw_direction(obj, heading, mario ? gMarioState->faceAngle[1] : obj->oFaceAngleYaw);
+    quat_from_to(&turn, obj->gravityDir, direction, heading);
+    s16 halfStep = obj->gravityTurnStep / 2;
+    if (halfStep && !flip && turn.w < coss(halfStep)) {
+        // Keep the shortest turn's axis, including its fallback for opposite poles.
+        f32 scale = sins(halfStep) / sqrtf(sqr(turn.x) + sqr(turn.y) + sqr(turn.z));
+        turn = (Quat) { turn.x * scale, turn.y * scale, turn.z * scale, coss(halfStep) };
+        quat_rotate_vec3f(direction, &turn, obj->gravityDir);
+        vec3_normalize(direction);
+        gravityDot = vec3_dot(direction, obj->gravityDir);
     }
     quat_mul(&obj->gravityFrame, &turn, &oldFrame);
     quat_normalize(&obj->gravityFrame);
@@ -1324,7 +1334,8 @@ void obj_set_gravity_direction(struct Object *obj, const Vec3f down) {
     COND_BIT(obj->gravityFrame.x != 0 || obj->gravityFrame.y != 0 || obj->gravityFrame.z != 0,
              obj->header.gfx.transformFlags, GRAPH_OBJ_GRAVITY_FRAME);
     f32 height = obj_height(obj, &obj->oPosVec);
-    if (gravityDot <= 0.f || (obj->oFloor && obj_normal_up(obj, obj->oFloor->normal) <= 0.0f)) {
+    s32 lostSupport = flip || gravityDot <= 0.f;
+    if (lostSupport || (obj->oFloor && obj_normal_up(obj, obj->oFloor->normal) <= 0.0f)) {
         set_object_floor(obj, NULL, FLOOR_LOWER_LIMIT);
         obj->oMoveFlags &= ~(OBJ_MOVE_MASK_ON_GROUND | OBJ_MOVE_HIT_WALL);
         obj->platform = NULL;
@@ -1332,8 +1343,8 @@ void obj_set_gravity_direction(struct Object *obj, const Vec3f down) {
         obj->oFloorHeight += height - oldHeight;
     }
     if (mario) {
-        mario_change_gravity(gMarioState, &oldFrame, gravityDot);
-        if (gravityDot <= 0.f) {
+        mario_change_gravity(gMarioState, &oldFrame, flip);
+        if (lostSupport) {
             gMarioState->floor = gMarioState->ceil = NULL;
             gMarioState->hasWall = FALSE;
             gMarioState->peakHeight = height;
@@ -1570,7 +1581,7 @@ void cur_obj_spawn_particles(struct SpawnParticlesInfo *info) {
         numParticles = 0;
     }
 
-    for (i = 0; i < numParticles; i++) {
+    for (i = 0; i < numParticles && gFreeObjectList.next; i++) {
         scale = random_float() * (info->sizeRange * 0.1f) + info->sizeBase * 0.1f;
 
         particle = spawn_object(o, info->model, bhvWhitePuffExplosion);

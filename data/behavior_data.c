@@ -15,6 +15,7 @@
 
 #include "actors/common0.h"
 #include "actors/common1.h"
+#include "actors/galaxy.h"
 #include "actors/group0.h"
 #include "actors/group1.h"
 #include "actors/group2.h"
@@ -53,6 +54,7 @@
 #include "levels/wf/header.h"
 #include "levels/bowser_2/header.h"
 #include "levels/ttm/header.h"
+#include "levels/good_egg/header.h"
 
 #include "make_const_nonconst.h"
 #include "behavior_data.h"
@@ -302,10 +304,11 @@ enum BehaviorCommands {
 #define BEGIN_REPEAT_UNUSED(count) \
     BC_BB(BHV_CMD_BEGIN_REPEAT_UNUSED, count)
 
-// Loads the animations for the object. <field> is always set to oAnimations.
-#define LOAD_ANIMATIONS(field, anims) \
+#define SET_PTR(field, value) \
     BC_BB(BHV_CMD_LOAD_ANIMATIONS, field), \
-    BC_PTR(anims)
+    BC_PTR(value)
+
+#define LOAD_ANIMATIONS(field, anims) SET_PTR(field, anims)
 
 // Begins animation and sets the object's current animation index to the specified value.
 #define ANIMATE(animIndex) \
@@ -879,14 +882,11 @@ const BehaviorScript bhvWarp[] = {
 const BehaviorScript bhvWarpPipe[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    SET_INT(oInteractType, INTERACT_WARP),
-    LOAD_COLLISION_DATA(warp_pipe_seg3_collision_03009AC8),
+    LOAD_COLLISION_DATA(warp_pipe_collision),
     SET_FLOAT(oDrawingDistance, 16000),
-    SET_INT(oIntangibleTimer, 0),
-    SET_HITBOX(50, 20),
-    CALL_NATIVE(load_object_static_model),
+    CALL_NATIVE(bhv_warp_pipe_init),
     BEGIN_LOOP(),
-        CALL_NATIVE(bhv_warp_loop),
+        CALL_NATIVE(bhv_warp_pipe_loop),
     END_LOOP(),
 };
 
@@ -920,8 +920,7 @@ const BehaviorScript bhvSpawnedStarNoLevelExit[] = {
 const BehaviorScript bhvMrIBlueCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
     SET_INT(oInteractType, INTERACT_COIN),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
     SET_FLOAT(oCoinBaseYVel, 20),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
@@ -939,9 +938,8 @@ const BehaviorScript bhvCoinInsideBoo[] = {
     BEGIN(OBJ_LIST_LEVEL),
     SET_HITBOX(76, 14),
     SET_INT(oInteractType, INTERACT_COIN),
-    OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BILLBOARD(),
     CALL_NATIVE(bhv_init_room),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_coin_inside_boo_loop),
@@ -951,8 +949,7 @@ const BehaviorScript bhvCoinInsideBoo[] = {
 
 const BehaviorScript bhvCoinFormationSpawnedCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_coin_formation_spawned_coin_loop),
@@ -974,11 +971,79 @@ const BehaviorScript bhvOneCoin[] = {
     GOTO(bhvYellowCoin + 1),
 };
 
+const BehaviorScript bhvStarBit[] = {
+    BEGIN(OBJ_LIST_LEVEL),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    CALL_NATIVE(bhv_star_bit_init),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_star_bit_loop),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvShootingStar[] = {
+    BEGIN(OBJ_LIST_LEVEL),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    CALL_NATIVE(bhv_shooting_star_init),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_shooting_star_loop),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvStarBitSparkle[] = {
+    BEGIN(OBJ_LIST_UNIMPORTANT),
+    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    BILLBOARD(),
+    SET_INT(oAnimState, 9), // Blue-white frame of the SM64 sparkle.
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_star_bit_sparkle_loop),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvCrystalCage[] = {
+    BEGIN(OBJ_LIST_SURFACE),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    LOAD_COLLISION_DATA(crystal_cage_collision),
+    SET_INTERACT_TYPE(INTERACT_BREAKABLE),
+    SET_INTERACT_SUBTYPE(BREAKABLE_ATTACKS(INT_PUNCH | INT_KICK | INT_TRIP | INT_SLIDE_KICK
+                                         | INT_FAST_ATTACK_OR_SHELL | BREAK_FROM_TWIRL | BREAK_FROM_DIVE)),
+    SET_INT(oIntangibleTimer, 0),
+    CALL_NATIVE(bhv_crystal_cage_init),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_crystal_cage_loop),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvGoodEggCrystalCage[] = {
+    BEGIN(OBJ_LIST_SURFACE),
+    SET_PTR(oCrystalPlacements, good_egg_crystals),
+    GOTO(bhvCrystalCage + 1),
+};
+
+const BehaviorScript bhvCrystalChunk[] = {
+    BEGIN(OBJ_LIST_UNIMPORTANT),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_crystal_chunk_loop),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvGalaxyCoinDrop[] = {
+    BEGIN(OBJ_LIST_LEVEL),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    SET_INTERACT_TYPE(INTERACT_COIN),
+    SET_HITBOX(55, 70),
+    SET_INT(oDamageOrCoinValue, 1),
+    SET_INT(oIntangibleTimer, 15),
+    CALL_NATIVE(bhv_galaxy_coin_init),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_galaxy_coin_loop),
+    END_LOOP(),
+};
+
 const BehaviorScript bhvYellowCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
     // Yellow coin - common:
-    BILLBOARD(),
-    OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_yellow_coin_init),
     BEGIN_LOOP(),
@@ -988,8 +1053,7 @@ const BehaviorScript bhvYellowCoin[] = {
 
 const BehaviorScript bhvTemporaryYellowCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
-    BILLBOARD(),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_yellow_coin_init),
     BEGIN_LOOP(),
@@ -997,28 +1061,9 @@ const BehaviorScript bhvTemporaryYellowCoin[] = {
     END_LOOP(),
 };
 
-const BehaviorScript bhvThreeCoinsSpawn[] = {
-    BEGIN(OBJ_LIST_DEFAULT),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_REPEAT(3),
-        SPAWN_CHILD(/*Model*/ MODEL_YELLOW_COIN, /*Behavior*/ bhvSingleCoinGetsSpawned),
-    END_REPEAT(),
-    DEACTIVATE(),
-};
-
-const BehaviorScript bhvTenCoinsSpawn[] = {
-    BEGIN(OBJ_LIST_DEFAULT),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_REPEAT(10),
-        SPAWN_CHILD(/*Model*/ MODEL_YELLOW_COIN, /*Behavior*/ bhvSingleCoinGetsSpawned),
-    END_REPEAT(),
-    DEACTIVATE(),
-};
-
 const BehaviorScript bhvSingleCoinGetsSpawned[] = {
     BEGIN(OBJ_LIST_LEVEL),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_coin_init),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     BEGIN_LOOP(),
@@ -2609,24 +2654,16 @@ const BehaviorScript bhvBub[] = {
 
 const BehaviorScript bhvExclamationBox[] = {
     BEGIN(OBJ_LIST_SURFACE),
-    OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    LOAD_COLLISION_DATA(exclamation_box_outline_seg8_collision_08025F78),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    LOAD_COLLISION_DATA(question_block_collision),
     SET_FLOAT(oCollisionDistance, 300),
+    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
+    SET_INTERACT_TYPE(INTERACT_BREAKABLE),
+    SET_HITBOX(100, 100),
     SET_HOME(),
     CALL_NATIVE(bhv_init_room),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_exclamation_box_loop),
-    END_LOOP(),
-};
-
-const BehaviorScript bhvRotatingExclamationMark[] = {
-    BEGIN(OBJ_LIST_DEFAULT),
-    OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    SCALE(/*Unused*/ 0, /*Field*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_rotating_exclamation_mark_loop),
-        ADD_INT(oMoveAngleYaw, 0x800),
     END_LOOP(),
 };
 
@@ -2823,8 +2860,7 @@ const BehaviorScript bhvBlueCoinSwitch[] = {
 const BehaviorScript bhvHiddenBlueCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
     SET_INT(oInteractType, INTERACT_COIN),
-    OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(76, 14),
     SET_INT(oDamageOrCoinValue, 5),
     SET_INT(oIntangibleTimer, 0),
@@ -3123,6 +3159,30 @@ const BehaviorScript bhvUnusedFakeStar[] = {
 const BehaviorScript bhvStaticObject[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
+    BREAK(),
+};
+
+const BehaviorScript bhvGalaxyVegetation[] = {
+    BEGIN(OBJ_LIST_VEGETATION),
+    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    BREAK(),
+};
+
+const BehaviorScript bhvPlantHintSparkle[] = {
+    BEGIN(OBJ_LIST_UNIMPORTANT),
+    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    BILLBOARD(),
+    SET_INT(oAnimState, 10), // Centered yellow sparkle.
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_plant_hint_sparkle_loop),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvGoodEggDeadTree[] = {
+    BEGIN(OBJ_LIST_SURFACE),
+    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    LOAD_COLLISION_DATA(good_egg_dead_tree_collision),
+    CALL_NATIVE(load_object_static_model),
     BREAK(),
 };
 
@@ -3474,6 +3534,10 @@ const BehaviorScript bhvInstantActiveWarp[] = {
     BREAK(),
 };
 
+const BehaviorScript bhvGalaxyFlyInWarp[] = {
+    BREAK(),
+};
+
 const BehaviorScript bhvAirborneWarp[] = {
     BREAK(),
 };
@@ -3588,8 +3652,7 @@ const BehaviorScript bhvActSelector[] = {
 
 const BehaviorScript bhvMovingYellowCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(76, 14),
     SET_INT(oInteractType, INTERACT_COIN),
     SET_INT(oIntangibleTimer, 0),
@@ -3604,8 +3667,7 @@ const BehaviorScript bhvMovingYellowCoin[] = {
 
 const BehaviorScript bhvMovingBlueCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -500, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 250),
@@ -3620,8 +3682,7 @@ const BehaviorScript bhvMovingBlueCoin[] = {
 
 const BehaviorScript bhvBlueCoinSliding[] = {
     BEGIN(OBJ_LIST_GENACTOR),
-    OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -300, /*Bounciness*/ -50, /*Drag strength*/ 250, /*Buoyancy*/ 150),
@@ -3636,8 +3697,7 @@ const BehaviorScript bhvBlueCoinSliding[] = {
 
 const BehaviorScript bhvBlueCoinJumping[] = {
     BEGIN(OBJ_LIST_GENACTOR),
-    OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -300, /*Bounciness*/ -50, /*Drag strength*/ 250, /*Buoyancy*/ 150),
@@ -3754,7 +3814,7 @@ const BehaviorScript bhvJetStream[] = {
 const BehaviorScript bhvMessagePanel[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    LOAD_COLLISION_DATA(wooden_signpost_seg3_collision_0302DD80),
+    LOAD_COLLISION_DATA(bill_board_collision),
     SET_INTERACT_TYPE(INTERACT_TEXT),
     SET_INT(oInteractionSubtype, INT_SUBTYPE_SIGN),
     DROP_TO_FLOOR(),
@@ -3810,10 +3870,10 @@ const BehaviorScript bhvCirclingAmp[] = {
 
 const BehaviorScript bhvButterfly[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    LOAD_ANIMATIONS(oAnimations, butterfly_seg3_anims_030056B0),
-    DROP_TO_FLOOR(),
-    SET_FLOAT(oGraphYOffset, 5),
+    OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
+    LOAD_ANIMATIONS(oAnimations, galaxy_butterfly_anims),
+    SET_FLOAT(oDrawingDistance, 5000),
+    SET_HOME(),
     CALL_NATIVE(bhv_butterfly_init),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_butterfly_loop),
@@ -4180,9 +4240,8 @@ const BehaviorScript bhvMoneybag[] = {
 
 const BehaviorScript bhvMoneybagHidden[] = {
     BEGIN(OBJ_LIST_LEVEL),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_FLOAT(oGraphYOffset, 27),
-    BILLBOARD(),
     SET_HITBOX(85, 40),
     SET_INT(oIntangibleTimer, 0),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
@@ -4536,8 +4595,7 @@ const BehaviorScript bhvHiddenRedCoinStar[] = {
 
 const BehaviorScript bhvRedCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
-    OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BILLBOARD(),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     CALL_NATIVE(bhv_init_room),
@@ -5075,14 +5133,73 @@ const BehaviorScript bhvFlyGuy[] = {
 
 const BehaviorScript bhvGoomba[] = {
     BEGIN(OBJ_LIST_PUSHABLE),
-    OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
+    OR_INT(oFlags, (OBJ_FLAG_USE_STRONG_LIGHT | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DROP_TO_FLOOR(),
-    LOAD_ANIMATIONS(oAnimations, goomba_seg8_anims_0801DA4C),
+    LOAD_ANIMATIONS(oAnimations, galaxy_goomba_anims),
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 40, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 0),
     CALL_NATIVE(bhv_goomba_init),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_goomba_update),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvSlingStar[] = {
+    BEGIN(OBJ_LIST_GENACTOR),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    LOAD_ANIMATIONS(oAnimations, sling_star_anims),
+    CALL_NATIVE(bhv_sling_star_init),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_sling_star_update),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvLuma[] = {
+    BEGIN(OBJ_LIST_GENACTOR),
+    OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    LOAD_ANIMATIONS(oAnimations, luma_anims),
+    ANIMATE(LUMA_ANIM_WAIT),
+    SCALE(0, 200),
+    SET_INTERACT_TYPE(INTERACT_TEXT),
+    SET_INT(oInteractionSubtype, INT_SUBTYPE_NPC | INT_SUBTYPE_NPC_NO_PUSH),
+    SET_HITBOX(350 - MARIO_BODY_RADIUS, 0),
+    SET_INT(oIntangibleTimer, 0),
+    SET_PTR(oMarioOverlap, luma_mario_overlap),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_luma_update),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvOctoomba[] = {
+    BEGIN(OBJ_LIST_PUSHABLE),
+    OR_INT(oFlags, OBJ_FLAG_USE_STRONG_LIGHT | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
+    LOAD_ANIMATIONS(oAnimations, octoomba_anims),
+    ANIMATE(OCTOOMBA_ANIM_WAIT),
+    SET_HOME(),
+    SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 60, /*Gravity*/ -600, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 0),
+    SCALE(0, 200),
+    SET_INTERACT_TYPE(INTERACT_BOUNCE_TOP),
+    SET_HITBOX(70, 70),
+    SET_INT(oDamageOrCoinValue, 1),
+    SET_INT(oHealth, 0),
+    SET_INT(oNumLootCoins, 1),
+    SET_INT(oIntangibleTimer, 0),
+    CALL_NATIVE(bhv_octoomba_init),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_octoomba_update),
+    END_LOOP(),
+};
+
+const BehaviorScript bhvOctoombaHeadbutt[] = {
+    BEGIN(OBJ_LIST_DESTRUCTIVE),
+    OR_INT(oFlags, OBJ_FLAG_COMPUTE_DIST_TO_MARIO),
+    SET_INTERACT_TYPE(INTERACT_DAMAGE),
+    SET_INT(oInteractionSubtype, INT_SUBTYPE_BIG_KNOCKBACK | INT_SUBTYPE_PARENT_HITBOX),
+    SET_HITBOX(80, 0),
+    SET_INT(oDamageOrCoinValue, 1),
+    SET_INT(oIntangibleTimer, 0),
+    BEGIN_LOOP(),
+        CALL_NATIVE(bhv_octoomba_headbutt_update),
     END_LOOP(),
 };
 
@@ -5099,6 +5216,7 @@ const BehaviorScript bhvGoombaTripletSpawner[] = {
 const BehaviorScript bhvFloomba[] = {
     BEGIN(OBJ_LIST_PUSHABLE),
     SET_INT(oIsFloomba, TRUE),
+    SET_MODEL(MODEL_FLOOMBA),
     GOTO(bhvGoomba + 1),
 };
 
@@ -5977,8 +6095,8 @@ const BehaviorScript bhvRedCoinStarMarker[] = {
 const BehaviorScript bhvTripletButterfly[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    LOAD_ANIMATIONS(oAnimations, butterfly_seg3_anims_030056B0),
-    ANIMATE(BUTTERFLY_ANIM_FLYING),
+    LOAD_ANIMATIONS(oAnimations, galaxy_butterfly_anims),
+    ANIMATE(GALAXY_BUTTERFLY_ANIM_FLIGHT),
     HIDE(),
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 0, /*Gravity*/ 0, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 200),

@@ -1,0 +1,7 @@
+extern const GeoLayout crystal_cage_broken_geo[];
+extern u8 crystal_cage_broken_fracture_i4_i4[];
+extern Vtx crystal_cage_broken_crystal_cage_broken_mesh_layer_1_vtx_0[125];
+extern Gfx crystal_cage_broken_crystal_cage_broken_mesh_layer_1_tri_0[];
+extern Gfx mat_crystal_cage_broken_Crystal_fracture_layer1[];
+extern Gfx mat_revert_crystal_cage_broken_Crystal_fracture_layer1[];
+extern Gfx crystal_cage_broken_crystal_cage_broken_mesh_layer_1_with_revert[];

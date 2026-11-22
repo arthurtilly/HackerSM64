@@ -2,6 +2,7 @@
 
 #include "sm64.h"
 #include "area.h"
+#include "behavior_actions.h"
 #include "behavior_data.h"
 #include "camera.h"
 #include "debug.h"
@@ -147,6 +148,7 @@ s8 sObjectListUpdateOrder[] = { OBJ_LIST_SPAWNER,
                                 OBJ_LIST_DESTRUCTIVE,
                                 OBJ_LIST_LEVEL,
                                 OBJ_LIST_DEFAULT,
+                                OBJ_LIST_VEGETATION,
                                 OBJ_LIST_UNIMPORTANT,
                                 -1 };
 
@@ -329,17 +331,11 @@ s32 update_objects_during_time_stop(struct ObjectNode *objList, struct ObjectNod
  * Update every object in the given list. Return the total number of objects in
  * the list.
  */
-s32 update_objects_in_list(struct ObjectNode *objList) {
-    s32 count;
-    struct ObjectNode *firstObj = objList->next;
-
-    if (!(gTimeStopState & TIME_STOP_ACTIVE)) {
-        count = update_objects_starting_at(objList, firstObj);
-    } else {
-        count = update_objects_during_time_stop(objList, firstObj);
-    }
-
-    return count;
+static s32 update_objects_in_list(enum ObjectList listIndex) {
+    struct ObjectNode *list = &gObjectLists[listIndex];
+    if (gTimeStopState & TIME_STOP_ACTIVE) return update_objects_during_time_stop(list, list->next);
+    if (listIndex == OBJ_LIST_VEGETATION) return update_galaxy_vegetation(list);
+    return update_objects_starting_at(list, list->next);
 }
 
 /**
@@ -474,13 +470,13 @@ void clear_objects(void) {
  */
 void update_terrain_objects(void) {
     PROFILER_GET_SNAPSHOT_TYPE(PROFILER_DELTA_COLLISION);
-    gObjectCounter = update_objects_in_list(&gObjectLists[OBJ_LIST_SPAWNER]);
+    gObjectCounter = update_objects_in_list(OBJ_LIST_SPAWNER);
     profiler_update(PROFILER_TIME_SPAWNER, profiler_get_delta(PROFILER_DELTA_COLLISION) - first);
 
 #ifdef PUPPYPRINT_DEBUG
     first = profiler_get_delta(PROFILER_DELTA_COLLISION);
 #endif
-    gObjectCounter += update_objects_in_list(&gObjectLists[OBJ_LIST_SURFACE]);
+    gObjectCounter += update_objects_in_list(OBJ_LIST_SURFACE);
     profiler_update(PROFILER_TIME_DYNAMIC, profiler_get_delta(PROFILER_DELTA_COLLISION) - first);
 }
 
@@ -497,7 +493,7 @@ void update_non_terrain_objects(void) {
         if (listIndex == OBJ_LIST_PLAYER) {
             profiler_update(PROFILER_TIME_BEHAVIOR_BEFORE_MARIO, profiler_get_delta(PROFILER_DELTA_COLLISION) - first);
         }
-        gObjectCounter += update_objects_in_list(&gObjectLists[listIndex]);
+        gObjectCounter += update_objects_in_list(listIndex);
         if (listIndex == OBJ_LIST_PLAYER) {
             profiler_update(PROFILER_TIME_MARIO, profiler_get_delta(PROFILER_DELTA_COLLISION) - first);
         }

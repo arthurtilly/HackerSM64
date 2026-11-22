@@ -37,6 +37,8 @@ enum ShadowType {
     SHADOW_SQUARE_SCALABLE  = SHADOW_SQUARE,
     SHADOW_SQUARE_TOGGLABLE = SHADOW_SQUARE,
 #endif
+    SHADOW_CIRCLE_FIXED = 8, // Galaxy volume shadows keep their footprint as the caster rises.
+    SHADOW_SQUARE_FIXED_SIZE = 9, // Authored world size, independent of the animated joint scale.
     /**
      * This defines an offset after which rectangular shadows with custom
      * widths and heights can be defined.
@@ -47,6 +49,7 @@ enum ShadowType {
 };
 
 struct GraphNodeShadow;
+s32 project_shadow(const struct Object *obj, Vec3f pos, Vec3f normal, f32 range, f32 *distance);
 
 // Project pos along gravity and build the shadow's world transform and display list.
 Gfx *create_shadow(const struct Object *obj, const struct GraphNodeShadow *node, Vec3f pos, Mat4 transform);

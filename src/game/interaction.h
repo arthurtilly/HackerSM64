@@ -38,7 +38,7 @@ enum ObjInteractTypes {
     INTERACT_SNUFIT_BULLET        = /* 0x10000000 */ (1 << 28),
     INTERACT_SHOCK                = /* 0x20000000 */ (1 << 29),
     INTERACT_IGLOO_BARRIER        = /* 0x40000000 */ (1 << 30),
-    INTERACT_UNKNOWN_31           = /* 0x80000000 */ (1 << 31),
+    INTERACT_SPRING               = /* 0x80000000 */ (1u << 31),
 
     INTERACT_MASK_NO_OBJ_COLLISIONS = (INTERACT_COIN | INTERACT_CAP | INTERACT_STRONG_WIND | INTERACT_STAR_OR_KEY | INTERACT_WARP | INTERACT_WATER_RING | INTERACT_FLAME)
 };
@@ -58,13 +58,17 @@ enum InteractSubtypes {
     // INTERACT_DOOR
     INT_SUBTYPE_STAR_DOOR           = /* 0x00000020 */ (1 <<  5),
     // INTERACT_BOUNCE_TOP
+    INT_SUBTYPE_PUSH_ONLY           = (1 << 0), // Passive body contact still allows Mario to attack.
     INT_SUBTYPE_TWIRL_BOUNCE        = /* 0x00000080 */ (1 <<  7),
+    // INTERACT_DAMAGE
+    INT_SUBTYPE_PARENT_HITBOX       = (1 << 4), // A hit on the enemy cancels its simultaneous attack.
     // INTERACT_STAR_OR_KEY
     INT_SUBTYPE_NO_EXIT             = /* 0x00000400 */ (1 << 10),
     INT_SUBTYPE_GRAND_STAR          = /* 0x00000800 */ (1 << 11),
     // INTERACT_TEXT
     INT_SUBTYPE_SIGN                = /* 0x00001000 */ (1 << 12),
     INT_SUBTYPE_NPC                 = /* 0x00004000 */ (1 << 14),
+    INT_SUBTYPE_NPC_NO_PUSH         = (1 << 0), // The hitbox measures speaking distance.
     // INTERACT_CLAM_OR_BUBBA
     INT_SUBTYPE_EATS_MARIO          = /* 0x00002000 */ (1 << 13),
     
@@ -124,7 +128,16 @@ enum Interactions {
     INT_ATTACK_NOT_WEAK_FROM_ABOVE = (INT_GROUND_POUND_OR_TWIRL | INT_PUNCH | INT_KICK | INT_TRIP |                                                                  INT_HIT_FROM_BELOW),
 };
 
+// Breakables can accept twirls separately from ground pounds and dives at any speed.
+enum BreakableAttacks {
+    BREAK_FROM_TWIRL = (1 << 8),
+    BREAK_FROM_DIVE  = (1 << 9),
+};
+#define BREAKABLE_ATTACKS(mask) ((u32)(mask) << 16)
+
 s16 mario_obj_angle_to_object(struct MarioState *m, struct Object *obj);
+u32 attack_object(struct Object *obj, s32 interaction);
+void hit_object_from_below(struct MarioState *m, struct Object *obj);
 void mario_stop_riding_object(struct MarioState *m);
 void mario_grab_used_object(struct MarioState *m);
 void mario_drop_held_object(struct MarioState *m);

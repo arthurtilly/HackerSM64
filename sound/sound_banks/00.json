@@ -39,7 +39,30 @@
             "release_rate": 208,
             "envelope": "envelope0",
             "sound": "05_heavy_landing"
-        }
+        },
+        "galaxy_leaves_swing": {
+            "release_rate": 48,
+            "envelope": "envelope0",
+            "sound": "06_galaxy_leaves_swing"
+        },
+        "star_bit_burst":       { "release_rate": 208, "envelope": "envelope0", "sound": "07_star_bit_burst" },
+        "star_bit_hit":         { "release_rate": 208, "envelope": "envelope0", "sound": "09_star_bit_hit" },
+        "star_bit_break":       { "release_rate": 208, "envelope": "envelope0", "sound": "11_star_bit_break" },
+        "star_bit_fly":         { "release_rate": 208, "envelope": "envelope0", "sound": "13_star_bit_fly" },
+        "star_bit_get":         { "release_rate": 208, "envelope": "envelope0", "sound": "15_star_bit_get" },
+        "goomba_find":          { "release_rate": 208, "envelope": "envelope0", "sound": "16_goomba_find" },
+        "goomba_dash":          { "release_rate": 208, "envelope": "envelope0", "sound": "17_goomba_dash" },
+        "goomba_crash":         { "release_rate": 208, "envelope": "envelope0", "sound": "18_goomba_crash" },
+        "goomba_death":         { "release_rate": 208, "envelope": "envelope0", "sound": "19_goomba_death" },
+        "coin_get":             { "release_rate": 208, "envelope": "envelope0", "sound": "20_coin_get" },
+        "coin_bounce":          { "release_rate": 208, "envelope": "envelope0", "sound": "21_coin_bounce" },
+        "coin_appear":          { "release_rate": 208, "envelope": "envelope0", "sound": "22_coin_appear" },
+        "red_coin_get":         { "release_rate": 208, "envelope": "envelope0", "sound": "23_red_coin_get" },
+        "crystal_cage_break":   { "release_rate": 208, "envelope": "envelope0", "sound": "24_crystal_cage_break" },
+        "pipe_warp":            { "release_rate": 208, "envelope": "envelope0", "sound": "25_pipe_warp" },
+        "sling_appear":         { "release_rate": 208, "envelope": "envelope0", "sound": "26_sling_star_appear" },
+        "sling_launch":         { "release_rate": 208, "envelope": "envelope0", "sound": "27_sling_star_launch" },
+        "fly_in_wind":          { "release_rate": 100, "envelope": "envelope0", "sound": "28_fly_in_wind" }
     },
     "instrument_list": [
         "inst0",
@@ -47,6 +70,11 @@
         "inst2",
         "inst3",
         "inst4",
-        "inst5"
+        "inst5",
+        "galaxy_leaves_swing",
+        "star_bit_burst", "star_bit_hit", "star_bit_break", "star_bit_fly", "star_bit_get",
+        "goomba_find", "goomba_dash", "goomba_crash", "goomba_death",
+        "coin_get", "coin_bounce", "coin_appear", "red_coin_get", "crystal_cage_break", "pipe_warp",
+        "sling_appear", "sling_launch", "fly_in_wind"
     ]
 }

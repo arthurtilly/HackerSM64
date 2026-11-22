@@ -39,6 +39,14 @@
 
 // Level model IDs
 
+// good_egg
+#define MODEL_GALAXY_CUT_BUSH                  0x35
+#define MODEL_GALAXY_FLOWER                    0x36
+#define MODEL_GALAXY_FLOWER_BLUE               0x37
+#define MODEL_GOOD_EGG_DEAD_TREE               0x38
+#define MODEL_GOOD_EGG_GREEN_PIPE              0x39
+#define MODEL_GOOD_EGG_ORANGE_PIPE             0x3A
+
 // bbh
 #define MODEL_BBH_STAIRCASE_STEP               0x35        // geo_bbh_0005B0
 #define MODEL_BBH_TILTING_FLOOR_PLATFORM       0x36        // geo_bbh_0005C8
@@ -410,15 +418,13 @@
 #define MODEL_TRANSPARENT_STAR            0x79        // transparent_star_geo
 #define MODEL_STAR                        0x7A        // star_geo
 #define MODEL_TTM_SLIDE_EXIT_PODIUM       0x7B        // ttm_geo_000DF4
-#define MODEL_WOODEN_SIGNPOST             0x7C        // wooden_signpost_geo
+#define MODEL_WOODEN_SIGNPOST             0x7C        // bill_board_geo
 // find me
 #define MODEL_CANNON_BARREL               0x7F        // cannon_barrel_geo
 #define MODEL_CANNON_BASE                 0x80        // cannon_base_geo
 #define MODEL_BREAKABLE_BOX               0x81        // breakable_box_geo
 #define MODEL_BREAKABLE_BOX_NO_SHADOW     0x82        // breakable_box_no_shadow_geo
 #define MODEL_BREAKABLE_BOX_SMALL MODEL_BREAKABLE_BOX_NO_SHADOW // backwards compatibility
-#define MODEL_EXCLAMATION_BOX_OUTLINE     0x83        // exclamation_box_outline_geo
-#define MODEL_EXCLAMATION_POINT           0x84        // exclamation_point_seg8_dl_08025F08
 #define MODEL_MARIOS_WINGED_METAL_CAP     0x85        // marios_winged_metal_cap_geo
 #define MODEL_MARIOS_METAL_CAP            0x86        // marios_metal_cap_geo
 #define MODEL_MARIOS_WING_CAP             0x87        // marios_wing_cap_geo
@@ -477,11 +483,11 @@
 // find me
 #define MODEL_KOOPA_SHELL                 0xBE        // koopa_shell_geo
 #define MODEL_KOOPA_WITHOUT_SHELL         0xBF        // koopa_without_shell_geo
-#define MODEL_GOOMBA                      0xC0        // goomba_geo
+#define MODEL_GOOMBA                      0xC0        // galaxy_goomba_geo
 #define MODEL_SEAWEED                     0xC1        // seaweed_geo
 #define MODEL_AMP                         0xC2        // dAmpGeo
 #define MODEL_BOBOMB_BUDDY                0xC3        // bobomb_buddy_geo
-// find me
+#define MODEL_FLOOMBA                     0xC4        // floomba_geo
 // find me
 // find me
 #define MODEL_SSL_TOX_BOX                 0xC7        // ssl_geo_000630
@@ -516,6 +522,15 @@
 #define MODEL_SILVER_COIN                 0xE2        // silver_coin_geo
 #define MODEL_SILVER_COIN_NO_SHADOW       0xE3        // silver_coin_no_shadow_geo
 #endif
+
+#define MODEL_STAR_BIT                    0xE4
+#define MODEL_OCTOOMBA                    0xE5
+#define MODEL_LUMA                        0xE6
+#define MODEL_CRYSTAL_CAGE                0xE7
+#define MODEL_CRYSTAL_CAGE_BROKEN         0xE8
+#define MODEL_CRYSTAL_CAGE_CHUNK          0xE9
+#define MODEL_SLING_STAR                  0xEA
+#define MODEL_SHOOTING_STAR               0xEB
 
 // Menu models
 #define MODEL_MAIN_MENU_MARIO_SAVE_BUTTON         0x03        // main_menu_geo_0001D0

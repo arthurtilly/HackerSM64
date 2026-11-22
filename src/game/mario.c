@@ -29,6 +29,7 @@
 #include "object_fields.h"
 #include "object_helpers.h"
 #include "object_list_processor.h"
+#include "platform_displacement.h"
 #include "print.h"
 #include "puppyprint.h"
 #include "save_file.h"
@@ -368,45 +369,34 @@ void mario_set_forward_vel(struct MarioState *m, f32 forwardVel) {
     m->vel[2] = m->slideVelZ = coss(m->faceAngle[1]) * forwardVel;
 }
 
-void mario_change_gravity(struct MarioState *m, const Quat *oldFrame, f32 gravityDot) {
+enum { GRAVITY_TURN_TICKS = 15 };
+
+s32 mario_can_flip_gravity(const struct MarioState *m) {
     u32 group = m->action & ACT_GROUP_MASK;
-    s32 sharpTurn = gravityDot < COS20;
-    s32 aimAlongVelocity = m->action == ACT_FLYING || m->action == ACT_SHOT_FROM_CANNON;
+    return (m->action & ACT_FLAG_AIR)
+        || (m->action && m->floor && (group == ACT_GROUP_MOVING || group == ACT_GROUP_STATIONARY));
+}
+
+void mario_change_gravity(struct MarioState *m, const Quat *oldFrame, s32 flip) {
+    s32 aimAlongVelocity = m->action == ACT_FLYING || m->action == ACT_SHOT_FROM_CANNON
+                        || m->action == ACT_SLING_STAR_LAUNCH;
     Vec3f velocity;
     if (m->action & ACT_FLAG_AIR) {
-        if (sharpTurn && !m->gravityTurnBraked && !aimAlongVelocity) {
-            f32 turnDot = gravityDot;
-            if (m->gravityTurnFrames) {
-                Vec3f up;
-                quat_rotate_vec3f(up, &m->drawGravity, gVec3fY);
-                turnDot = MIN(turnDot, -vec3_dot(up, m->marioObj->gravityDir));
-            }
-            // Galaxy drops the old vertical speed and halves the tangent once on a sharp handoff.
-            if (turnDot < COS72) {
-                m->vel[1] = 0.f;
-                vec3_scale(m->vel, 0.5f);
-                m->gravityTurnBraked = TRUE;
-            }
+        if (flip && !aimAlongVelocity) {
+            m->vel[1] = 0.f;
+            vec3_scale(m->vel, 0.5f);
         }
         quat_rotate_vec3f(velocity, oldFrame, m->vel);
-    } else if (m->action && m->floor && gravityDot <= 0.f
-               && (group == ACT_GROUP_MOVING || group == ACT_GROUP_STATIONARY)) {
-        // Carry the last grounded step, including its slope, when Mario loses his support.
-        vec3_diff(velocity, m->pos, m->prevPos);
+    } else if (flip) {
+        take_mario_platform_velocity(velocity);
+        u32 fall = m->heldObj ? ACT_HOLD_FREEFALL : ACT_FREEFALL;
+        if (m->action & ACT_FLAG_RIDING_SHELL) fall = ACT_RIDING_SHELL_FALL;
+        set_mario_action(m, fall, 0);
     } else {
         return;
     }
-    obj_world_to_local(m->marioObj, velocity, velocity);
-    if (m->action == ACT_LONG_JUMP && !sharpTurn && !m->gravityTurnFrames) {
-        f32 lift = velocity[1] - m->vel[1];
-        if (lift > 0.f) {
-            // Follow the curve when forward momentum starts pointing away from the planet.
-            // The bend can add at most one unit of lift per frame. Long-jump gravity pulls down by two.
-            f32 t = 1.f / (1.f + lift);
-            for (s32 i = 0; i < 3; i++) velocity[i] = lerpf(m->vel[i], velocity[i], t);
-        }
-    }
-    vec3_copy(m->vel, velocity);
+    obj_world_to_local(m->marioObj, m->vel, velocity);
+    if (m->action == ACT_LONG_JUMP) m->actionArg = ACT_ARG_LONG_JUMP_CURVED;
     m->slideVelX = m->vel[0];
     m->slideVelZ = m->vel[2];
     if (aimAlongVelocity) {
@@ -418,32 +408,77 @@ void mario_change_gravity(struct MarioState *m, const Quat *oldFrame, f32 gravit
         m->forwardVel = m->vel[0] * sins(m->faceAngle[1]) + m->vel[2] * coss(m->faceAngle[1]);
     }
 
-    if (sharpTurn) {
+    if (flip) {
         m->flags &= ~MARIO_JUMPING;
-        if (!m->gravityTurnFrames) {
+        if (!m->gravityTurnActive) {
             m->drawGravity = *oldFrame;
             quat_rotate_vec3f(m->drawCenter, oldFrame, gVec3fY);
         }
-        m->gravityTurnFrames = 8;
+        Vec3f head;
+        quat_rotate_vec3f(head, &m->drawGravity, gVec3fY);
+        m->gravityPivotUp = -vec3_dot(head, m->marioObj->gravityDir);
+        m->gravityTurnTicks = GRAVITY_TURN_TICKS;
+        m->gravityTurnActive = TRUE;
+        m->gravityFlipFrame = m->heldObj ? -1 : 0;
     }
 }
 
-static void update_mario_gravity_turn(struct MarioState *m) {
+// One Wii tick of spherical head rotation, carried through Mario's full orientation.
+static s32 turn_mario_upright(Quat *draw, const Quat *target, f32 upDot, f32 remaining) {
+    f32 cosine = absf(draw->x * target->x + draw->y * target->y + draw->z * target->z + draw->w * target->w);
+    s16 halfAngle = atan2s(cosine, sqrtf(MAX(0.f, 1.f - sqr(cosine))));
+    f32 rate = upDot < 0.f ? lerpf(0.5f, 0.1f, remaining) : (upDot < 0.99f ? 0.1f : 0.01f);
+    // At opposite poles Galaxy takes the first step about the fallback axis, in radians.
+    s16 step = upDot <= -0.999999f ? radians_to_angle(rate * 0.5f) : (s16)(halfAngle * rate);
+    step = MAX(step, radians_to_angle(0.005f)); // Resolve the last 0.01 radians at N64 precision.
+    if (step >= halfAngle) {
+        *draw = *target;
+        return TRUE;
+    }
+    f32 a = sins(halfAngle - step), b = sins(step);
+    quat_nlerp(draw, draw, target, b / (a + b));
+    return FALSE;
+}
+
+static void advance_mario_gravity_turn(struct MarioState *m) {
+    struct Object *obj = m->marioObj;
+    s32 airborne = m->action & ACT_FLAG_AIR;
+    s32 canPivot = airborne && m->action != ACT_FLYING && m->action != ACT_SHOT_FROM_CANNON
+                   && (!m->floor || obj_height(obj, m->pos) - m->floorHeight > 160.f);
+    Vec3f up, head;
+    vec3_scale_dest(up, obj->gravityDir, -1.f);
+    quat_rotate_vec3f(head, &m->drawGravity, gVec3fY);
+    s32 aligned;
+    for (s32 i = 0; i < 2; i++) {
+        f32 headUp = vec3_dot(head, up);
+        if (m->gravityTurnTicks) {
+            if (canPivot) {
+                m->gravityTurnLift += 80.f * (m->gravityPivotUp - headUp);
+                m->gravityPivotUp = headUp;
+            }
+            m->gravityTurnTicks--;
+        }
+        f32 remaining = (f32)m->gravityTurnTicks / GRAVITY_TURN_TICKS;
+        aligned = turn_mario_upright(&m->drawGravity, &obj->gravityFrame, headUp, remaining);
+        quat_rotate_vec3f(head, &m->drawGravity, gVec3fY);
+        f32 t = (airborne ? 0.1f : 1.f) * (1.f - remaining);
+        for (s32 j = 0; j < 3; j++) m->drawCenter[j] = lerpf(m->drawCenter[j], up[j], t);
+    }
+    Vec3f offset;
+    vec3_diff(offset, m->drawCenter, up);
+    if (!m->gravityTurnTicks && aligned && vec3_sumsq(offset) < sqr(1.f / 70.f)) m->gravityTurnActive = FALSE;
+}
+
+static void draw_mario_gravity_turn(struct MarioState *m) {
     struct Object *obj = m->marioObj;
     const Quat *frame = &obj->gravityFrame;
     Quat pose;
-    f32 t = 1.f / m->gravityTurnFrames;
-    quat_nlerp(&m->drawGravity, &m->drawGravity, frame, t);
-    if (--m->gravityTurnFrames == 0) {
-        m->gravityTurnBraked = FALSE;
-        return;
-    }
     // Move the body center between its two poses. The feet swing around that center.
     Vec3f drawUp;
     quat_rotate_vec3f(drawUp, &m->drawGravity, gVec3fY);
+    f32 height = (m->action & ACT_FLAG_SHORT_HITBOX) ? 50.f : 70.f;
     for (s32 i = 0; i < 3; i++) {
-        m->drawCenter[i] = lerpf(m->drawCenter[i], -obj->gravityDir[i], t);
-        obj->header.gfx.pos[i] += MARIO_BODY_RADIUS * (m->drawCenter[i] - drawUp[i]);
+        obj->header.gfx.pos[i] += height * (m->drawCenter[i] - drawUp[i]);
     }
     if (obj->header.gfx.rotation != NULL) {
         Quat inverse = { -frame->x, -frame->y, -frame->z, frame->w };
@@ -473,6 +508,7 @@ s32 mario_get_floor_class(struct MarioState *m) {
     if (m->floor != NULL) {
         switch (m->floorType) {
             case SURFACE_NOT_SLIPPERY:
+            case SURFACE_WARP_PIPE:
             case SURFACE_HARD_NOT_SLIPPERY:
             case SURFACE_SWITCH:
                 floorClass = SURFACE_CLASS_NOT_SLIPPERY;
@@ -552,6 +588,7 @@ u32 mario_get_terrain_sound_addend(struct MarioState *m) {
                     break;
 
                 case SURFACE_NOT_SLIPPERY:
+                case SURFACE_WARP_PIPE:
                 case SURFACE_HARD:
                 case SURFACE_HARD_NOT_SLIPPERY:
                 case SURFACE_SWITCH:
@@ -663,7 +700,7 @@ s32 mario_floor_is_steep(struct MarioState *m) {
         return TRUE;
 
 #ifdef JUMP_KICK_FIX
-    if (m->floorType == SURFACE_NOT_SLIPPERY) {
+    if (m->floorType == SURFACE_NOT_SLIPPERY || m->floorType == SURFACE_WARP_PIPE) {
         return FALSE;
     }
 #endif
@@ -992,6 +1029,7 @@ u32 set_mario_action(struct MarioState *m, u32 action, u32 actionArg) {
     }
 
     // Initialize the action information.
+    m->gravityFlipFrame = -1;
     m->prevAction = m->action;
     m->action = action;
     m->actionArg = actionArg;
@@ -1088,11 +1126,16 @@ s32 drop_and_set_mario_action(struct MarioState *m, u32 action, u32 actionArg) {
     return set_mario_action(m, action, actionArg);
 }
 
-/**
- * Increment Mario's hurt counter and set a new action.
- */
-s32 hurt_and_set_mario_action(struct MarioState *m, u32 action, u32 actionArg, s16 hurtCounter) {
-    m->hurtCounter = hurtCounter;
+s32 mario_take_hit(struct MarioState *m) {
+    if (m->health < 0x100 || m->hurtCounter != 0) return FALSE;
+
+    m->health = MAX(m->health - 0x100, 0xFF);
+    m->hurtCounter = 4;
+    return TRUE;
+}
+
+s32 hurt_and_set_mario_action(struct MarioState *m, u32 action, u32 actionArg) {
+    mario_take_hit(m);
 
     return set_mario_action(m, action, actionArg);
 }
@@ -1407,52 +1450,46 @@ void set_submerged_cam_preset_and_spawn_bubbles(struct MarioState *m) {
  * Both increments and decrements Mario's HP.
  */
 void update_mario_health(struct MarioState *m) {
-    s32 terrainIsSnow;
-
     if (m->health >= 0x100) {
-        // When already healing or hurting Mario, Mario's HP is not changed any more here.
-        if (((u32) m->healCounter | (u32) m->hurtCounter) == 0) {
-            if ((m->input & INPUT_IN_POISON_GAS) && !(m->action & ACT_FLAG_INTANGIBLE)) {
-                if (!(m->flags & MARIO_METAL_CAP) && !gDebugLevelSelect) {
-                    m->health -= 4;
-                }
-            } else {
-                if ((m->action & ACT_FLAG_SWIMMING) && !(m->action & ACT_FLAG_INTANGIBLE)) {
-                    terrainIsSnow = (m->area->terrainType & TERRAIN_MASK) == TERRAIN_SNOW;
+        s32 exposure = 0;
+        if (!(m->action & ACT_FLAG_INTANGIBLE)) {
+            if (m->input & INPUT_IN_POISON_GAS) {
+                if (!(m->flags & MARIO_METAL_CAP) && !gDebugLevelSelect) exposure = 4;
+            } else if (m->action & ACT_FLAG_SWIMMING) {
+                s32 cold = (m->area->terrainType & TERRAIN_MASK) == TERRAIN_SNOW;
+                s32 submerged = m->pos[1] < m->waterLevel - 140;
 #ifdef BREATH_METER
-                    // when in snow terrains lose 3 health.
-                    if ((m->pos[1] < (m->waterLevel - 140)) && terrainIsSnow) {
-                        m->health -= 3;
-                    }
+                if (submerged && cold) exposure = 3;
 #else
-                    // When Mario is near the water surface, recover health (unless in snow),
-                    // when in snow terrains lose 3 health.
-                    // If using the debug level select, do not lose any HP to water.
-                    if ((m->pos[1] >= (m->waterLevel - 140)) && !terrainIsSnow) {
-                        m->health += 0x1A;
-                    } else if (!gDebugLevelSelect) {
-                        m->health -= (terrainIsSnow ? 3 : 1);
-                    }
-#endif
+                if (!submerged && !cold) {
+                    m->health += 0x1A;
+                } else if (!gDebugLevelSelect) {
+                    exposure = cold ? 3 : 1;
                 }
+#endif
             }
         }
+        if (exposure == 0) {
+            m->hazardExposure = 0;
+        } else if (m->hurtCounter == 0 && m->healCounter == 0) {
+            exposure += m->hazardExposure;
+            if (exposure >= 0x100) mario_take_hit(m);
+            m->hazardExposure = (u8) exposure;
+        }
 
-        if (m->healCounter > 0) {
+        if (m->healCounter > 0 && m->health >= 0x100) {
             m->health += 0x40;
             m->healCounter--;
         }
-        if (m->hurtCounter > 0) {
-            m->health -= 0x40;
-            m->hurtCounter--;
+        if (m->hurtCounter > 0) m->hurtCounter--;
+        if (m->health >= MARIO_MAX_HEALTH) {
+            m->health = MARIO_MAX_HEALTH;
+            m->healCounter = 0;
         }
-
-        if (m->health > 0x880) m->health = 0x880;
-        if (m->health < 0x100) m->health = 0xFF;
 
 #ifndef BREATH_METER
         // Play a noise to alert the player when Mario is close to drowning.
-        if (((m->action & ACT_GROUP_MASK) == ACT_GROUP_SUBMERGED) && (m->health < 0x300)) {
+        if (((m->action & ACT_GROUP_MASK) == ACT_GROUP_SUBMERGED) && (m->health < 0x200)) {
             play_sound(SOUND_MOVING_ALMOST_DROWNING, gGlobalSoundSource);
 #ifdef ENABLE_RUMBLE
             if (gRumblePakTimer == 0) {
@@ -1471,7 +1508,8 @@ void update_mario_health(struct MarioState *m) {
 
 #ifdef BREATH_METER
 void update_mario_breath(struct MarioState *m) {
-    if (m->breath >= 0x100 && m->health >= 0x100) {
+    s16 previousBreath = m->breath;
+    if (m->health >= 0x100) {
         if (m->pos[1] < (m->waterLevel - 140) && !(m->flags & MARIO_METAL_CAP) && !(m->action & ACT_FLAG_INTANGIBLE)) {
             m->breath--;
             if (m->breath < 0x300) {
@@ -1496,10 +1534,9 @@ void update_mario_breath(struct MarioState *m) {
             m->breathCounter--;
         }
         if (m->breath > 0x880) m->breath = 0x880;
-        if (m->breath < 0x100) {
-            // If breath is "zero", set health to "zero"
-            m->breath =  0xFF;
-            m->health =  0xFF;
+        if ((previousBreath >= 0x100 && m->breath < 0x100) || m->breath <= 0) {
+            mario_take_hit(m);
+            m->breath = 0xFF;
         }
     }
 }
@@ -1721,6 +1758,14 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
 #endif
 
         gMarioState->marioObj->header.gfx.node.flags &= ~GRAPH_RENDER_INVISIBLE;
+        // The entrance rail can start outside the playable collision grid.
+        if (gMarioState->action == ACT_GALAXY_FLY_IN) {
+            mario_reset_bodystate(gMarioState);
+            update_galaxy_fly_in(gMarioState);
+            mario_update_hitbox_and_cap_model(gMarioState);
+            update_mario_info_for_cam(gMarioState);
+            return ACTIVE_PARTICLE_NONE;
+        }
         if (is_outside_level_bounds(gMarioState->pos[0], gMarioState->pos[2])
             || gMarioState->pos[1] < FLOOR_LOWER_LIMIT || gMarioState->pos[1] > CELL_HEIGHT_LIMIT) {
             level_trigger_warp(gMarioState, WARP_OP_DEATH);
@@ -1728,6 +1773,8 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
         }
         mario_reset_bodystate(gMarioState);
         update_mario_inputs(gMarioState);
+        gMarioState->gravityTurnLift = 0.f;
+        if (gMarioState->gravityTurnActive) advance_mario_gravity_turn(gMarioState);
 
         mario_handle_special_floors(gMarioState);
         mario_process_interactions(gMarioState);
@@ -1759,7 +1806,7 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
 
         sink_mario_in_quicksand(gMarioState);
         squish_mario_model(gMarioState);
-        if (gMarioState->gravityTurnFrames) update_mario_gravity_turn(gMarioState);
+        if (gMarioState->gravityTurnActive) draw_mario_gravity_turn(gMarioState);
         set_submerged_cam_preset_and_spawn_bubbles(gMarioState);
         update_mario_health(gMarioState);
 #ifdef BREATH_METER
@@ -1797,8 +1844,10 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
 void init_mario(void) {
     gMarioState->action = ACT_UNINITIALIZED;
     gMarioState->intendedMag = 0.f;
-    gMarioState->gravityTurnFrames = 0;
-    gMarioState->gravityTurnBraked = FALSE;
+    gMarioState->gravityTurnTicks = 0;
+    gMarioState->gravityTurnActive = FALSE;
+    gMarioState->gravityFlipFrame = -1;
+    gMarioState->gravityTurnLift = 0.f;
     gMarioState->actionTimer = 0;
     gMarioState->framesSinceA = 0xFF;
     gMarioState->framesSinceB = 0xFF;
@@ -1816,6 +1865,7 @@ void init_mario(void) {
     gMarioState->forwardVel = 0.0f;
     gMarioState->squishTimer = 0;
 
+    gMarioState->hazardExposure = 0;
     gMarioState->hurtCounter = 0;
     gMarioState->healCounter = 0;
 
@@ -1835,6 +1885,7 @@ void init_mario(void) {
     vec3_zero(gMarioState->angleVel);
     vec3s_to_vec3f(gMarioState->pos, gMarioSpawnInfo->startPos);
     vec3f_copy(&gMarioObject->oPosVec, gMarioState->pos);
+    gMarioObject->gravityTurnStep = 0;
     apply_zone_gravity(gMarioObject);
     vec3f_copy(gMarioState->prevPos, gMarioState->pos);
     vec3_zero(gMarioState->vel);
@@ -1892,7 +1943,7 @@ void init_mario_from_save_file(void) {
 #else
     gMarioState->numLives = 0;
 #endif
-    gMarioState->health = 0x880;
+    gMarioState->health = MARIO_MAX_HEALTH;
 #ifdef BREATH_METER
     gMarioState->breath = 0x880;
     gHudDisplay.breath = 8;
@@ -1901,5 +1952,5 @@ void init_mario_from_save_file(void) {
     gMarioState->animYTrans = 0xBD;
 
     gHudDisplay.coins = 0;
-    gHudDisplay.wedges = 8;
+    gHudDisplay.wedges = MARIO_MAX_HP;
 }

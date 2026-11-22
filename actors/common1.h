@@ -19,10 +19,13 @@ extern const Gfx bowser_key_dl[];
 extern const struct Animation *const bowser_key_seg3_anims_list[];
 
 // butterfly
-extern const GeoLayout butterfly_geo[];
-extern const Gfx butterfly_seg3_dl_03005408[];
-extern const Gfx butterfly_seg3_dl_030054A0[];
-extern const struct Animation *const butterfly_seg3_anims_030056B0[];
+#include "butterfly/geo_header.h"
+#include "butterfly/anim_header.h"
+
+extern const GeoLayout star_bit_geo[];
+extern const GeoLayout shooting_star_geo[];
+extern const Gfx shooting_star_halo[], shooting_star_glow_end[];
+extern const Gfx star_bit_frame_dl[4][8], star_bit_draws[][4][4], crystal_green_star_bit[];
 
 // coin
 extern const GeoLayout yellow_coin_geo[];
@@ -230,17 +233,12 @@ extern const GeoLayout number_geo[];
 extern const Gfx pebble_seg3_dl_0301CB00[];
 
 // power_meter
-extern const Texture *const power_meter_health_segments_lut[];
-extern const Gfx dl_power_meter_base[];
-extern const Gfx dl_power_meter_health_segments_begin[];
-extern const Gfx dl_power_meter_health_segments_end[];
+extern const Texture galaxy_life_meter[];
+extern const Texture galaxy_life_label[];
 
 #ifdef BREATH_METER
 // breath_meter
-extern const Texture *const breath_meter_segments_lut[];
-extern const Gfx dl_breath_meter_base[];
-extern const Gfx dl_breath_meter_health_segments_begin[];
-extern const Gfx dl_breath_meter_health_segments_end[];
+extern const Texture galaxy_air_meter[];
 #endif
 
 // sand
@@ -273,25 +271,23 @@ extern const Gfx tree_seg3_dl_palm[];
 extern const Gfx tree_seg3_dl_palm_transparent[];
 
 // warp_pipe
+enum WarpPipeMesh { PIPE_GREEN, PIPE_ORANGE, PIPE_SKIRT };
+struct GraphNode;
+Gfx *geo_draw_warp_pipe(s32 callContext, struct GraphNode *node, void *context);
 extern const GeoLayout warp_pipe_geo[];
-extern const Gfx warp_pipe_seg3_dl_03008E40[];
-extern const Gfx warp_pipe_seg3_dl_03008F98[];
-extern const Gfx warp_pipe_seg3_dl_03009968[];
-extern const Gfx warp_pipe_seg3_dl_03009A20[];
-extern const Gfx warp_pipe_seg3_dl_03009A50[];
-extern const Collision warp_pipe_seg3_collision_03009AC8[];
+extern const GeoLayout tall_warp_pipe_geo[];
+extern const GeoLayout orange_warp_pipe_geo[];
+extern Gfx galaxy_warp_pipe_green_dl[];
+extern Gfx galaxy_warp_pipe_orange_dl[];
+extern Gfx warp_pipe_skirt_dl[];
+extern const Collision warp_pipe_collision[];
 
 // white_particle
 extern const GeoLayout white_particle_geo[];
 extern const Gfx white_particle_dl[];
 
-// wooden_signpost
-extern const GeoLayout wooden_signpost_geo[];
-extern const Gfx wooden_signpost_seg3_dl_0302D9C8[];
-extern const Gfx wooden_signpost_seg3_dl_0302DA48[];
-extern const Gfx wooden_signpost_seg3_dl_0302DC40[];
-extern const Gfx wooden_signpost_seg3_dl_0302DCD0[];
-extern const Gfx wooden_signpost_seg3_dl_0302DD08[];
-extern const Collision wooden_signpost_seg3_collision_0302DD80[];
+// bill_board
+#include "bill_board/geo_header.h"
+extern const Collision bill_board_collision[];
 
 #endif

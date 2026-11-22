@@ -6,6 +6,7 @@
 #include "behavior_actions.h"
 #include "behavior_data.h"
 #include "camera.h"
+#include "color_presets.h"
 #include "dialog_ids.h"
 #include "engine/behavior_script.h"
 #include "engine/graph_node.h"
@@ -73,6 +74,8 @@ static s8 gMarioAttackScaleAnimation[3 * 6] = {
 };
 
 struct MarioBodyState gBodyStates[2]; // 2nd is never accessed in practice, most likely Luigi related
+ColorRGB gMarioEnvColor = COLOR_RGB_WHITE;
+Vec3f gMarioSleepingCapPos;
 struct GraphNodeObject gMirrorMario;  // copy of Mario's geo node for drawing mirror Mario
 static Quat sMirrorRotation;
 
@@ -290,46 +293,49 @@ void bhv_unlock_door_star_loop(void) {
     }
 }
 
-/**
- * Generate a display list that sets the correct blend mode and color for mirror Mario.
- */
-static Gfx *make_gfx_mario_alpha(struct GraphNodeGenerated *node, s16 alpha) {
-    Gfx *gfx;
-    Gfx *gfxHead = NULL;
+Gfx *geo_mario_material(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx) {
+    s32 flags = ((struct GraphNodeGenerated *) node)->parameter;
+    if (callContext != GEO_CONTEXT_RENDER || ((flags & MARIO_MATERIAL_HELD_OBJECT) && !gMarioState->heldObj)) {
+        return NULL;
+    }
 
-    if (alpha == 255) {
-        SET_GRAPH_NODE_LAYER(node->fnNode.node.flags, LAYER_OPAQUE);
-        gfxHead = alloc_display_list(2 * sizeof(*gfxHead));
-        gfx = gfxHead;
-    } else {
-        SET_GRAPH_NODE_LAYER(node->fnNode.node.flags, LAYER_TRANSPARENT);
-        gfxHead = alloc_display_list(3 * sizeof(*gfxHead));
-        gfx = gfxHead;
-        if (gMarioState->flags & (MARIO_VANISH_CAP | MARIO_TELEPORTING)) {
-            gDPSetAlphaCompare(gfx++, G_AC_DITHER);
-        } else {
-            gDPSetAlphaCompare(gfx++, G_AC_NONE);
+    struct MarioBodyState *body = &gBodyStates[0];
+    s32 transparent = body->modelState & MODEL_STATE_ALPHA;
+    s32 layer = transparent ? LAYER_TRANSPARENT : LAYER_OPAQUE;
+    u8 alpha = transparent ? (body->modelState & MODEL_STATE_MASK) : 255;
+    if (flags & MARIO_MATERIAL_WINGS) {
+        if (body->handState != MARIO_HAND_HOLDING_WING_CAP
+            && (transparent || !(body->capState & MARIO_HAS_WING_CAP_ON))) {
+            return NULL;
         }
+        layer = LAYER_ALPHA;
+        alpha = 255;
     }
-    gDPSetEnvColor(gfx++, 255, 255, 255, alpha);
+    SET_GRAPH_NODE_LAYER(node->flags, layer);
+
+    s32 end = flags & MARIO_MATERIAL_END;
+    s32 zBuffer = (gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER) != 0;
+    u32 mode1 = end ? renderModeTable_1Cycle[zBuffer].modes[layer] : G_RM_PASS;
+    u32 mode2 = renderModeTable_2Cycle[zBuffer].modes[layer];
+    Gfx *list = alloc_display_list(7 * sizeof(*list));
+    Gfx *gfx = list;
+    gDPPipeSync(gfx++);
+    gDPSetCycleType(gfx++, end ? G_CYC_1CYCLE : G_CYC_2CYCLE);
+    // Change only the blender inputs so the layer keeps its coverage and depth settings.
+    gSPSetOtherMode(gfx++, G_SETOTHERMODE_L, G_MDSFT_BLENDER, 16, (mode1 | mode2) & 0xFFFF0000);
+    if (end) {
+        gDPSetCombineMode(gfx++, G_CC_SHADE, G_CC_SHADE);
+        gDPSetEnvColor(gfx++, 255, 255, 255, 255);
+        gDPSetAlphaCompare(gfx++, G_AC_NONE);
+    } else {
+        gDPSetEnvColor(gfx++, gMarioEnvColor[0] * gCurActorLight[0] / 255,
+                             gMarioEnvColor[1] * gCurActorLight[1] / 255,
+                             gMarioEnvColor[2] * gCurActorLight[2] / 255, alpha);
+        gDPSetAlphaCompare(gfx++, (alpha != 255 && (gMarioState->flags & (MARIO_VANISH_CAP | MARIO_TELEPORTING)))
+                                  ? G_AC_DITHER : G_AC_NONE);
+    }
     gSPEndDisplayList(gfx);
-    return gfxHead;
-}
-
-/**
- * Sets the correct blend mode and color for mirror Mario.
- */
-Gfx *geo_mirror_mario_set_alpha(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx) {
-    Gfx *gfx = NULL;
-    struct GraphNodeGenerated *asGenerated = (struct GraphNodeGenerated *) node;
-    struct MarioBodyState *bodyState = &gBodyStates[asGenerated->parameter];
-    s16 alpha;
-
-    if (callContext == GEO_CONTEXT_RENDER) {
-        alpha = (bodyState->modelState & MODEL_STATE_ALPHA) ? (bodyState->modelState & MODEL_STATE_MASK) : 0xFF;
-        gfx = make_gfx_mario_alpha(asGenerated, alpha);
-    }
-    return gfx;
+    return list;
 }
 
 /**
@@ -491,13 +497,17 @@ Gfx *geo_switch_mario_cap_effect(s32 callContext, struct GraphNode *node, UNUSED
  * Determine whether Mario's head is drawn with or without a cap on.
  * Also sets the visibility of the wing cap wings on or off.
  */
-Gfx *geo_switch_mario_cap_on_off(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mtx) {
+Gfx *geo_switch_mario_cap_on_off(s32 callContext, struct GraphNode *node, Mat4 *mtx) {
     struct GraphNode *next = node->next;
     struct GraphNodeSwitchCase *switchCase = (struct GraphNodeSwitchCase *) node;
     struct MarioBodyState *bodyState = &gBodyStates[switchCase->numCases];
 
     if (callContext == GEO_CONTEXT_RENDER) {
         switchCase->selectedCase = bodyState->capState & MARIO_HAS_DEFAULT_CAP_OFF;
+        if (bodyState->action == ACT_SLEEPING && gCurGraphNodeObjectNode == gMarioObject) {
+            static const Vec3f crown = { 272, 0, 0 };
+            linear_mtxf_mul_vec3f_and_translate(*mtx, gMarioSleepingCapPos, crown);
+        }
         while (next != node) {
             if (next->type == GRAPH_NODE_TYPE_TRANSLATION_ROTATION) {
                 COND_BIT((bodyState->capState & MARIO_HAS_WING_CAP_ON), next->flags, GRAPH_RENDER_ACTIVE);

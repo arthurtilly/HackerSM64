@@ -2097,3 +2097,29 @@ Arrgghh!\n\
 Anyone entering this cave\n\
 without permission will\n\
 meet certain disaster."))
+
+DEFINE_DIALOG(DIALOG_LUMA_STAR_BITS, 1, 4, 30, 200, _("\
+See those little lights?\n\
+They're Star Bits!\n\
+Get close and they'll\n\
+fly right to you!"))
+
+DEFINE_DIALOG(DIALOG_LUMA_STAR_BITS_AGAIN, 1, 2, 30, 200, _("\
+Walk up to a Star Bit!"))
+
+DEFINE_DIALOG(DIALOG_LUMA_FRIENDS, 1, 2, 30, 200, _("\
+My friends are ahead.\n\
+Hurry!"))
+
+DEFINE_DIALOG(DIALOG_GOOD_EGG_ROOFTOP, 1, 3, 30, 200, _("\
+Feeling tired? Press\n\
+Start to take a break.\n\
+Press it again to play.\n\
+Any Star Bits you find\n\
+stay here when you leave\n\
+this galaxy!"))
+
+DEFINE_DIALOG(DIALOG_GOOD_EGG_HOUSE_DOOR, 1, 3, 30, 200, _("\
+Gone...for a long time.\n\
+Need to get in? Use the\n\
+@008000FFpipe@-------- on the other side."))

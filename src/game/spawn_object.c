@@ -6,6 +6,7 @@
 #include "engine/math_util.h"
 #include "engine/surface_collision.h"
 #include "game_init.h"
+#include "interaction.h"
 #include "level_table.h"
 #include "object_constants.h"
 #include "object_fields.h"
@@ -158,7 +159,7 @@ struct Object *allocate_object(struct ObjectNode *objList) {
     }
 #endif
 
-    obj->unused1 = 0;
+    obj->lightZone = NULL;
     obj->bhvStackIndex = 0;
     obj->bhvDelayTimer = 0;
 
@@ -167,6 +168,8 @@ struct Object *allocate_object(struct ObjectNode *objList) {
     obj->hurtboxRadius = 0.0f;
     obj->hurtboxOffset = 0.0f;
     obj->interactionHalfHeight = 0.0f;
+    obj->oWallHitboxOffset = 10.f;
+    obj->marioAttackMask = INT_ANY_ATTACK;
     obj->collisionFrame = gGlobalTimer - 1;
 
     obj->platform = NULL;
@@ -180,6 +183,7 @@ struct Object *allocate_object(struct ObjectNode *objList) {
 
     vec3_copy(obj->gravityDir, gVec3fNY);
     obj->gravityFrame = gQuatIdentity;
+    obj->gravityTurnStep = 0;
     obj->orientation = gQuatIdentity;
 
     obj->respawnInfo = NULL;

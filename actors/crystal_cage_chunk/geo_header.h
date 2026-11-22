@@ -1,0 +1,7 @@
+extern const GeoLayout crystal_cage_chunk_geo[];
+extern u8 crystal_cage_chunk_cage_reflection_i8[];
+extern Vtx crystal_cage_chunk_crystal_cage_chunk_mesh_layer_1_vtx_0[46];
+extern Gfx crystal_cage_chunk_crystal_cage_chunk_mesh_layer_1_tri_0[];
+extern Gfx mat_crystal_cage_chunk_Shard_reflection_layer1[];
+extern Gfx mat_revert_crystal_cage_chunk_Shard_reflection_layer1[];
+extern Gfx crystal_cage_chunk_crystal_cage_chunk_mesh_layer_1_with_revert[];

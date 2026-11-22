@@ -17,6 +17,14 @@ struct ZoneTable {
 #define DECLARE_ZONE_BANK(level, area) extern u8 _##level##_area_##area##SegmentRomStart[], _##level##_area_##area##SegmentRomEnd[]
 #define ZONE_BANK(level, area) { _##level##_area_##area##SegmentRomStart, _##level##_area_##area##SegmentRomEnd }
 
+// One 30 Hz sample in planet-local coordinates. The last displacement is the release velocity.
+struct GalaxyFlyInFrame {
+    Vec3s pos, angle;
+    Vec3s eye, focus;
+    Vec3c up; // Unit camera up, scaled by 127.
+    u8 animation, animFrame, handState;
+};
+
 struct LevelZone {
     struct ZoneTable terrain;
     struct ZoneTable objects;
@@ -24,6 +32,30 @@ struct LevelZone {
     struct ZoneTable cameras;
     struct ZoneTable surfaceRooms; // Visibility and event tags for the original indoor maps.
     struct { u8 *start, *end; } modelBank;
+    const Gfx *skybox; // Camera-relative shell authored in galaxy axes.
+    struct ZoneTable lights;
+    u16 hudCounters; // Currency counters shown even with an empty wallet.
+    u16 flyInMusicFrame;
+    struct ZoneTable flyIn;
+};
+
+enum ZoneLightShape {
+    ZONE_LIGHT_BOX,
+    ZONE_LIGHT_CYLINDER,
+    ZONE_LIGHT_DEFAULT,
+};
+
+// First containing volume wins. Put the stage default last.
+struct ZoneLight {
+    Vec3f center, halfSize;
+    union {
+        Vec3s angle;
+        Quat worldToBox;
+    };
+    ColorRGB color;
+    u8 transitionFrames;
+    u8 shape;
+    ColorRGBA strongColor; // Optional tint for Galaxy's Strong light group. Zero alpha inherits color.
 };
 
 struct ZoneObject {
@@ -101,6 +133,15 @@ enum CameraEyeUp {
     CAM_EYE_UP_PLAYER,
 };
 
+enum ZoneCameraFlags {
+    ZONE_CAMERA_CYLINDER = 1 << 0, // Radius in halfSize[0], half-height in halfSize[1].
+    ZONE_CAMERA_TARGET_OFFSET = 1 << 1,
+    ZONE_CAMERA_INVERT_UP = 1 << 2, // Half-turn roll about the sightline.
+    ZONE_CAMERA_START = 1 << 3, // Initial view before entering the gameplay volumes.
+    ZONE_CAMERA_NO_COLLISION = 1 << 4,
+    ZONE_CAMERA_FOLLOW_GRAVITY = 1 << 5, // Orbit in Mario's gravity frame.
+};
+
 struct ZoneCamera {
     Vec3s center;
     Vec3s halfSize; // Zero for an unbounded volume.
@@ -126,9 +167,12 @@ struct ZoneCamera {
             u8 allowTurn;
         };
     };
-    s16 pitch; // Tower or Parallel elevation, or minimum planet elevation, in engine angles.
+    Vec3s targetOffset; // From Mario in area axes, or in his frame with FOLLOW_GRAVITY.
+    s16 forwardOffset;  // Additional displacement along Mario's facing direction.
+    s16 pitch; // Elevation, or minimum elevation for Wander Planet.
     u8 type;
     u8 transitionFrames; // Zero uses the normal 16-frame blend.
+    u8 flags;
 };
 
 // Local axes are the gameplay axes. This placement is used only between systems.

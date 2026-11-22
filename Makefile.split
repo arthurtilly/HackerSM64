@@ -34,11 +34,13 @@ ACTOR_GROUPS := \
     group15 \
     group16 \
     group17 \
+    galaxy  \
     common0 \
     common1
 
 ZONE_BANK_FILES := $(patsubst levels/%.c,%,$(wildcard levels/*/areas/*/leveldata.c))
-LEVEL_FILES := $(addsuffix leveldata,$(LEVEL_DIRS)) $(ZONE_BANK_FILES)
+SHARED_LEVEL_BANKS := $(patsubst levels/%.c,%,$(wildcard levels/*/leveldata.c))
+LEVEL_FILES := $(SHARED_LEVEL_BANKS) $(ZONE_BANK_FILES)
 
 LEVEL_ELF_FILES := $(LEVEL_FILES:%=$(BUILD_DIR)/levels/%.elf)
 
@@ -81,6 +83,7 @@ $(BUILD_DIR)/actors/group14.o: | $(ACTOR_TEXTURES_INC_C)
 $(BUILD_DIR)/actors/group15.o: | $(ACTOR_TEXTURES_INC_C)
 $(BUILD_DIR)/actors/group16.o: | $(ACTOR_TEXTURES_INC_C)
 $(BUILD_DIR)/actors/group17.o: | $(ACTOR_TEXTURES_INC_C)
+$(BUILD_DIR)/actors/galaxy.o:  | $(ACTOR_TEXTURES_INC_C)
 $(BUILD_DIR)/actors/common0.o: | $(ACTOR_TEXTURES_INC_C)
 $(BUILD_DIR)/actors/common1.o: | $(ACTOR_TEXTURES_INC_C)
 
@@ -103,6 +106,7 @@ $(BUILD_DIR)/actors/group14.elf: SEGMENT_ADDRESS := 0x06000000
 $(BUILD_DIR)/actors/group15.elf: SEGMENT_ADDRESS := 0x06000000
 $(BUILD_DIR)/actors/group16.elf: SEGMENT_ADDRESS := 0x06000000
 $(BUILD_DIR)/actors/group17.elf: SEGMENT_ADDRESS := 0x06000000
+$(BUILD_DIR)/actors/galaxy.elf:  SEGMENT_ADDRESS := 0x05000000
 $(BUILD_DIR)/actors/common0.elf: SEGMENT_ADDRESS := 0x08000000
 $(BUILD_DIR)/actors/common1.elf: SEGMENT_ADDRESS := 0x03000000
 

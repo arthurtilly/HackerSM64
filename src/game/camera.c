@@ -41,14 +41,13 @@
  */
 
 // BSS
-/**
- * Stores Lakitu's position from the last frame, used for transitioning in next_lakitu_state()
- */
-Vec3f sOldPosition;
-/**
- * Stores Lakitu's focus from the last frame, used for transitioning in next_lakitu_state()
- */
-Vec3f sOldFocus;
+static Vec3f sLastMarioPos;
+static struct {
+    Vec3f lastPos, lastFocus;
+    f32 posDist, focDist;
+    s16 posPitch, posYaw, focPitch, focYaw;
+    s16 framesLeft;
+} sModeTransition;
 /**
  * Global array of PlayerCameraState.
  * L is real.
@@ -72,7 +71,6 @@ s16 sCreditsPlayer2Yaw;
  */
 struct LakituState gLakituState;
 struct CameraFOVStatus sFOVState;
-struct TransitionInfo sModeTransition;
 struct Camera *gCamera;
 /**
  * The progress (from 0 to 1) through the current spline segment.
@@ -172,11 +170,15 @@ f32 sPanDistance;
 f32 sCannonYOffset;
 // Each shot stores its working positions and angles here.
 static struct CutsceneVariable sCutsceneVars[10];
-struct ModeTransitionInfo sModeInfo;
-/**
- * The information stored when C-Up is active, used to update Lakitu's rotation when exiting C-Up
- */
-struct CameraStoredInfo sCameraStoreCUp;
+static s16 sLastMode;
+static struct {
+    Vec3f pos, focus, up;
+} sCameraStoreCUp;
+static struct {
+    Vec3f focus;
+    f32 distance;
+    s16 pitch, yaw, turn, roll, left, duration;
+} sCUpEntry;
 
 /**
  * The information stored during cutscenes
@@ -366,32 +368,20 @@ void set_camera_shake_from_point(s16 shake, f32 posX, f32 posY, f32 posZ) {
     }
 }
 
-/**
- * Start a camera shake from an environmental source, but only shake the camera's pitch.
- */
-void unused_set_camera_pitch_shake_env(s16 shake) {
-    switch (shake) {
-        case SHAKE_ENV_EXPLOSION:
-            set_camera_pitch_shake(0x60, 0x8, 0x4000);
-            break;
-
-        case SHAKE_ENV_BOWSER_THROW_BOUNCE:
-            set_camera_pitch_shake(0xC0, 0x8, 0x4000);
-            break;
-
-        case SHAKE_ENV_BOWSER_JUMP:
-            set_camera_pitch_shake(0x100, 0x8, 0x3000);
-            break;
-    }
-}
-
 static const struct ZoneCamera sDefaultFollowZone = { .type = CAM_TYPE_FOLLOW };
 static struct {
-    Quat view;
+    Quat view, gravity;
     Vec3f focusOffset;
+    const f32 *up;
     f32 distance;
-    u8 left, duration, alignHorizon;
+    s16 left, duration;
+    u8 alignHorizon, followGravity;
 } sZoneBlend;
+static Vec3f sWarpPanUp, sWarpPanLocalUp;
+static struct CameraOffset {
+    s16 yaw, pitch;
+    f32 pull;
+} sCameraOffset;
 static s16 sTowerBearing;
 
 static s32 zone_has_fixed_zoom(const struct ZoneCamera *zone) {
@@ -407,6 +397,11 @@ static const struct ZoneCamera *camera_zone_at(const struct Camera *c, const Vec
     const struct ZoneCamera *best = NULL;
     for (s32 i = 0; i < c->zoneCount; i++) {
         const struct ZoneCamera *zone = &c->zones[i];
+        if (zone->flags & ZONE_CAMERA_START) {
+            if ((gCameraMovementFlags & CAM_MOVE_INIT_CAMERA)
+                || gMarioState->action == ACT_GALAXY_FLY_IN_LAND) return zone;
+            continue;
+        }
         if (best && zone->priority <= best->priority) continue;
         if (zone->halfSize[0]) {
             Vec3f delta;
@@ -414,6 +409,8 @@ static const struct ZoneCamera *camera_zone_at(const struct Camera *c, const Vec
             if (zone->worldToBox.w != 1.f) quat_rotate_vec3f(delta, &zone->worldToBox, delta);
             if (absf(delta[0]) > zone->halfSize[0] || absf(delta[1]) > zone->halfSize[1]
                 || absf(delta[2]) > zone->halfSize[2]) continue;
+            if ((zone->flags & ZONE_CAMERA_CYLINDER)
+                && sqr(delta[0]) + sqr(delta[2]) > sqr((f32)zone->halfSize[0])) continue;
         }
         best = zone;
     }
@@ -448,43 +445,86 @@ static void camera_screen_up(Vec3f up, const Vec3f back, const Vec3f reference) 
     vec3_cross(up, back, right);
 }
 
-static void update_camera_zone(struct Camera *c, const struct ZoneCamera *zone, s32 recenter) {
-    s32 init = gCameraMovementFlags & CAM_MOVE_INIT_CAMERA;
-    s32 changed = zone != c->zone || init;
+static void camera_zone_up(const struct Camera *c, Vec3f up) {
+    if (sZoneBlend.up == sWarpPanUp) {
+        linear_mtxf_mul_vec3f(c->frame, up, sWarpPanLocalUp);
+    } else {
+        vec3_scale_dest(up, c->frame[1], (c->zone->flags & ZONE_CAMERA_INVERT_UP) ? -1.f : 1.f);
+    }
+}
+
+static const Quat *camera_player_frame(void) {
+    return gMarioState->gravityTurnActive ? &gMarioState->drawGravity : &gMarioObject->gravityFrame;
+}
+
+static void update_camera_frame(struct Camera *c, const struct ZoneCamera *zone, s32 changed) {
     if (zone->type == CAM_TYPE_WONDER_PLANET) {
         mtxf_from_quat(c->frame, &gMarioObject->gravityFrame, gVec3fZero);
-    } else if (zone->type == CAM_TYPE_EYEPOS_FIX && zone->eyeUp == CAM_EYE_UP_PLAYER) {
-        const Quat *frame = gMarioState->gravityTurnFrames ? &gMarioState->drawGravity : &gMarioObject->gravityFrame;
-        mtxf_from_quat(c->frame, frame, gVec3fZero);
+    } else if ((zone->type == CAM_TYPE_FOLLOW && (zone->flags & ZONE_CAMERA_FOLLOW_GRAVITY))
+               || (zone->type == CAM_TYPE_EYEPOS_FIX && zone->eyeUp == CAM_EYE_UP_PLAYER)) {
+        Vec3f arm;
+        s32 follow = !changed && zone->type == CAM_TYPE_FOLLOW && !c->cutscene && c->mode == c->defMode;
+        if (follow) {
+            // Carry the previous eye around the curve before Follow accounts for Mario's step.
+            vec3_diff(arm, gLakituState.goalPos, sLastMarioPos);
+            linear_mtxf_transpose_mul_vec3f(c->frame, arm, arm);
+        }
+        mtxf_from_quat(c->frame, camera_player_frame(), gVec3fZero);
+        if (follow) {
+            linear_mtxf_mul_vec3f(c->frame, arm, arm);
+            vec3_sum(gLakituState.goalPos, sLastMarioPos, arm);
+        }
     } else if (changed) {
         Quat rotation;
         quat_from_zxy(&rotation, zone->angle);
         mtxf_from_quat(c->frame, &rotation, gVec3fZero);
     }
+}
+
+static void start_view_blend(struct Camera *c, s16 frames, const f32 *up, Vec3f back) {
+    sZoneBlend.distance = camera_back(back, gLakituState.pos, gLakituState.focus);
+    camera_screen_up(c->viewUp, back, c->viewUp);
+    quat_from_up_forward(&sZoneBlend.view, c->viewUp, back);
+    vec3_diff(sZoneBlend.focusOffset, gLakituState.focus, sLastMarioPos);
+    sZoneBlend.left = sZoneBlend.duration = MAX(frames, 1);
+    sZoneBlend.up = up;
+    sZoneBlend.alignHorizon = up == NULL;
+    sZoneBlend.followGravity = FALSE;
+    vec3_copy(gLakituState.curPos, gLakituState.pos);
+    vec3_copy(gLakituState.curFocus, gLakituState.focus);
+    sCameraOffset = (struct CameraOffset) { 0 };
+}
+
+static void update_camera_zone(struct Camera *c, const struct ZoneCamera *zone, s32 recenter) {
+    const struct ZoneCamera *previous = c->zone;
+    s32 init = gCameraMovementFlags & CAM_MOVE_INIT_CAMERA;
+    s32 changed = zone != previous || init;
+    update_camera_frame(c, zone, changed);
     recenter = recenter && zone->type == CAM_TYPE_WONDER_PLANET && c->mode == c->defMode;
     if (!changed && !recenter) return;
+    if (changed) sZoneBlend.up = NULL;
     c->zone = zone;
     sCSideButtonYaw = 0;
     if (zone_has_fixed_zoom(zone)) sPanDistance = 0.f;
     if (init) {
         sZoneBlend.left = 0;
-        vec3_copy(c->viewUp, c->frame[1]);
+        camera_zone_up(c, c->viewUp);
         return;
     }
+    if (!c->cutscene && c->mode == CAMERA_MODE_C_UP) return;
 
     // A second boundary can interrupt a blend. Start from the view actually on screen.
-    Vec3f back, up;
-    sZoneBlend.distance = camera_back(back, gLakituState.pos, gLakituState.focus);
-    camera_screen_up(up, back, c->viewUp);
-    quat_from_up_forward(&sZoneBlend.view, up, back);
-    vec3_diff(sZoneBlend.focusOffset, gLakituState.focus, sModeTransition.marioPos);
-    sZoneBlend.left = sZoneBlend.duration = zone->transitionFrames ? zone->transitionFrames : 16;
+    Vec3f back;
+    start_view_blend(c, zone->transitionFrames ? zone->transitionFrames : 16, NULL, back);
     sZoneBlend.alignHorizon = !zone_carries_horizon(zone) || recenter;
+    sZoneBlend.followGravity = (zone->flags & ZONE_CAMERA_FOLLOW_GRAVITY)
+                            || (previous && (previous->flags & ZONE_CAMERA_FOLLOW_GRAVITY));
+    if (sZoneBlend.followGravity) sZoneBlend.gravity = *camera_player_frame();
 
     f32 x = vec3_dot(back, c->frame[0]), z = vec3_dot(back, c->frame[2]);
     if (sqr(x) + sqr(z) < NEAR_ZERO) {
         Vec3f right;
-        vec3_cross(right, up, back);
+        vec3_cross(right, c->viewUp, back);
         x = -vec3_dot(right, c->frame[2]);
         z = vec3_dot(right, c->frame[0]);
     }
@@ -492,30 +532,82 @@ static void update_camera_zone(struct Camera *c, const struct ZoneCamera *zone, 
     s8DirYaw = (zone->type == CAM_TYPE_TOWER || zone->type == CAM_TYPE_XZ_PARA) ? 0 : gLakituState.nextYaw;
 }
 
-// Blend the view rotation and arm length separately so opposite views orbit around Mario.
+static void camera_orbit(const struct Camera *c, Vec3f dst, const Vec3f from, f32 distance, s16 pitch, s16 yaw) {
+    Vec3f offset;
+    vec3f_set_dist_and_angle(gVec3fZero, offset, distance, pitch, yaw);
+    linear_mtxf_mul_vec3f(c->frame, offset, offset);
+    vec3_sum(dst, from, offset);
+}
+
+void pan_camera_after_warp(struct Camera *c) {
+    Vec3f back, travel;
+    vec3_copy(sWarpPanUp, c->viewUp);
+    vec3_diff(travel, sMarioCamState->pos, sLastMarioPos);
+    vec3_add(gLakituState.goalFocus, travel);
+    vec3_add(gLakituState.goalPos, travel);
+    reset_camera(c);
+    gCameraMovementFlags &= ~CAM_MOVE_INIT_CAMERA;
+    c->cutscene = CUTSCENE_NONE;
+    c->zone = NULL;
+    update_camera_zone(c, camera_zone_at(c, sMarioCamState->pos), FALSE);
+    // Keep the entry horizon in the exit camera's frame when the pan finishes.
+    linear_mtxf_transpose_mul_vec3f(c->frame, sWarpPanLocalUp, sWarpPanUp);
+    // sLastMarioPos already points at the exit. The blend includes the whole warp displacement.
+    start_view_blend(c, 30, sWarpPanUp, back);
+}
+
+void release_pipe_camera(struct Camera *c) {
+    if (sZoneBlend.up == sWarpPanUp) {
+        Vec3f back;
+        start_view_blend(c, c->zone->transitionFrames ? c->zone->transitionFrames : 16, NULL, back);
+    }
+}
+
+static void camera_orbit_angles(const struct Camera *c, const Vec3f from, const Vec3f to,
+                               f32 *dist, s16 *pitch, s16 *yaw) {
+    Vec3f delta;
+    vec3_diff(delta, to, from);
+    linear_mtxf_transpose_mul_vec3f(c->frame, delta, delta);
+    vec3f_get_dist_and_angle(gVec3fZero, delta, dist, pitch, yaw);
+    if (sqr(delta[0]) + sqr(delta[2]) < NEAR_ZERO) *yaw = c->yaw;
+}
+
 static void blend_zone_view(struct Camera *c, Vec3f pos, Vec3f focus) {
     Vec3f back, up;
-    f32 distance = camera_back(back, pos, focus);
     Quat target;
-    if (!sZoneBlend.alignHorizon) {
+    f32 distance = camera_back(back, pos, focus);
+    if (sZoneBlend.followGravity) {
+        const Quat *gravity = camera_player_frame();
+        Quat turn = { -sZoneBlend.gravity.x, -sZoneBlend.gravity.y, -sZoneBlend.gravity.z, sZoneBlend.gravity.w };
+        quat_mul(&turn, gravity, &turn);
+        quat_rotate_vec3f(sZoneBlend.focusOffset, &turn, sZoneBlend.focusOffset);
+        // Carry a trailing eye over the rim. An eye already facing the new shot can hold its bearing.
+        Vec3f previousBack, turnedBack;
+        quat_rotate_vec3f(previousBack, &sZoneBlend.view, gVec3fZ);
+        quat_rotate_vec3f(turnedBack, &turn, previousBack);
+        if (vec3_dot(turnedBack, back) > vec3_dot(previousBack, back)) {
+            quat_mul(&sZoneBlend.view, &turn, &sZoneBlend.view);
+        }
+        sZoneBlend.gravity = *gravity;
+    }
+    if (sZoneBlend.up || sZoneBlend.alignHorizon) {
+        if (!sZoneBlend.up) camera_zone_up(c, up);
+        camera_screen_up(up, back, sZoneBlend.up ? sZoneBlend.up : up);
+        quat_from_up_forward(&target, up, back);
+    } else {
         Vec3f previous;
         Quat turn;
         quat_rotate_vec3f(previous, &sZoneBlend.view, gVec3fZ);
         quat_rotate_vec3f(up, &sZoneBlend.view, gVec3fY);
         quat_from_to(&turn, previous, back, up);
         quat_mul(&target, &turn, &sZoneBlend.view);
-    } else {
-        camera_screen_up(up, back, c->frame[1]);
-        quat_from_up_forward(&target, up, back);
     }
-
-    // Fraction of the remaining smoothstep, so a moving destination stays live.
-    f32 before = (f32)sZoneBlend.left / sZoneBlend.duration;
-    f32 after = (f32)--sZoneBlend.left / sZoneBlend.duration;
-    f32 t = 1.f - smoothstep(0.f, 1.f, after) / smoothstep(0.f, 1.f, before);
+    // Galaxy approaches the live pose at a squared rate, twice per 30 Hz frame.
+    f32 rate = sqr(1.f - (f32)--sZoneBlend.left / sZoneBlend.duration);
+    f32 t = rate * (2.f - rate);
     quat_nlerp(&sZoneBlend.view, &sZoneBlend.view, &target, t);
-    quat_rotate_vec3f(c->viewUp, &sZoneBlend.view, gVec3fY);
     quat_rotate_vec3f(back, &sZoneBlend.view, gVec3fZ);
+    quat_rotate_vec3f(c->viewUp, &sZoneBlend.view, gVec3fY);
     sZoneBlend.distance = lerpf(sZoneBlend.distance, distance, t);
     for (s32 i = 0; i < 3; i++) {
         f32 offset = focus[i] - sMarioCamState->pos[i];
@@ -530,44 +622,42 @@ static void camera_offset_up(const struct Camera *c, Vec3f dst, const Vec3f from
 }
 
 static void camera_mario_focus(Vec3f focus, f32 height) {
-    if (gMarioState->gravityTurnFrames) {
+    if (gMarioState->gravityTurnActive) {
         for (s32 i = 0; i < 3; i++) focus[i] = sMarioCamState->pos[i] + height * gMarioState->drawCenter[i];
     } else {
         obj_offset_up(gMarioObject, focus, sMarioCamState->pos, height);
     }
 }
 
-static void camera_ground_focus(struct Camera *c) {
-    Vec3f probe, down;
-    camera_offset_up(c, probe, sMarioCamState->pos, 20.f);
-    vec3_scale_dest(down, c->frame[1], -1.f);
-    f32 ground = collision_raycast(probe, down, 200.f, 0.f, COLLISION_FLAG_CAMERA, NULL);
-    f32 drop = ground < 0.f ? 180.f : CLAMP(ground - 20.f, 0.f, 180.f);
-    camera_mario_focus(c->focus, 125.f);
-    camera_offset_up(c, c->focus, c->focus, -drop);
-}
-
-static void camera_orbit(const struct Camera *c, Vec3f dst, const Vec3f from, f32 distance, s16 pitch, s16 yaw) {
-    Vec3f offset;
-    vec3f_set_dist_and_angle(gVec3fZero, offset, distance, pitch, yaw);
-    linear_mtxf_mul_vec3f(c->frame, offset, offset);
-    vec3_sum(dst, from, offset);
-}
-
-static void camera_orbit_angles(const struct Camera *c, const Vec3f from, const Vec3f to,
-                               f32 *dist, s16 *pitch, s16 *yaw) {
-    Vec3f delta;
-    vec3_diff(delta, to, from);
-    linear_mtxf_transpose_mul_vec3f(c->frame, delta, delta);
-    vec3f_get_dist_and_angle(gVec3fZero, delta, dist, pitch, yaw);
-    if (sqr(delta[0]) + sqr(delta[2]) < NEAR_ZERO) *yaw = c->yaw;
+static void camera_zone_focus(struct Camera *c) {
+    const struct ZoneCamera *zone = c->zone;
+    s32 authored = zone->flags & ZONE_CAMERA_TARGET_OFFSET;
+    if (authored) {
+        vec3s_to_vec3f(c->focus, zone->targetOffset);
+        if (zone->flags & ZONE_CAMERA_FOLLOW_GRAVITY) linear_mtxf_mul_vec3f(c->frame, c->focus, c->focus);
+        vec3_add(c->focus, sMarioCamState->pos);
+    } else {
+        camera_mario_focus(c->focus, 125.f);
+    }
+    if (zone->type == CAM_TYPE_FOLLOW || (!authored && zone->type != CAM_TYPE_EYEPOS_FIX)) {
+        f32 drop = 180.f;
+        if (gMarioState->floor) {
+            f32 height = obj_height(gMarioObject, sMarioCamState->pos);
+            drop = CLAMP(height - gMarioState->floorHeight, 0.f, drop);
+        }
+        obj_offset_up(gMarioObject, c->focus, c->focus, -drop);
+    } else if (authored && zone->forwardOffset) {
+        Vec3f front;
+        obj_yaw_direction(gMarioObject, front, gMarioState->faceAngle[1]);
+        for (s32 i = 0; i < 3; i++) c->focus[i] += front[i] * zone->forwardOffset;
+    }
 }
 
 static void set_fixed_zone_view(struct Camera *c) {
     const struct ZoneCamera *zone = c->zone;
+    camera_zone_focus(c);
     if (zone->type == CAM_TYPE_EYEPOS_FIX) {
         Vec3f back;
-        camera_mario_focus(c->focus, 125.f);
         vec3s_to_vec3f(c->pos, zone->eyePos);
         vec3_diff(back, c->pos, c->focus);
         f32 x = vec3_dot(back, c->frame[0]), z = vec3_dot(back, c->frame[2]);
@@ -584,7 +674,6 @@ static void set_fixed_zone_view(struct Camera *c) {
             yaw = approach_s16_symmetric(c->nextYaw, yaw, DEGREES(4.5f));
         }
         f32 distance = zone->distance ? MAX(zone->distance, 300) : 1200;
-        camera_ground_focus(c);
         camera_orbit(c, c->pos, c->focus, distance, zone->pitch, yaw);
         c->nextYaw = yaw;
     }
@@ -620,7 +709,6 @@ s32 snap_to_45_degrees(s16 angle) {
  */
 static void mode_behind_mario_camera(struct Camera *c) {
     f32 dist;
-    s16 absPitch;
     s16 pitch;
     s16 yaw;
     s16 goalPitch, marioYaw;
@@ -631,40 +719,15 @@ static void mode_behind_mario_camera(struct Camera *c) {
     goalPitch = -goalPitch;
     marioYaw += 0x8000;
     s16 goalYawOff = 0;
-    s16 yawSpeed;
-    s16 pitchInc = 32;
-    f32 maxDist = 800.f;
-    f32 focYOff = 125.f;
+    s32 marioView = sSelectionFlags & CAM_MODE_MARIO_ACTIVE;
+    f32 maxDist = marioView ? 350.f : 800.f;
+    s16 pitchInc = (sMarioCamState->action & (ACT_FLAG_SWIMMING | ACT_FLAG_METAL_WATER)) ? 32 : 128;
 
-    // Zoom in when Mario R_TRIG mode is active
-    if (sSelectionFlags & CAM_MODE_MARIO_ACTIVE) {
-        maxDist = 350.f;
-        focYOff = 120.f;
-    }
-    if (!(sMarioCamState->action & (ACT_FLAG_SWIMMING | ACT_FLAG_METAL_WATER))) {
-        pitchInc = 128;
-    }
-
-    // Focus on Mario
-    camera_mario_focus(c->focus, focYOff);
+    camera_mario_focus(c->focus, marioView ? 120.f : 125.f);
     camera_orbit_angles(c, c->focus, c->pos, &dist, &pitch, &yaw);
-    if (dist > maxDist) {
-        dist = maxDist;
-    }
-    if ((absPitch = pitch) < 0) {
-        absPitch = -absPitch;
-    }
-
-    // Determine the yaw speed based on absPitch. A higher absPitch (further away from looking straight)
-    // translates to a slower speed
-    // Note: Pitch is always within +- 90 degrees or +-0x4000, and 0x4000 / 0x200 = 32
-    yawSpeed = 32 - absPitch / 0x200;
-    if (yawSpeed < 1) {
-        yawSpeed = 1;
-    }
-    if (yawSpeed > 32) {
-        yawSpeed = 32;
-    }
+    if (dist > maxDist) dist = maxDist;
+    // Turn more slowly when looking steeply up or down.
+    s16 yawSpeed = CLAMP(32 - ABS(pitch) / 0x200, 1, 32);
 
     if (sCSideButtonYaw != 0) {
         camera_approach_s16_symmetric_bool(&sCSideButtonYaw, 0, 1);
@@ -687,54 +750,20 @@ static void mode_behind_mario_camera(struct Camera *c) {
         }
     }
 
-    // C-Button input. Note: Camera rotates in the opposite direction of the button (airplane controls)
-    //! @bug C-Right and C-Up take precedence due to the way input is handled here
-
-    // Rotate right
-    if (sCButtonsPressed & L_CBUTTONS) {
-        if (gPlayer1Controller->buttonPressed & L_CBUTTONS) {
-            play_sound_cbutton_side();
-        }
-        if (dist < maxDist) {
-            camera_approach_f32_symmetric_bool(&dist, maxDist, 5.f);
-        }
-        goalYawOff = -0x3FF8;
+    // Holding both axes extends the orbit once per axis.
+    u16 horizontal = sCButtonsPressed & (L_CBUTTONS | R_CBUTTONS);
+    if (horizontal) {
+        if (gPlayer1Controller->buttonPressed & horizontal) play_sound_cbutton_side();
+        if (dist < maxDist) camera_approach_f32_symmetric_bool(&dist, maxDist, 5.f);
+        goalYawOff = (horizontal & R_CBUTTONS) ? 0x3FF8 : -0x3FF8;
         sCSideButtonYaw = 30;
         yawSpeed = 2;
     }
-    // Rotate left
-    if (sCButtonsPressed & R_CBUTTONS) {
-        if (gPlayer1Controller->buttonPressed & R_CBUTTONS) {
-            play_sound_cbutton_side();
-        }
-        if (dist < maxDist) {
-            camera_approach_f32_symmetric_bool(&dist, maxDist, 5.f);
-        }
-        goalYawOff = 0x3FF8;
-        sCSideButtonYaw = 30;
-        yawSpeed = 2;
-    }
-    // Rotate up
-    if (sCButtonsPressed & D_CBUTTONS) {
-        if (gPlayer1Controller->buttonPressed & (U_CBUTTONS | D_CBUTTONS)) {
-            play_sound_cbutton_side();
-        }
-        if (dist < maxDist) {
-            camera_approach_f32_symmetric_bool(&dist, maxDist, 5.f);
-        }
-        goalPitch = -0x3000;
-        sBehindMarioSoundTimer = 30;
-        pitchInc = 0x800;
-    }
-    // Rotate down
-    if (sCButtonsPressed & U_CBUTTONS) {
-        if (gPlayer1Controller->buttonPressed & (U_CBUTTONS | D_CBUTTONS)) {
-            play_sound_cbutton_side();
-        }
-        if (dist < maxDist) {
-            camera_approach_f32_symmetric_bool(&dist, maxDist, 5.f);
-        }
-        goalPitch = 0x3000;
+    u16 vertical = sCButtonsPressed & (U_CBUTTONS | D_CBUTTONS);
+    if (vertical) {
+        if (gPlayer1Controller->buttonPressed & (U_CBUTTONS | D_CBUTTONS)) play_sound_cbutton_side();
+        if (dist < maxDist) camera_approach_f32_symmetric_bool(&dist, maxDist, 5.f);
+        goalPitch = (vertical & U_CBUTTONS) ? 0x3000 : -0x3000;
         sBehindMarioSoundTimer = 30;
         pitchInc = 0x800;
     }
@@ -785,7 +814,8 @@ static s16 update_mario_follow(const struct Camera *c, s16 facing, s16 pitch, f3
     if (gMarioState->forwardVel == 0.f) {
         turnSpeed = gPlayer1Controller->stickMag != 0.f ? 0x20 : 0x100;
     }
-    if (!sZoneBlend.left) {
+    // On entry the previous orbit belongs to the outgoing zone.
+    if (!sZoneBlend.left || sZoneBlend.left < sZoneBlend.duration) {
         // Mario's travel changes the bearing to the previous eye, even during a skid.
         Vec3f back;
         vec3_diff(back, c->pos, c->focus);
@@ -811,7 +841,7 @@ static s16 update_mario_follow(const struct Camera *c, s16 facing, s16 pitch, f3
     return yaw;
 }
 
-static void update_zone_camera(struct Camera *c) {
+static void set_zone_camera_goal(struct Camera *c) {
     const struct ZoneCamera *zone = c->zone;
     s32 wasWide = gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT;
     gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
@@ -850,7 +880,7 @@ static void update_zone_camera(struct Camera *c) {
     if (zone->type == CAM_TYPE_WONDER_PLANET) {
         camera_mario_focus(c->focus, MARIO_BODY_RADIUS);
     } else {
-        camera_ground_focus(c);
+        camera_zone_focus(c);
     }
 
     if (zone->type == CAM_TYPE_TOWER) {
@@ -888,7 +918,8 @@ static void update_zone_camera(struct Camera *c) {
     camera_orbit(c, c->pos, c->focus, distance, pitch, yaw);
     f32 lookAhead = 0.f;
     if (zone->type == CAM_TYPE_FOLLOW && !(sStatusFlags & CAM_FLAG_SLEEPING)) {
-        lookAhead = distance * (marioView ? sins(0xC00) : 0.15f) * sins(facing - yaw);
+        f32 pan = distance * (marioView ? sins(0xC00) : 0.15f) + zone->forwardOffset;
+        lookAhead = pan * sins(facing - yaw);
     }
     approach_f32_asymptotic_bool(&sPanDistance, lookAhead, marioFollow ? 0.025f : 0.05f);
     f32 x = coss(yaw) * sPanDistance, z = -sins(yaw) * sPanDistance;
@@ -899,6 +930,7 @@ static void update_zone_camera(struct Camera *c) {
 void store_lakitu_cam_info_for_c_up(struct Camera *c) {
     vec3_diff(sCameraStoreCUp.pos, c->pos, sMarioCamState->pos);
     vec3_diff(sCameraStoreCUp.focus, c->focus, sMarioCamState->pos);
+    vec3_copy(sCameraStoreCUp.up, c->viewUp);
 }
 
 /**
@@ -914,10 +946,50 @@ void set_mode_c_up(struct Camera *c) {
     }
 }
 
-static void update_c_up(struct Camera *c, Vec3f focus, Vec3f pos) {
-    s16 yaw = mario_yaw_in_camera(c) + sModeOffsetYaw + 0x8000;
-    camera_mario_focus(focus, 125.f);
-    camera_orbit(c, pos, focus, 250.f, sCUpCameraPitch, yaw);
+static void start_c_up(struct Camera *c, s16 frames) {
+    const Quat *frame = camera_player_frame();
+    Vec3f back, up, right;
+    sCUpEntry.distance = camera_back(back, gLakituState.pos, gLakituState.focus);
+    camera_screen_up(up, back, c->viewUp);
+    vec3_cross(right, up, back);
+    quat_unrotate_vec3f(right, frame, right);
+    quat_unrotate_vec3f(up, frame, up);
+    quat_unrotate_vec3f(back, frame, back);
+    f32 horizontal = sqrtf(sqr(back[0]) + sqr(back[2]));
+    sCUpEntry.pitch = atan2s(horizontal, back[1]);
+    sCUpEntry.yaw = horizontal < NEAR_ZERO ? atan2s(right[0], -right[2]) : atan2s(back[2], back[0]);
+    s16 behind = gMarioState->faceAngle[1] + 0x8000;
+    sCUpEntry.turn = atan2s(coss(behind), sins(behind)) - sCUpEntry.yaw;
+    sCUpEntry.roll = horizontal < NEAR_ZERO ? 0 : atan2s(up[1], -right[1]);
+    vec3_diff(sCUpEntry.focus, gLakituState.focus, sMarioCamState->pos);
+    quat_unrotate_vec3f(sCUpEntry.focus, frame, sCUpEntry.focus);
+    sCUpEntry.left = sCUpEntry.duration = MAX(1, frames);
+    sZoneBlend.left = 0;
+    vec3_copy(gLakituState.curPos, gLakituState.pos);
+    vec3_copy(gLakituState.curFocus, gLakituState.focus);
+}
+
+static void update_c_up(struct Camera *c) {
+    const Quat *frame = camera_player_frame();
+    Vec3f focus = { 0.f, 125.f, 0.f }, offset;
+    s16 pitch = sCUpCameraPitch;
+    s16 yaw = gMarioState->faceAngle[1] + sModeOffsetYaw + 0x8000;
+    f32 distance = 250.f;
+    if (sCUpEntry.left) {
+        s32 step = sCUpEntry.duration - sCUpEntry.left;
+        yaw = sCUpEntry.yaw + sCUpEntry.turn * step / sCUpEntry.duration;
+        pitch = sCUpEntry.pitch - sCUpEntry.pitch * step / sCUpEntry.duration;
+        distance = sCUpEntry.distance + (distance - sCUpEntry.distance) * step / sCUpEntry.duration;
+        for (s32 i = 0; i < 3; i++) {
+            focus[i] = sCUpEntry.focus[i] + (focus[i] - sCUpEntry.focus[i]) * step / sCUpEntry.duration;
+        }
+    }
+    quat_rotate_vec3f(c->viewUp, frame, gVec3fY);
+    quat_rotate_vec3f(focus, frame, focus);
+    vec3_sum(c->focus, gMarioObject->header.gfx.pos, focus);
+    vec3f_set_dist_and_angle(gVec3fZero, offset, distance, pitch, yaw);
+    quat_rotate_vec3f(offset, frame, offset);
+    vec3_sum(c->pos, c->focus, offset);
 }
 
 /**
@@ -925,7 +997,7 @@ static void update_c_up(struct Camera *c, Vec3f focus, Vec3f pos) {
  */
 void move_mario_head_c_up(struct Camera *c) {
     f32 yaw = -gPlayer1Controller->stickX, pitch = gPlayer1Controller->stickY;
-    if ((yaw || pitch) && (zone_carries_horizon(c->zone) || sZoneBlend.left)) {
+    if (c->cutscene && (yaw || pitch) && (zone_carries_horizon(c->zone) || sZoneBlend.left)) {
         // Express screen-relative stick input in the orbit frame when the horizon is banked.
         Vec3f back, orbitUp, right, screenUp;
         camera_back(back, gLakituState.pos, gLakituState.focus);
@@ -963,39 +1035,6 @@ void move_mario_head_c_up(struct Camera *c) {
 }
 
 /**
- * Zooms the camera in for C-Up mode
- */
-void move_into_c_up(struct Camera *c) {
-    struct LinearTransitionPoint *start = &sModeInfo.transitionStart;
-    struct LinearTransitionPoint *end = &sModeInfo.transitionEnd;
-
-    f32 dist  = end->dist  - start->dist;
-    s16 pitch = end->pitch - start->pitch;
-    s16 yaw   = end->yaw   - start->yaw;
-
-    // Linearly interpolate from start to end position's polar coordinates
-    dist  = start->dist  + dist  * sModeInfo.frame / sModeInfo.max;
-    pitch = start->pitch + pitch * sModeInfo.frame / sModeInfo.max;
-    yaw   = start->yaw   + yaw   * sModeInfo.frame / sModeInfo.max;
-
-    // Linearly interpolate the focus from start to end
-    c->focus[0] = start->focus[0] + (end->focus[0] - start->focus[0]) * sModeInfo.frame / sModeInfo.max;
-    c->focus[1] = start->focus[1] + (end->focus[1] - start->focus[1]) * sModeInfo.frame / sModeInfo.max;
-    c->focus[2] = start->focus[2] + (end->focus[2] - start->focus[2]) * sModeInfo.frame / sModeInfo.max;
-
-    vec3f_add(c->focus, sMarioCamState->pos);
-    camera_orbit(c, c->pos, c->focus, dist, pitch, yaw);
-
-    sMarioCamState->headRotation[0] = 0;
-    sMarioCamState->headRotation[1] = 0;
-
-    // Finished zooming in
-    if (++sModeInfo.frame >= sModeInfo.max) {
-        gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
-    }
-}
-
-/**
  * The main update function for C-Up mode
  */
 void mode_c_up_camera(struct Camera *c) {
@@ -1005,24 +1044,18 @@ void mode_c_up_camera(struct Camera *c) {
         sCameraSoundFlags |= CAM_SOUND_C_UP_PLAYED;
     }
 
-    // Zoom in first
-    if (gCameraMovementFlags & CAM_MOVING_INTO_MODE) {
-        gCameraMovementFlags |= CAM_MOVE_C_UP_MODE;
-        move_into_c_up(c);
+    if (sCUpEntry.left) sCUpEntry.left--;
+    if (sCUpEntry.left) {
+        update_c_up(c);
+        if (sCUpEntry.left == 1) gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
         return;
     }
-
+    gCameraMovementFlags &= ~CAM_MOVING_INTO_MODE;
     move_mario_head_c_up(c);
-    update_c_up(c, c->focus, c->pos);
+    update_c_up(c);
     sPanDistance = 0.f;
     if (gPlayer1Controller->buttonPressed & (A_BUTTON | B_BUTTON | D_CBUTTONS | L_CBUTTONS | R_CBUTTONS)) {
         gCameraMovementFlags &= ~CAM_MOVE_C_UP_MODE;
-        vec3_sum(c->pos, sCameraStoreCUp.pos, sMarioCamState->pos);
-        vec3_sum(c->focus, sCameraStoreCUp.focus, sMarioCamState->pos);
-        f32 dist;
-        s16 pitch;
-        camera_orbit_angles(c, c->focus, c->pos, &dist, &pitch, &c->nextYaw);
-        transition_next_state(c, 12);
         play_sound_cbutton_down();
     }
 }
@@ -1050,15 +1083,7 @@ void mode_cannon_camera(struct Camera *c) {
     }
 }
 
-/**
- * Cause Lakitu to fly to the next Camera position and focus over a number of frames.
- *
- * At the end of each frame, Lakitu's position and focus ("state") are stored.
- * Calling this function makes next_lakitu_state() fly from the last frame's state to the
- * current frame's calculated state.
- *
- * @see next_lakitu_state()
- */
+// Blend from the previous mode's eye and focus over the requested number of frames.
 void transition_next_state(UNUSED struct Camera *c, s16 frames) {
     if (!(sStatusFlags & CAM_FLAG_FRAME_AFTER_CAM_INIT)) {
         sStatusFlags |= CAM_FLAG_START_TRANSITION;
@@ -1067,31 +1092,33 @@ void transition_next_state(UNUSED struct Camera *c, s16 frames) {
 }
 
 void set_camera_mode(struct Camera *c, s16 mode, s16 frames) {
-    if (mode == -1) mode = sModeInfo.lastMode;
+    if (mode == -1) mode = sLastMode;
     if (mode == CAMERA_MODE_NONE) mode = c->defMode;
     if (mode == CAMERA_MODE_8_DIRECTIONS && c->mode != CAMERA_MODE_C_UP
         && (!c->zone || (c->zone->type != CAM_TYPE_TOWER && c->zone->type != CAM_TYPE_XZ_PARA))) {
         s8DirYaw = snap_to_45_degrees(c->yaw);
     }
-    sModeInfo.lastMode = c->mode;
+    sLastMode = c->mode;
     c->mode = gLakituState.mode = mode;
     gCameraMovementFlags |= CAM_MOVING_INTO_MODE;
     sCUpCameraPitch = 0;
     sModeOffsetYaw = 0;
     sCSideButtonYaw = 0;
-    if (mode != CAMERA_MODE_C_UP) return;
-
-    struct LinearTransitionPoint *start = &sModeInfo.transitionStart;
-    struct LinearTransitionPoint *end = &sModeInfo.transitionEnd;
-    sModeInfo.frame = 1;
-    sModeInfo.max = MAX(frames, 1);
-    update_c_up(c, end->focus, end->pos);
-    vec3_sub(end->focus, sMarioCamState->pos);
-    vec3_sub(end->pos, sMarioCamState->pos);
-    vec3_diff(start->focus, gLakituState.curFocus, sMarioCamState->pos);
-    vec3_diff(start->pos, gLakituState.curPos, sMarioCamState->pos);
-    camera_orbit_angles(c, start->focus, start->pos, &start->dist, &start->pitch, &start->yaw);
-    camera_orbit_angles(c, end->focus, end->pos, &end->dist, &end->pitch, &end->yaw);
+    Vec3f back;
+    if (mode == CAMERA_MODE_C_UP) {
+        sModeTransition.framesLeft = 0;
+        sStatusFlags &= ~CAM_FLAG_START_TRANSITION;
+        sMarioCamState->headRotation[0] = sMarioCamState->headRotation[1] = 0;
+        gCameraMovementFlags |= CAM_MOVE_C_UP_MODE;
+        start_c_up(c, frames);
+    } else if (sLastMode == CAMERA_MODE_C_UP) {
+        start_view_blend(c, 12, zone_carries_horizon(c->zone) ? sCameraStoreCUp.up : NULL, back);
+        vec3_sum(gLakituState.goalPos, sCameraStoreCUp.pos, sMarioCamState->pos);
+        vec3_sum(gLakituState.goalFocus, sCameraStoreCUp.focus, sMarioCamState->pos);
+        f32 dist;
+        s16 pitch;
+        camera_orbit_angles(c, gLakituState.goalFocus, gLakituState.goalPos, &dist, &pitch, &gLakituState.nextYaw);
+    }
 }
 
 // Bearing for stick down. Rotate the screen plane onto the walking plane, keeping its handedness.
@@ -1130,78 +1157,241 @@ s16 camera_control_yaw(const struct Object *obj, const s16 *heldYaw) {
     return heldYaw ? approach_s16_symmetric(*heldYaw, yaw, DEGREES(15)) : yaw;
 }
 
-static void approach_camera_point(const struct Camera *c, Vec3f dst, const Vec3f goal, f32 lateral, f32 vertical) {
+static void approach_camera_point(const Vec3f up, Vec3f dst, const Vec3f goal, f32 lateral, f32 vertical) {
     if (!(sStatusFlags & CAM_FLAG_SMOOTH_MOVEMENT)) {
         vec3_copy(dst, goal);
     } else {
         Vec3f delta;
         vec3_diff(delta, goal, dst);
-        f32 lift = vec3_dot(delta, c->frame[1]) * (vertical - lateral);
-        for (s32 i = 0; i < 3; i++) dst[i] += delta[i] * lateral + c->frame[1][i] * lift;
+        f32 lift = vec3_dot(delta, up) * (vertical - lateral);
+        for (s32 i = 0; i < 3; i++) dst[i] += delta[i] * lateral + up[i] * lift;
     }
 }
 
-// Pull the rendered view in front of the first obstruction without changing the orbit.
-static void clip_camera_to_mario(Vec3f pos, Vec3f focus) {
-    Vec3f eye, dir;
-    s32 planet = gCamera->zone->type == CAM_TYPE_WONDER_PLANET;
-    camera_mario_focus(eye, planet ? MARIO_BODY_RADIUS : 125.f);
-    vec3_diff(dir, pos, eye);
-    f32 distance = vec3_mag(dir);
-    if (distance < 1.f) return;
+static s32 camera_uses_collision(const struct Camera *c) {
+    switch (c->cutscene) {
+        case CUTSCENE_NONE:
+            return c->mode != CAMERA_MODE_C_UP && c->mode != CAMERA_MODE_INSIDE_CANNON
+                && !(sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE) && !(c->zone->flags & ZONE_CAMERA_NO_COLLISION);
+        case CUTSCENE_EXIT_PAINTING_SUCC:
+        case CUTSCENE_DEATH_EXIT:
+        case CUTSCENE_EXIT_SPECIAL_SUCC:
+        case CUTSCENE_NONPAINTING_DEATH:
+        case CUTSCENE_EXIT_BOWSER_SUCC:
+            return TRUE;
+    }
+    return FALSE;
+}
 
-    f32 invDistance = 1.f / distance;
-    vec3_scale(dir, invDistance);
-    f32 hit = collision_raycast(eye, dir, distance, 0.f, COLLISION_FLAG_CAMERA, NULL);
-    if (hit >= 0.f) {
-        f32 scale = MAX(hit - 20.f, 1.f) * invDistance;
-        scale_along_line(pos, eye, pos, scale);
-        scale_along_line(focus, eye, focus, scale);
-        // Resume normal tracking from the obstruction when the line of sight clears.
-        if (!planet) {
-            scale_along_line(gLakituState.curPos, eye, gLakituState.curPos, scale);
-            scale_along_line(gLakituState.curFocus, eye, gLakituState.curFocus, scale);
+// Probe the size of the obstruction at the hit itself. A rail can pass through
+// the sightline without masking a larger wall farther along it.
+static f32 camera_obstruction(const Vec3f body, const Vec3f back, f32 length, Vec3f hitNormal) {
+    const s32 flags = COLLISION_FLAG_CAMERA | COLLISION_FLAG_TWO_SIDED;
+    struct SurfaceContact face;
+    Vec3f origin;
+    struct Surface *entry = NULL;
+    f32 entryDepth = 0.f, facing = 0.f;
+    vec3_copy(origin, body);
+    for (f32 start = 0.f; start < length; ) {
+        // Grazing a rail cap or skimming a wall does not cover the view.
+        f32 hit = collision_raycast(origin, back, length - start, 0.25f, flags, &face);
+        if (hit < 0.f) break;
+        f32 depth = start + hit;
+        Vec3f normal, side, rise, across, center;
+        surface_normal_to_vec3f(normal, face.surface);
+        f32 dot = vec3_dot(normal, back);
+        if (dot < 0.f) {
+            entry = face.surface;
+            entryDepth = depth;
+            facing = -dot;
+        } else if (entry) {
+            // A low ledge can be the entrance to the solid planet behind it.
+            if ((depth - entryDepth) * facing > 4.f * MARIO_BODY_RADIUS) {
+                if (hitNormal) surface_normal_to_vec3f(hitNormal, entry);
+                return entryDepth;
+            }
+            entry = NULL;
+        }
+        vec3_cross(side, normal, gMarioObject->gravityDir);
+        if (vec3_sumsq(side) < 0.18f) vec3_cross(side, back, normal);
+        if (vec3_sumsq(side) < NEAR_ZERO) camera_screen_up(side, normal, gCamera->viewUp);
+        else vec3_normalize(side);
+        vec3_cross(rise, normal, side);
+        if (-depth * vec3_dot(back, gMarioObject->gravityDir) > 3.f * MARIO_BODY_RADIUS) vec3_scale(rise, -1.f);
+        vec3_scale_dest(across, normal, -1.f);
+        for (s32 i = 0; i < 3; i++) {
+            center[i] = body[i] + depth * back[i] + 3.f * MARIO_BODY_RADIUS * rise[i] + 80.f * normal[i];
+        }
+        s32 sign;
+        for (sign = -1; sign <= 1; sign += 2) {
+            for (s32 i = 0; i < 3; i++) origin[i] = center[i] + sign * 80.f * side[i];
+            if (collision_raycast(origin, across, 160.f, 0.45f, flags, NULL) < 0.f) break;
+        }
+        if (sign > 1) {
+            if (hitNormal) vec3_copy(hitNormal, normal);
+            return depth;
+        }
+        start = depth + 4.f;
+        for (s32 i = 0; i < 3; i++) origin[i] = body[i] + start * back[i];
+    }
+    return length;
+}
+
+static void avoid_camera_obstruction(Vec3f eye, Vec3f focus) {
+    Vec3f body, ahead, back, normal;
+    s16 pitch, yaw;
+    f32 length;
+    camera_mario_focus(body, gMarioObject->hitboxOffset);
+    camera_orbit_angles(gCamera, body, eye, &length, &pitch, &yaw);
+    f32 reach = length + 40.f;
+    camera_orbit(gCamera, back, gVec3fZero, 1.f, pitch, yaw);
+    const f32 *origin = body;
+    f32 clear = camera_obstruction(body, back, reach, normal);
+    if (clear == reach) {
+        vec3_diff(ahead, sMarioCamState->pos, sLastMarioPos);
+        // A step off a raised border must not put the predicted eye ray underground.
+        f32 vertical = vec3_dot(ahead, gMarioObject->gravityDir);
+        for (s32 i = 0; i < 3; i++) ahead[i] -= vertical * gMarioObject->gravityDir[i];
+        if (vec3_sumsq(ahead) > 1.f) {
+            vec3_scale(ahead, 6.f);
+            vec3_set_max_dist(ahead, 160.f);
+            vec3_add(ahead, body);
+            origin = ahead;
+            clear = camera_obstruction(ahead, back, reach, normal);
+            // Anticipate walls. Ground clearance is measured from Mario's actual position.
+            if (clear < reach && absf(vec3_dot(normal, gMarioObject->gravityDir)) > 0.7f) clear = reach;
         }
     }
+    s16 turn = 0, lift = 0;
+    f32 best = clear;
+    if (clear < reach) {
+        if (vec3_dot(normal, back) > 0.f) vec3_scale(normal, -1.f);
+        s32 ground = absf(vec3_dot(normal, gMarioObject->gravityDir)) > 0.7f;
+        linear_mtxf_transpose_mul_vec3f(gCamera->frame, normal, normal);
+        f32 side = normal[0] * coss(yaw) - normal[2] * sins(yaw);
+        if (sCameraOffset.yaw) side = sCameraOffset.yaw;
+        s32 sign = side < 0.f ? -1 : 1;
+        // Start with a small sideways nudge at the authored elevation.
+        for (s32 degrees = 8; degrees <= 64 && best < reach; degrees *= 2) {
+            s16 angle = sign * DEGREES(degrees);
+            for (s32 i = 0; i < 2; i++, angle = -angle) {
+                camera_orbit(gCamera, back, gVec3fZero, 1.f, pitch, yaw + angle);
+                f32 room = camera_obstruction(origin, back, reach, NULL);
+                if (room > best) {
+                    best = room;
+                    turn = angle;
+                    if (room == reach) break;
+                }
+            }
+        }
+        if (best < reach && ground && absf(normal[1]) > 0.4f) {
+            // The orbit can pass through the planet itself at a gravity transition.
+            f32 slope = -(normal[0] * sins(yaw) + normal[2] * coss(yaw)) / normal[1];
+            s16 tangent = atan2s(1.f, slope);
+            camera_orbit(gCamera, back, gVec3fZero, 1.f, tangent, yaw);
+            f32 room = camera_obstruction(origin, back, reach, NULL);
+            if (room > best) {
+                best = room;
+                turn = 0;
+                lift = tangent - pitch;
+            }
+        }
+    }
+    // Smooth the correction independently of the ordinary camera orbit.
+    sCameraOffset.yaw = approach_angle(sCameraOffset.yaw, turn, DEGREES(1.5f));
+    sCameraOffset.pitch = approach_angle(sCameraOffset.pitch, lift, DEGREES(2));
+    sCameraOffset.pull = approach_f32_symmetric(sCameraOffset.pull, reach - best, 28.f);
+    if (!(sCameraOffset.yaw || sCameraOffset.pitch || sCameraOffset.pull)) return;
+    f32 distance = MAX(1.f, length - sCameraOffset.pull);
+    s16 elevation = CLAMP(pitch + sCameraOffset.pitch, -DEGREES(89), DEGREES(89));
+    camera_orbit(gCamera, eye, body, distance, elevation, yaw + sCameraOffset.yaw);
+    f32 framing = length > 1.f ? distance / length : 1.f;
+    for (s32 i = 0; i < 3; i++) focus[i] = lerpf(body[i], focus[i], framing);
 }
 
-// Keep a changing gravity frame or a clearing obstruction from whipping the eye around Mario.
+// Limit the angular speed as the Wander Planet orbit follows a changing gravity frame.
 static void approach_planet_eye(Vec3f pos, const Vec3f focus, const Vec3f oldBack, f32 oldDist) {
     Vec3f back;
     f32 distance = camera_back(back, pos, focus);
-    // Check where this line of sight is headed. Start moving around an occluder
-    // while Mario can still be seen from the current eye.
-    Vec3f travel;
-    vec3_diff(travel, gMarioState->pos, gMarioState->prevPos);
-    if (vec3_sumsq(travel) > 1.f || vec3_dot(oldBack, back) < COS1) {
-        Vec3f ahead, eye;
-        camera_mario_focus(eye, MARIO_BODY_RADIUS);
-        for (s32 i = 0; i < 3; i++) {
-            eye[i] += 10.f * travel[i];
-            ahead[i] = back[i] + 10.f * (back[i] - oldBack[i]);
-        }
-        vec3_normalize(ahead);
-        struct SurfaceContact hit;
-        f32 clear = collision_raycast(eye, ahead, distance, 0.f, COLLISION_FLAG_CAMERA, &hit);
-        if (clear >= 0.f) {
-            back[0] += 0.12f * hit.normal.x;
-            back[1] += 0.12f * hit.normal.y;
-            back[2] += 0.12f * hit.normal.z;
-            vec3_normalize(back);
-            for (s32 i = 0; i < 3; i++) gLakituState.goalPos[i] = gLakituState.goalFocus[i] + distance * back[i];
-            distance = MIN(distance, MAX(MAX(clear - 20.f, 1.f), oldDist - 90.f));
-        }
-    }
     f32 dot = vec3_dot(oldBack, back);
-    if (dot < COS5) {
+    if (dot < coss(DEGREES(5))) {
         Vec3f tangent;
-        for (s32 i = 0; i < 3; i++) tangent[i] = back[i] - dot * oldBack[i];
+        for (s32 i = 0; i < 3; i++) tangent[i] = back[i] - oldBack[i] * dot;
         if (vec3_sumsq(tangent) < NEAR_ZERO) camera_screen_up(tangent, oldBack, gCamera->viewUp);
         else vec3_normalize(tangent);
-        for (s32 i = 0; i < 3; i++) back[i] = COS5 * oldBack[i] + sins(DEGREES(5)) * tangent[i];
+        for (s32 i = 0; i < 3; i++) back[i] = oldBack[i] * coss(DEGREES(5)) + tangent[i] * sins(DEGREES(5));
     }
     distance = MIN(distance, oldDist + 60.f);
     for (s32 i = 0; i < 3; i++) pos[i] = focus[i] + distance * back[i];
+}
+
+static s16 update_mode_transition(const struct Camera *c, Vec3f pos, Vec3f focus) {
+    s16 yaw = c->nextYaw;
+    s16 frames = sModeTransition.framesLeft;
+    if (sStatusFlags & CAM_FLAG_START_TRANSITION) {
+        Vec3f startPos, startFocus;
+        // Carry the previous mode's view through Mario's movement on the first frame.
+        for (s32 i = 0; i < 3; i++) {
+            startPos[i] = sModeTransition.lastPos[i] + sMarioCamState->pos[i] - sLastMarioPos[i];
+            startFocus[i] = sModeTransition.lastFocus[i] + sMarioCamState->pos[i] - sLastMarioPos[i];
+        }
+        camera_orbit_angles(c, c->focus, startPos, &sModeTransition.posDist,
+                            &sModeTransition.posPitch, &sModeTransition.posYaw);
+        camera_orbit_angles(c, c->focus, startFocus, &sModeTransition.focDist,
+                            &sModeTransition.focPitch, &sModeTransition.focYaw);
+        sStatusFlags &= ~CAM_FLAG_START_TRANSITION;
+    }
+
+    if (frames > 0) {
+        f32 distance;
+        s16 pitch, bearing;
+        camera_orbit_angles(c, c->focus, c->pos, &distance, &pitch, &bearing);
+        f32 distStep = absf(distance - sModeTransition.posDist) / frames;
+        s16 pitchStep = ABS(pitch - sModeTransition.posPitch) / frames;
+        s16 yawStep = ABS((s16)(bearing - sModeTransition.posYaw)) / frames;
+        camera_approach_f32_symmetric_bool(&sModeTransition.posDist, distance, distStep);
+        camera_approach_s16_symmetric_bool(&sModeTransition.posPitch, pitch, pitchStep);
+        camera_approach_s16_symmetric_bool(&sModeTransition.posYaw, bearing, yawStep);
+        camera_orbit(c, pos, c->focus, sModeTransition.posDist, sModeTransition.posPitch, sModeTransition.posYaw);
+
+        camera_orbit_angles(c, c->pos, c->focus, &distance, &pitch, &bearing);
+        camera_approach_s16_symmetric_bool(&sModeTransition.focPitch, pitch, sModeTransition.focPitch / frames);
+        camera_approach_s16_symmetric_bool(&sModeTransition.focYaw, bearing, sModeTransition.focYaw / frames);
+        camera_approach_f32_symmetric_bool(&sModeTransition.focDist, 0.f, sModeTransition.focDist / frames);
+        camera_orbit(c, focus, c->focus, sModeTransition.focDist, sModeTransition.focPitch, sModeTransition.focYaw);
+        camera_orbit_angles(c, focus, pos, &distance, &pitch, &yaw);
+        sModeTransition.framesLeft--;
+    } else {
+        vec3_copy(pos, c->pos);
+        vec3_copy(focus, c->focus);
+    }
+    vec3_copy(sModeTransition.lastPos, pos);
+    vec3_copy(sModeTransition.lastFocus, focus);
+    return yaw;
+}
+
+// Apply vanilla's final pitch clamp in Mario's gravity frame. Carry any bank from the outgoing shot through the zoom.
+static void finish_c_up_view(struct Camera *c) {
+    const Quat *frame = camera_player_frame();
+    Vec3f look;
+    f32 distance;
+    s16 pitch, yaw;
+    vec3_diff(look, gLakituState.focus, gLakituState.pos);
+    quat_unrotate_vec3f(look, frame, look);
+    vec3f_get_dist_and_angle(gVec3fZero, look, &distance, &pitch, &yaw);
+    pitch = CLAMP(pitch, -0x3E00, 0x3E00);
+    vec3f_set_dist_and_angle(gVec3fZero, look, distance, pitch, yaw);
+    quat_rotate_vec3f(look, frame, look);
+    vec3_sum(gLakituState.focus, gLakituState.pos, look);
+
+    Vec3f up = { -sins(yaw) * sins(pitch), coss(pitch), -coss(yaw) * sins(pitch) };
+    if (sCUpEntry.left && sCUpEntry.roll) {
+        s16 roll = sCUpEntry.roll * sCUpEntry.left / sCUpEntry.duration;
+        vec3_scale(up, coss(roll));
+        up[0] -= coss(yaw) * sins(roll);
+        up[2] += sins(yaw) * sins(roll);
+    }
+    quat_rotate_vec3f(c->viewUp, frame, up);
 }
 
 /**
@@ -1212,38 +1402,35 @@ void update_lakitu(struct Camera *c) {
     Vec3f newFoc;
     s16 newYaw;
     Vec3f oldBack;
-    s32 carryHorizon = zone_carries_horizon(c->zone) && !sZoneBlend.left
+    s32 cUp = !c->cutscene && c->mode == CAMERA_MODE_C_UP;
+    s32 blending = !cUp && sZoneBlend.left;
+    s32 carryHorizon = !cUp && zone_carries_horizon(c->zone) && !blending
                     && !(gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN);
     f32 oldDist = carryHorizon ? camera_back(oldBack, gLakituState.pos, gLakituState.focus) : 0.f;
 
     if (!(gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN)) {
-        newYaw = next_lakitu_state(newPos, newFoc, c->pos, c->focus, sOldPosition, sOldFocus,
-                                   c->nextYaw);
+        newYaw = update_mode_transition(c, newPos, newFoc);
         set_or_approach_s16_symmetric(&c->yaw, newYaw, sYawSpeed);
-
-        // Update old state
-        vec3f_copy(sOldPosition, newPos);
-        vec3f_copy(sOldFocus, newFoc);
 
         gLakituState.yaw = c->yaw;
         gLakituState.nextYaw = c->nextYaw;
         vec3f_copy(gLakituState.goalPos, c->pos);
         vec3f_copy(gLakituState.goalFocus, c->focus);
 
-        if (sZoneBlend.left) {
+        if (blending) {
             blend_zone_view(c, newPos, newFoc);
-        } else if (!carryHorizon) {
-            vec3_copy(c->viewUp, c->frame[1]);
+        } else if (!cUp && !carryHorizon) {
+            camera_zone_up(c, c->viewUp);
         }
 
         // Simulate Lakitu flying to the new position and turning towards the new focus
-        approach_camera_point(c, gLakituState.curPos, newPos, gLakituState.posHSpeed, gLakituState.posVSpeed);
-        if (c->zone->type == CAM_TYPE_XZ_PARA && !c->cutscene
-            && c->mode != CAMERA_MODE_C_UP && c->mode != CAMERA_MODE_INSIDE_CANNON) {
+        const f32 *up = cUp ? c->viewUp : c->frame[1];
+        approach_camera_point(up, gLakituState.curPos, newPos, gLakituState.posHSpeed, gLakituState.posVSpeed);
+        if (c->zone->type == CAM_TYPE_XZ_PARA && !c->cutscene && !cUp && c->mode != CAMERA_MODE_INSIDE_CANNON) {
             // Move both ends at the same rate so walking across the view never pans it.
-            approach_camera_point(c, gLakituState.curFocus, newFoc, gLakituState.posHSpeed, gLakituState.posVSpeed);
+            approach_camera_point(up, gLakituState.curFocus, newFoc, gLakituState.posHSpeed, gLakituState.posVSpeed);
         } else {
-            approach_camera_point(c, gLakituState.curFocus, newFoc, gLakituState.focHSpeed, gLakituState.focVSpeed);
+            approach_camera_point(up, gLakituState.curFocus, newFoc, gLakituState.focHSpeed, gLakituState.focVSpeed);
         }
         // Adjust Lakitu's speed back to normal
         set_or_approach_f32_asymptotic(&gLakituState.focHSpeed, 0.8f, 0.05f);
@@ -1258,8 +1445,16 @@ void update_lakitu(struct Camera *c) {
             sStatusFlags |= CAM_FLAG_SMOOTH_MOVEMENT;
         }
 
+        s32 collide = camera_uses_collision(c);
+        if (collide && carryHorizon && !c->cutscene && c->zone->type == CAM_TYPE_WONDER_PLANET && c->mode == c->defMode) {
+            approach_planet_eye(gLakituState.curPos, gLakituState.curFocus, oldBack, oldDist);
+        }
         vec3f_copy(gLakituState.pos, gLakituState.curPos);
         vec3f_copy(gLakituState.focus, gLakituState.curFocus);
+        if (!collide || (sStatusFlags & CAM_FLAG_FRAME_AFTER_CAM_INIT)) {
+            sCameraOffset = (struct CameraOffset) { 0 };
+        }
+        if (collide) avoid_camera_obstruction(gLakituState.pos, gLakituState.focus);
 
         if (c->cutscene) {
             vec3f_add(gLakituState.focus, sPlayer2FocusOffset);
@@ -1276,33 +1471,11 @@ void update_lakitu(struct Camera *c) {
         }
         gLakituState.roll += sHandheldShakeRoll + gLakituState.keyDanceRoll;
 
-        switch (c->cutscene) {
-            case CUTSCENE_NONE:
-                if (c->mode != CAMERA_MODE_INSIDE_CANNON && !(sCameraSoundFlags & CAM_SOUND_FIXED_ACTIVE)) {
-                    if (c->mode != CAMERA_MODE_C_UP) {
-                        Vec3f probe, down;
-                        camera_offset_up(c, probe, gLakituState.pos, 20.f);
-                        vec3_scale_dest(down, c->frame[1], -1.f);
-                        f32 ground = collision_raycast(probe, down, 120.f, 0.f, COLLISION_FLAG_CAMERA, NULL);
-                        if (ground >= 0.f) camera_offset_up(c, gLakituState.pos, gLakituState.pos, 120.f - ground);
-                    }
-                    if (carryHorizon && c->zone->type == CAM_TYPE_WONDER_PLANET && c->mode == c->defMode) {
-                        approach_planet_eye(gLakituState.pos, gLakituState.focus, oldBack, oldDist);
-                    }
-                    clip_camera_to_mario(gLakituState.pos, gLakituState.focus);
-                }
-                break;
-            case CUTSCENE_EXIT_PAINTING_SUCC:
-            case CUTSCENE_DEATH_EXIT:
-            case CUTSCENE_EXIT_SPECIAL_SUCC:
-            case CUTSCENE_NONPAINTING_DEATH:
-            case CUTSCENE_EXIT_BOWSER_SUCC:
-                clip_camera_to_mario(gLakituState.pos, gLakituState.focus);
-                break;
-        }
-        vec3f_copy(sModeTransition.marioPos, sMarioCamState->pos);
+        vec3f_copy(sLastMarioPos, sMarioCamState->pos);
     }
-    if (carryHorizon) {
+    if (cUp) {
+        finish_c_up_view(c);
+    } else if (carryHorizon) {
         // Transport the horizon along the rendered sightline.
         Vec3f back, up;
         Quat turn;
@@ -1310,10 +1483,15 @@ void update_lakitu(struct Camera *c) {
         camera_screen_up(up, oldBack, c->viewUp);
         quat_from_to(&turn, oldBack, back, up);
         quat_rotate_vec3f(c->viewUp, &turn, up);
-    } else if (zone_has_fixed_zoom(c->zone)) {
+    } else if (blending || zone_has_fixed_zoom(c->zone)) {
         Vec3f back;
         camera_back(back, gLakituState.pos, gLakituState.focus);
-        camera_screen_up(c->viewUp, back, c->viewUp);
+        if (blending && sZoneBlend.up == sWarpPanUp) {
+            camera_screen_up(c->viewUp, back, sWarpPanUp);
+            gLakituState.roll = 0;
+        } else {
+            camera_screen_up(c->viewUp, back, c->viewUp);
+        }
     } else {
         clamp_pitch(gLakituState.pos, gLakituState.focus, 0x3E00, -0x3E00);
     }
@@ -1365,13 +1543,52 @@ static void update_lakitu_goal(struct Camera *c) {
             mode_behind_mario_camera(c);
             return;
     }
-    update_zone_camera(c);
+    set_zone_camera_goal(c);
+}
+
+static void update_fly_in_camera(struct Camera *c, struct MarioState *m) {
+    s32 onRail = m->action == ACT_GALAXY_FLY_IN;
+    const struct GalaxyFlyInFrame *frame = &m->area->flyIn[onRail ? MAX(0, (s32)m->actionTimer - 1)
+                                                                  : m->area->flyInFrames - 1];
+    if (gCameraMovementFlags & CAM_MOVE_INIT_CAMERA) {
+        update_camera_zone(c, &sDefaultFollowZone, FALSE);
+        init_camera(c);
+        gCameraMovementFlags &= ~CAM_MOVE_INIT_CAMERA;
+    }
+    vec3s_to_vec3f(c->pos, frame->eye);
+    vec3s_to_vec3f(c->focus, frame->focus);
+    if (!onRail) {
+        Vec3f travel;
+        vec3_diff(travel, m->pos, frame->pos);
+        vec3_add(c->focus, travel);
+    }
+    vec3_copy(c->viewUp, frame->up);
+    vec3_normalize(c->viewUp);
+    vec3_copy(gLakituState.pos, c->pos);
+    vec3_copy(gLakituState.goalPos, c->pos);
+    vec3_copy(gLakituState.focus, c->focus);
+    vec3_copy(gLakituState.goalFocus, c->focus);
+    vec3_copy(sLastMarioPos, m->pos);
 }
 
 void update_camera(struct Camera *c) {
     PROFILER_GET_SNAPSHOT_TYPE(PROFILER_DELTA_COLLISION);
     gCamera = c;
+    if (gMarioState->action == ACT_GALAXY_FLY_IN
+        || (gMarioState->action == ACT_GALAXY_FLY_IN_LAND && !gMarioState->actionState)) {
+        update_fly_in_camera(c, gMarioState);
+        profiler_update(PROFILER_TIME_CAMERA, profiler_get_delta(PROFILER_DELTA_COLLISION) - first);
+        return;
+    }
     const struct ZoneCamera *zone = camera_zone_at(c, gMarioState->pos);
+    Vec3f travel;
+    vec3_diff(travel, sMarioCamState->pos, sLastMarioPos);
+    if (!c->cutscene && vec3_sumsq(travel) > sqr(2.f * MARIO_CAMERA_ZOOMED_OUT_DISTANCE)) {
+        // A teleport has no continuous path for the eye to sweep. Start at the destination view.
+        gCameraMovementFlags |= CAM_MOVE_INIT_CAMERA;
+        sModeTransition.framesLeft = 0;
+        sStatusFlags &= ~CAM_FLAG_START_TRANSITION;
+    }
     s32 recenter = FALSE;
     if (c->cutscene == CUTSCENE_NONE && c->mode != CAMERA_MODE_INSIDE_CANNON) {
         if (gPlayer1Controller->buttonPressed & R_TRIG) {
@@ -1426,7 +1643,7 @@ void reset_camera(struct Camera *c) {
     gCutsceneFocus = NULL;
     gSecondCameraFocus = NULL;
     sCButtonsPressed = 0;
-    vec3f_copy(sModeTransition.marioPos, sMarioCamState->pos);
+    vec3f_copy(sLastMarioPos, sMarioCamState->pos);
     sModeTransition.framesLeft = 0;
     gCameraMovementFlags = CAM_MOVE_INIT_CAMERA | CAM_MOVE_ZOOMED_OUT;
     if (sSelectionFlags & CAM_MODE_MARIO_SELECTED) {
@@ -1810,46 +2027,17 @@ void shake_camera_handheld(Vec3f pos, Vec3f focus) {
     sHandheldShakeInc = 0.0f;
 }
 
-/**
- * Updates C Button input state and stores it in `currentState`
- */
+// The newest press wins on each axis. Simultaneous presses favor right and down.
 s32 find_c_buttons_pressed(u16 currentState, u16 buttonsPressed, u16 buttonsDown) {
-    buttonsPressed &= CBUTTON_MASK;
-    buttonsDown &= CBUTTON_MASK;
-
-    if (buttonsPressed & L_CBUTTONS) {
-        currentState |= L_CBUTTONS;
-        currentState &= ~R_CBUTTONS;
+    if (buttonsPressed & (L_CBUTTONS | R_CBUTTONS)) {
+        currentState &= ~(L_CBUTTONS | R_CBUTTONS);
+        currentState |= (buttonsPressed & R_CBUTTONS) ? R_CBUTTONS : L_CBUTTONS;
     }
-    if (!(buttonsDown & L_CBUTTONS)) {
-        currentState &= ~L_CBUTTONS;
+    if (buttonsPressed & (U_CBUTTONS | D_CBUTTONS)) {
+        currentState &= ~(U_CBUTTONS | D_CBUTTONS);
+        currentState |= (buttonsPressed & D_CBUTTONS) ? D_CBUTTONS : U_CBUTTONS;
     }
-
-    if (buttonsPressed & R_CBUTTONS) {
-        currentState |= R_CBUTTONS;
-        currentState &= ~L_CBUTTONS;
-    }
-    if (!(buttonsDown & R_CBUTTONS)) {
-        currentState &= ~R_CBUTTONS;
-    }
-
-    if (buttonsPressed & U_CBUTTONS) {
-        currentState |= U_CBUTTONS;
-        currentState &= ~D_CBUTTONS;
-    }
-    if (!(buttonsDown & U_CBUTTONS)) {
-        currentState &= ~U_CBUTTONS;
-    }
-
-    if (buttonsPressed & D_CBUTTONS) {
-        currentState |= D_CBUTTONS;
-        currentState &= ~U_CBUTTONS;
-    }
-    if (!(buttonsDown & D_CBUTTONS)) {
-        currentState &= ~D_CBUTTONS;
-    }
-
-    return currentState;
+    return currentState & (buttonsDown | ~CBUTTON_MASK);
 }
 
 /**
@@ -1891,11 +2079,7 @@ s32 set_or_approach_f32_asymptotic(f32 *dst, f32 goal, f32 scale) {
     } else {
         *dst = goal;
     }
-    if (*dst == goal) {
-        return FALSE;
-    } else {
-        return TRUE;
-    }
+    return *dst != goal;
 }
 
 /**
@@ -1918,129 +2102,48 @@ void approach_vec3s_asymptotic(Vec3s current, Vec3s target, s16 xMul, s16 yMul, 
     approach_s16_asymptotic_bool(&current[2], target[2], zMul);
 }
 
-s32 camera_approach_s16_symmetric_bool(s16 *current, s16 target, s16 increment) {
-    s16 dist = target - *current;
-
-    if (increment < 0) {
-        increment = -1 * increment;
-    }
-    if (dist > 0) {
-        dist -= increment;
-        if (dist >= 0) {
-            *current = target - dist;
-        } else {
-            *current = target;
-        }
-    } else {
-        dist += increment;
-        if (dist <= 0) {
-            *current = target - dist;
-        } else {
-            *current = target;
-        }
-    }
-    if (*current == target) {
-        return FALSE;
-    } else {
-        return TRUE;
-    }
-}
-
 s32 camera_approach_s16_symmetric(s16 current, s16 target, s16 increment) {
     s16 dist = target - current;
-
-    if (increment < 0) {
-        increment = -1 * increment;
-    }
+    increment = ABS(increment);
     if (dist > 0) {
         dist -= increment;
-        if (dist >= 0) {
-            current = target - dist;
-        } else {
-            current = target;
-        }
+        if (dist >= 0) return (s16)(target - dist);
     } else {
         dist += increment;
-        if (dist <= 0) {
-            current = target - dist;
-        } else {
-            current = target;
-        }
+        if (dist <= 0) return (s16)(target - dist);
     }
-    return current;
+    return target;
+}
+
+s32 camera_approach_s16_symmetric_bool(s16 *current, s16 target, s16 increment) {
+    *current = camera_approach_s16_symmetric(*current, target, increment);
+    return *current != target;
 }
 
 s32 set_or_approach_s16_symmetric(s16 *current, s16 target, s16 increment) {
     if (sStatusFlags & CAM_FLAG_SMOOTH_MOVEMENT) {
         return camera_approach_s16_symmetric_bool(current, target, increment);
-    } else {
-        *current = target;
     }
-    if (*current == target) {
-        return FALSE;
-    } else {
-        return TRUE;
-    }
+    *current = target;
+    return FALSE;
 }
 
-/**
- * Approaches a value by a given increment, returns FALSE if the target is reached.
- * Appears to be a strange way of implementing approach_f32_symmetric from object_helpers.c.
- * It could possibly be an older version of the function
- */
-s32 camera_approach_f32_symmetric_bool(f32 *current, f32 target, f32 increment) {
-    f32 dist = target - *current;
-
-    if (increment < 0) {
-        increment = -1 * increment;
-    }
-    if (dist > 0) {
-        dist -= increment;
-        if (dist > 0) {
-            *current = target - dist;
-        } else {
-            *current = target;
-        }
-    } else {
-        dist += increment;
-        if (dist < 0) {
-            *current = target - dist;
-        } else {
-            *current = target;
-        }
-    }
-    if (*current == target) {
-        return FALSE;
-    } else {
-        return TRUE;
-    }
-}
-
-/**
- * Nearly the same as the above function, this one returns the new value in place of a bool.
- */
 f32 camera_approach_f32_symmetric(f32 current, f32 target, f32 increment) {
     f32 dist = target - current;
-
-    if (increment < 0) {
-        increment = -1 * increment;
-    }
-    if (dist > 0) {
+    if (increment < 0.f) increment = -increment;
+    if (dist > 0.f) {
         dist -= increment;
-        if (dist > 0) {
-            current = target - dist;
-        } else {
-            current = target;
-        }
+        if (dist > 0.f) return target - dist;
     } else {
         dist += increment;
-        if (dist < 0) {
-            current = target - dist;
-        } else {
-            current = target;
-        }
+        if (dist < 0.f) return target - dist;
     }
-    return current;
+    return target;
+}
+
+s32 camera_approach_f32_symmetric_bool(f32 *current, f32 target, f32 increment) {
+    *current = camera_approach_f32_symmetric(*current, target, increment);
+    return *current != target;
 }
 
 /**
@@ -2338,6 +2441,7 @@ void play_sound_cbutton_side(void) {
 }
 
 void play_sound_button_change_blocked(void) {
+    hud_camera_blocked();
     play_sound(SOUND_MENU_CAMERA_BUZZ, gGlobalSoundSource);
 }
 
@@ -2531,9 +2635,9 @@ void offset_camera(Vec3f displacement) {
     vec3f_add(gLakituState.goalFocus, displacement);
     vec3f_add(gLakituState.pos, displacement);
     vec3f_add(gLakituState.focus, displacement);
-    vec3f_add(sOldPosition, displacement);
-    vec3f_add(sOldFocus, displacement);
-    vec3f_add(sModeTransition.marioPos, displacement);
+    vec3f_add(sModeTransition.lastPos, displacement);
+    vec3f_add(sModeTransition.lastFocus, displacement);
+    vec3f_add(sLastMarioPos, displacement);
 }
 
 /**
@@ -2576,94 +2680,6 @@ void determine_pushing_or_pulling_door(s16 *rotation) {
     } else {
         *rotation = DEGREES(-180);
     }
-}
-
-/**
- * Calculate Lakitu's next position and focus, according to gCamera's state,
- * and store them in `newPos` and `newFoc`.
- *
- * @param newPos where Lakitu should fly towards this frame
- * @param newFoc where Lakitu should look towards this frame
- *
- * @param curPos gCamera's pos this frame
- * @param curFoc gCamera's foc this frame
- *
- * @param oldPos gCamera's pos last frame
- * @param oldFoc gCamera's foc last frame
- *
- * @return Lakitu's next yaw, which is the same as the yaw passed in if no transition happened
- */
-s16 next_lakitu_state(Vec3f newPos, Vec3f newFoc, Vec3f curPos, Vec3f curFoc,
-                      Vec3f oldPos, Vec3f oldFoc, s16 yaw) {
-    s16 yawVelocity;
-    s16 pitchVelocity;
-    f32 distVelocity;
-    f32 goalDist;
-    s16 goalPitch;
-    s16 goalYaw;
-    f32 distTimer = sModeTransition.framesLeft;
-    s16 angleTimer = sModeTransition.framesLeft;
-    Vec3f nextPos;
-    Vec3f nextFoc;
-    Vec3f startPos;
-    Vec3f startFoc;
-    s32 i;
-
-    // If not transitioning, just use gCamera's current pos and foc
-    vec3f_copy(newPos, curPos);
-    vec3f_copy(newFoc, curFoc);
-
-    if (sStatusFlags & CAM_FLAG_START_TRANSITION) {
-        for (i = 0; i < 3; i++) {
-            // Add Mario's displacement from this frame to the last frame's pos and focus
-            // Makes the transition start from where the camera would have moved
-            startPos[i] = oldPos[i] + sMarioCamState->pos[i] - sModeTransition.marioPos[i];
-            startFoc[i] = oldFoc[i] + sMarioCamState->pos[i] - sModeTransition.marioPos[i];
-        }
-
-        camera_orbit_angles(gCamera, curFoc, startFoc, &sModeTransition.focDist, &sModeTransition.focPitch,
-                                 &sModeTransition.focYaw);
-        camera_orbit_angles(gCamera, curFoc, startPos, &sModeTransition.posDist, &sModeTransition.posPitch,
-                                 &sModeTransition.posYaw);
-        sStatusFlags &= ~CAM_FLAG_START_TRANSITION;
-    }
-
-    // Transition from the last mode to the current one
-    if (sModeTransition.framesLeft > 0) {
-        camera_orbit_angles(gCamera, curFoc, curPos, &goalDist, &goalPitch, &goalYaw);
-        distVelocity = abss(goalDist - sModeTransition.posDist) / distTimer;
-        pitchVelocity = abss(goalPitch - sModeTransition.posPitch) / angleTimer;
-        yawVelocity = ABS((s16)(goalYaw - sModeTransition.posYaw)) / angleTimer;
-
-        camera_approach_f32_symmetric_bool(&sModeTransition.posDist, goalDist, distVelocity);
-        camera_approach_s16_symmetric_bool(&sModeTransition.posYaw, goalYaw, yawVelocity);
-        camera_approach_s16_symmetric_bool(&sModeTransition.posPitch, goalPitch, pitchVelocity);
-        camera_orbit(gCamera, nextPos, curFoc, sModeTransition.posDist, sModeTransition.posPitch,
-                                 sModeTransition.posYaw);
-
-        camera_orbit_angles(gCamera, curPos, curFoc, &goalDist, &goalPitch, &goalYaw);
-        pitchVelocity = sModeTransition.focPitch / (s16) sModeTransition.framesLeft;
-        yawVelocity = sModeTransition.focYaw / (s16) sModeTransition.framesLeft;
-        distVelocity = sModeTransition.focDist / sModeTransition.framesLeft;
-
-        camera_approach_s16_symmetric_bool(&sModeTransition.focPitch, goalPitch, pitchVelocity);
-        camera_approach_s16_symmetric_bool(&sModeTransition.focYaw, goalYaw, yawVelocity);
-        camera_approach_f32_symmetric_bool(&sModeTransition.focDist, 0, distVelocity);
-        camera_orbit(gCamera, nextFoc, curFoc, sModeTransition.focDist, sModeTransition.focPitch,
-                                 sModeTransition.focYaw);
-
-        vec3f_copy(newFoc, nextFoc);
-        vec3f_copy(newPos, nextPos);
-
-        sModeTransition.framesLeft--;
-        camera_orbit_angles(gCamera, newFoc, newPos, &goalDist, &goalPitch, &yaw);
-    } else {
-        sModeTransition.posDist = 0.f;
-        sModeTransition.posPitch = 0;
-        sModeTransition.posYaw = 0;
-    }
-    vec3f_copy(sModeTransition.marioPos, sMarioCamState->pos);
-    return yaw;
 }
 
 struct CutsceneSplinePoint sIntroStartToPipePosition[] = {
@@ -4308,7 +4324,7 @@ void cutscene_dialog_start(struct Camera *c) {
     sCutsceneVars[9].point[1] += gCutsceneFocus->hitboxRadius + 200.f;
     sCutsceneVars[9].angle[1] = calculate_yaw(sCutsceneVars[8].point, sCutsceneVars[9].point);
 
-    yaw = calculate_yaw(sMarioCamState->pos, gLakituState.curPos);
+    yaw = calculate_yaw(sMarioCamState->pos, gLakituState.pos);
     if ((yaw - sCutsceneVars[9].angle[1]) & 0x8000) {
         sCutsceneVars[9].angle[1] -= 0x6000;
     } else {
@@ -4442,7 +4458,8 @@ void cutscene_read_message(struct Camera *c) {
         // Leave the dialog.
         case 1:
             move_mario_head_c_up(c);
-            update_c_up(c, c->focus, c->pos);
+            camera_mario_focus(c->focus, 125.f);
+            camera_orbit(c, c->pos, c->focus, 250.f, sCUpCameraPitch, mario_yaw_in_camera(c) + sModeOffsetYaw + 0x8000);
 
             // This could cause softlocks. If a message starts one frame after another one closes, the
             // cutscene will never end.

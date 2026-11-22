@@ -1,0 +1,11 @@
+{
+    "sample_bank": "custom_good_egg",
+    "envelopes": {
+        "sustain": [[1, 32767], "hang"]
+    },
+    "instruments": {
+        "left":  { "release_rate": 128, "envelope": "sustain", "sound": "good_egg_left" },
+        "right": { "release_rate": 128, "envelope": "sustain", "sound": "good_egg_right" }
+    },
+    "instrument_list": ["left", "right"]
+}

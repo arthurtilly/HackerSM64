@@ -19,6 +19,7 @@ struct PlatformDisplacementInfo {
 void update_mario_platform(void);
 void apply_platform_displacement(struct PlatformDisplacementInfo *displaceInfo, struct Object *rider, Vec3f pos, s16 *yaw);
 void apply_mario_platform_displacement(void);
+void take_mario_platform_velocity(Vec3f velocity);
 void clear_mario_platform(void);
 
 #endif // PLATFORM_DISPLACEMENT_H

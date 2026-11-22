@@ -165,6 +165,8 @@ ALIGNED16 struct GraphNodePerspective *gCurGraphNodeCamFrustum = NULL;
 ALIGNED16 struct GraphNodeCamera *gCurGraphNodeCamera = NULL;
 ALIGNED16 struct GraphNodeObject *gCurGraphNodeObject = NULL;
 static s16 sObjectMatrixIndex;
+static const struct ZoneLight sNeutralLight = { .color = COLOR_RGB_WHITE };
+const Color *gCurActorLight = sNeutralLight.color;
 ALIGNED16 struct GraphNodeHeldObject *gCurGraphNodeHeldObject = NULL;
 u16 gAreaUpdateCounter = 0;
 LookAt* gCurLookAt;
@@ -310,26 +312,47 @@ void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
             }
 #endif
             // Iterate through all the displaylists on the current layer.
+            const Color *light = sNeutralLight.color;
+            const struct GeoMaterial *material = NULL;
             while (currList != NULL) {
+                if (material && material != currList->material) {
+                    gSPDisplayList(tempGfxHead++, material->end);
+                    material = NULL;
+                }
+                if (light != currList->actorLight) {
+                    light = currList->actorLight;
+                    gDPPipeSync(tempGfxHead++);
+                    gDPSetEnvColor(tempGfxHead++, light[0], light[1], light[2], 255);
+                }
                 // Add the display list's transformation to the master list.
                 gSPMatrix(tempGfxHead++, VIRTUAL_TO_PHYSICAL(currList->transform),
                           (G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH));
 #if SILHOUETTE
                 if (phaseIndex == RENDER_PHASE_SILHOUETTE) {
-                    // Add the current display list to the master list, with silhouette F3D.
                     gSPDisplayList(tempGfxHead++, dl_silhouette_begin);
-                    gSPDisplayList(tempGfxHead++, currList->displayList);
-                    gSPDisplayList(tempGfxHead++, dl_silhouette_end);
-                } else {
-                    // Add the current display list to the master list.
-                    gSPDisplayList(tempGfxHead++, currList->displayList);
                 }
-#else
-                // Add the current display list to the master list.
+#endif
+                if (currList->material && !material) {
+                    material = currList->material;
+                    gSPDisplayList(tempGfxHead++, material->begin);
+                }
                 gSPDisplayList(tempGfxHead++, currList->displayList);
+#if SILHOUETTE
+                if (phaseIndex == RENDER_PHASE_SILHOUETTE) {
+                    if (material) {
+                        gSPDisplayList(tempGfxHead++, material->end);
+                        material = NULL;
+                    }
+                    gSPDisplayList(tempGfxHead++, dl_silhouette_end);
+                }
 #endif
                 // Move to the next DisplayListNode.
                 currList = currList->next;
+            }
+            if (material) gSPDisplayList(tempGfxHead++, material->end);
+            if (light != sNeutralLight.color) {
+                gDPPipeSync(tempGfxHead++);
+                gDPSetEnvColor(tempGfxHead++, 255, 255, 255, 255);
             }
         }
     }
@@ -354,7 +377,8 @@ void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
  * parameter. Look at the RenderModeContainer struct to see the corresponding
  * render modes of layers.
  */
-void geo_append_display_list(void *displayList, s32 layer) {
+static void geo_append_display_list(void *displayList, s32 layer, const Color *actorLight,
+                                    const struct GeoMaterial *material) {
 #ifdef F3DEX_GBI_2
     gSPLookAt(gDisplayListHead++, gCurLookAt);
 #endif
@@ -380,6 +404,8 @@ void geo_append_display_list(void *displayList, s32 layer) {
 
         listNode->transform = gMatStackFixed[gMatStackIndex];
         listNode->displayList = displayList;
+        listNode->actorLight = actorLight;
+        listNode->material = material;
         listNode->next = NULL;
         if (gCurGraphNodeMasterList->listHeads[layer] == NULL) {
             gCurGraphNodeMasterList->listHeads[layer] = listNode;
@@ -399,7 +425,7 @@ static void inc_mat_stack() {
 
 static void append_dl_and_return(struct GraphNodeDisplayList *node) {
     if (node->displayList != NULL) {
-        geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags));
+        geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), gCurActorLight, NULL);
     }
     if (node->node.children != NULL) {
         geo_process_node_and_siblings(node->node.children);
@@ -485,7 +511,7 @@ void geo_process_perspective(struct GraphNodePerspective *node) {
     }
 }
 
-static f32 get_dist_from_camera(Vec3f pos) {
+f32 get_dist_from_camera(const Vec3f pos) {
     return -((gCameraTransform[0][2] * pos[0])
            + (gCameraTransform[1][2] * pos[1])
            + (gCameraTransform[2][2] * pos[2])
@@ -533,6 +559,8 @@ void geo_process_switch(struct GraphNodeSwitchCase *node) {
 }
 
 Mat4 gCameraTransform;
+static Vec3f sHorizonRight, sHorizonUp;
+static const f32 *sCameraVertical;
 
 Lights1 defaultLight = gdSPDefLights1(
     0x3F, 0x3F, 0x3F, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00
@@ -559,11 +587,39 @@ void setup_global_light() {
     gSPSetLights1(gDisplayListHead++, (*curLight));
 }
 
-static void draw_planet_sky(const struct PlanetSystem *active, const Vec3f eye) {
+Mat4 gSkyboxTransform;
+
+static void draw_sky_model(const Gfx *model, const Quat *rotation, const Vec3f pos, f32 scale, Mat4 transform) {
+    Mtx *matrix = alloc_display_list(sizeof(*matrix));
+    mtxf_from_quat(transform, rotation, pos);
+    for (s32 axis = 0; axis < 3; axis++) vec3_scale(transform[axis], scale);
+    mtxf_to_mtx(matrix, transform);
+    gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(matrix), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+    gSPDisplayList(gDisplayListHead++, model);
+}
+
+static void draw_planet_sky(const struct Area *area, const Vec3f eye) {
+    const struct PlanetSystem *active = area->planet;
+    const Gfx *skybox = area->zone ? area->zone->skybox : NULL;
     Quat inverse = { -active->rotation.x, -active->rotation.y, -active->rotation.z, active->rotation.w };
     Vp *sky = NULL;
     f32 horizon = MIN(gCurGraphNodeCamFrustum->far * 0.75f, 16000.0f);
-    for (const struct PlanetSystem *other = gPlanetSystems; other; other = other->next) {
+    if (skybox) {
+        // Express the galaxy-space eye in local axes. Bound the lag so even a faraway system stays inside the shell.
+        Vec3f offset;
+        vec3i_to_vec3f(offset, active->origin);
+        quat_rotate_vec3f(offset, &inverse, offset);
+        vec3_add(offset, eye);
+        f32 parallax = 64.0f / (16384.0f + vec3_mag(offset));
+        vec3_scale(offset, parallax);
+        vec3_diff(offset, eye, offset);
+
+        gDPPipeSync(gDisplayListHead++);
+        gSPClearGeometryMode(gDisplayListHead++, G_ZBUFFER);
+        gDPSetRenderMode(gDisplayListHead++, G_RM_OPA_SURF, G_RM_OPA_SURF2);
+        draw_sky_model(skybox, &inverse, offset, 0.5f, gSkyboxTransform);
+    }
+    for (const struct PlanetSystem *other = active->skyGroup ? gPlanetSystems : NULL; other; other = other->next) {
         if (other == active || other->skyGroup != active->skyGroup || !other->distantModel) continue;
         if (!sky) {
             // Reserve the far end of the depth buffer for scenery behind the playable system.
@@ -592,17 +648,14 @@ static void draw_planet_sky(const struct PlanetSystem *active, const Vec3f eye) 
         vec3_scale(offset, scale);
         vec3_add(offset, eye);
         Quat rotation;
-        Mat4 transform;
         quat_mul(&rotation, &inverse, &other->rotation);
-        mtxf_from_quat(transform, &rotation, offset);
-        for (s32 axis = 0; axis < 3; axis++) vec3_scale(transform[axis], scale);
-        Mtx *matrix = alloc_display_list(sizeof(*matrix));
-        mtxf_to_mtx(matrix, transform);
-        gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(matrix), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
-        gSPDisplayList(gDisplayListHead++, other->distantModel);
+        Mat4 transform;
+        draw_sky_model(other->distantModel, &rotation, offset, scale, transform);
     }
     if (sky) {
         gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(&sky[1]));
+    }
+    if (sky || skybox) {
         gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(gMatStackFixed[gMatStackIndex]), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
     }
 }
@@ -620,6 +673,17 @@ void geo_process_camera(struct GraphNodeCamera *node) {
     }
 
     mtxf_lookat(gCameraTransform, node->pos, node->focus, node->up);
+
+    // Measure sprite roll in a level view, then carry that roll into the pitched view.
+    sCameraVertical = node->fnNode.func == geo_camera_main ? node->config.camera->frame[1] : node->up;
+    Vec3f back = { gCameraTransform[0][2], gCameraTransform[1][2], gCameraTransform[2][2] };
+    vec3_cross(sHorizonRight, sCameraVertical, back);
+    if (vec3_sumsq(sHorizonRight) > NEAR_ZERO) {
+        vec3_normalize(sHorizonRight);
+        vec3_cross(sHorizonUp, back, sHorizonRight);
+    } else {
+        sCameraVertical = NULL;
+    }
 
     // Calculate the lookAt
 #ifdef F3DEX_GBI_2
@@ -655,8 +719,8 @@ void geo_process_camera(struct GraphNodeCamera *node) {
 #endif
     gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(viewMtx), G_MTX_PROJECTION | G_MTX_MUL | G_MTX_NOPUSH);
     setup_global_light();
-    if (gCurrentArea && gCurrentArea->planet && gCurrentArea->planet->skyGroup && gCurGraphNodeCamFrustum) {
-        draw_planet_sky(gCurrentArea->planet, node->pos);
+    if (gCurrentArea && gCurrentArea->planet && gCurGraphNodeCamFrustum) {
+        draw_planet_sky(gCurrentArea, node->pos);
     }
 
     if (node->fnNode.node.children != 0) {
@@ -732,26 +796,34 @@ void geo_process_scale(struct GraphNodeScale *node) {
  * For the rest it acts as a normal display list node.
  */
 void geo_process_billboard(struct GraphNodeBillboard *node) {
-    Vec3f translation;
-    Vec3f axis;
-    Vec3f camera;
+    Vec3f translation, axis;
+    f32 *up = NULL;
     Vec3f scale = { 1.0f, 1.0f, 1.0f };
 
     vec3s_to_vec3f(translation, node->translation);
-    linear_mtxf_mul_vec3(gMatStack[gMatStackIndex], axis, node->axis);
-    vec3f_diff(camera, gCurGraphNodeCamera->focus, gCurGraphNodeCamera->pos);
-
+    if (translation[0] || translation[1] || translation[2]) {
+        linear_mtxf_mul_vec3f(gMatStack[gMatStackIndex], translation, translation);
+    }
     if (gCurGraphNodeHeldObject != NULL) {
         vec3f_copy(scale, gCurGraphNodeHeldObject->objNode->header.gfx.scale);
     } else if (gCurGraphNodeObject != NULL) {
         vec3f_copy(scale, gCurGraphNodeObject->scale);
     }
 
-    if (node->isCylindrical) {
-        mtxf_billboard_generic(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], camera, axis, translation, scale, TRUE);
-    } else {
-        mtxf_billboard(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], translation, scale);
+    if (node->axis[0] || node->axis[1] || node->axis[2]) {
+        linear_mtxf_mul_vec3(gMatStack[gMatStackIndex], axis, node->axis);
+        if (!node->isCylindrical && sCameraVertical != NULL) {
+            f32 x = vec3_dot(axis, sHorizonRight);
+            f32 y = vec3_dot(axis, sCameraVertical);
+            if (sqr(x) + sqr(y) <= NEAR_ZERO * vec3_sumsq(axis)) {
+                // A wall facing the level view head-on still has a horizontal sprite.
+                x = axis[0] * gCameraTransform[0][2] + axis[1] * gCameraTransform[1][2] + axis[2] * gCameraTransform[2][2];
+            }
+            for (s32 i = 0; i < 3; i++) axis[i] = x * sHorizonRight[i] + y * sHorizonUp[i];
+        }
+        up = axis;
     }
+    mtxf_billboard_generic(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], up, translation, scale, node->isCylindrical);
 
     inc_mat_stack();
     append_dl_and_return((struct GraphNodeDisplayList *)node);
@@ -763,9 +835,10 @@ void geo_process_billboard(struct GraphNodeBillboard *node) {
  * parent node. It processes its children if it has them.
  */
 void geo_process_display_list(struct GraphNodeDisplayList *node) {
-    append_dl_and_return((struct GraphNodeDisplayList *)node);
-
-    gMatStackIndex++;
+    if (node->displayList) {
+        geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), gCurActorLight, node->material);
+    }
+    if (node->node.children) geo_process_node_and_siblings(node->node.children);
 }
 
 /**
@@ -777,7 +850,7 @@ void geo_process_generated_list(struct GraphNodeGenerated *node) {
         Gfx *list = node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
 
         if (list != NULL) {
-            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags));
+            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), gCurActorLight, NULL);
         }
     }
     if (node->fnNode.node.children != NULL) {
@@ -798,7 +871,7 @@ void geo_process_background(struct GraphNodeBackground *node) {
                                  (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
     }
     if (list != NULL) {
-        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags));
+        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), sNeutralLight.color, NULL);
     } else if (gCurGraphNodeMasterList != NULL) {
 #ifndef F3DEX_GBI_2E
         Gfx *gfxStart = alloc_display_list(sizeof(Gfx) * 7);
@@ -816,7 +889,7 @@ void geo_process_background(struct GraphNodeBackground *node) {
         gDPSetCycleType(gfx++, G_CYC_1CYCLE);
         gSPEndDisplayList(gfx++);
 
-        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(gfxStart), LAYER_FORCE);
+        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(gfxStart), LAYER_FORCE, sNeutralLight.color, NULL);
     }
     if (node->fnNode.node.children != NULL) {
         geo_process_node_and_siblings(node->fnNode.node.children);
@@ -947,7 +1020,7 @@ void geo_process_shadow(struct GraphNodeShadow *node) {
                 (*shadow)[3][0] = 2.0f * CASTLE_MIRROR_X - (*shadow)[3][0];
             }
             inc_mat_stack();
-            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(shadowList), LAYER_TRANSPARENT);
+            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(shadowList), LAYER_TRANSPARENT, sNeutralLight.color, NULL);
             gMatStackIndex--;
         }
     }
@@ -1073,6 +1146,40 @@ static void visualise_object_hitbox(struct Object *obj) {
 }
 #endif
 
+static void geo_process_actor_model(struct Object *obj, struct GraphNode *model) {
+    const Color *previous = gCurActorLight;
+    if (gCurrentArea && gCurrentArea->lights && !(obj->oFlags & OBJ_FLAG_IGNORE_LIGHT_ZONES)) {
+        Vec3f pos;
+        vec3_copy(pos, gMatStack[gMatStackIndex][3]);
+        if (gCurGraphNodeObject == &gMirrorMario) pos[0] = 2.f * CASTLE_MIRROR_X - pos[0];
+        const struct ZoneLight *zone = area_light_at(pos);
+        if (!zone) zone = &sNeutralLight;
+        const Color *target = (obj->oFlags & OBJ_FLAG_USE_STRONG_LIGHT) && zone->strongColor[3]
+                            ? zone->strongColor : zone->color;
+        if (obj->lightZone != zone) {
+            obj->lightFramesLeft = obj->lightZone ? zone->transitionFrames : 0;
+            if (!obj->lightFramesLeft) vec3_copy(obj->lightColor, target);
+            obj->lightZone = zone;
+            obj->lightTimer = gAreaUpdateCounter - 1;
+        }
+        if (obj->lightFramesLeft && obj->lightTimer != gAreaUpdateCounter) {
+            u16 elapsed = (u16)(gAreaUpdateCounter - obj->lightTimer);
+            s32 step = MIN(elapsed, obj->lightFramesLeft);
+            for (s32 i = 0; i < 3; i++) {
+                obj->lightColor[i] += (target[i] - obj->lightColor[i]) * step / obj->lightFramesLeft;
+            }
+            obj->lightFramesLeft -= step;
+            obj->lightTimer = gAreaUpdateCounter;
+        }
+    } else {
+        vec3_copy(obj->lightColor, sNeutralLight.color);
+        obj->lightZone = NULL;
+    }
+    gCurActorLight = obj->lightColor;
+    geo_process_node_and_siblings(model);
+    gCurActorLight = previous;
+}
+
 /**
  * Process an object node.
  */
@@ -1086,6 +1193,14 @@ void geo_process_object(struct GraphNodeObject *node) {
         } else if ((node->node.flags & GRAPH_RENDER_BILLBOARD) && node->rotation == NULL
                 && !(node->transformFlags & GRAPH_OBJ_PARENT)) {
             mtxf_billboard(*transform, gMatStack[gMatStackIndex], node->pos, node->scale);
+            if (node->transformFlags & GRAPH_OBJ_BILLBOARD_ROLL) {
+                f32 sine = sins(node->angle[2]), cosine = coss(node->angle[2]);
+                for (s32 i = 0; i < 3; i++) {
+                    f32 right = gCameraTransform[i][0], up = gCameraTransform[i][1];
+                    (*transform)[0][i] = node->scale[0] * (cosine * right + sine * up);
+                    (*transform)[1][i] = node->scale[1] * (cosine * up - sine * right);
+                }
+            }
         } else {
             obj_build_gfx_transform(node, *transform);
         }
@@ -1110,7 +1225,8 @@ void geo_process_object(struct GraphNodeObject *node) {
                 gCurGraphNodeObject = node;
                 sObjectMatrixIndex = gMatStackIndex;
                 node->sharedChild->parent = &node->node;
-                geo_process_node_and_siblings(node->sharedChild);
+                struct Object *obj = node == &gMirrorMario ? gMarioState->marioObj : (struct Object *) node;
+                geo_process_actor_model(obj, node->sharedChild);
                 node->sharedChild->parent = NULL;
                 sObjectMatrixIndex = previousMatrixIndex;
                 gCurGraphNodeObject = previousObject;
@@ -1180,7 +1296,7 @@ void geo_process_held_object(struct GraphNodeHeldObject *node) {
             geo_set_animation_globals(&node->objNode->header.gfx.animInfo, (node->objNode->header.gfx.node.flags & GRAPH_RENDER_HAS_ANIMATION) != 0);
         }
 
-        geo_process_node_and_siblings(node->objNode->header.gfx.sharedChild);
+        geo_process_actor_model(node->objNode, node->objNode->header.gfx.sharedChild);
         gCurGraphNodeHeldObject = NULL;
         gCurrAnimType = gGeoTempState.type;
         gCurrAnimEnabled = gGeoTempState.enabled;

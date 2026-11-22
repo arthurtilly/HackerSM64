@@ -6,30 +6,20 @@
 #include "game_init.h"
 #include "level_update.h"
 #include "camera.h"
+#include "mario.h"
 #include "print.h"
 #include "ingame_menu.h"
 #include "hud.h"
 #include "segment2.h"
 #include "area.h"
-#include "save_file.h"
-#include "print.h"
-#include "engine/surface_load.h"
 #include "engine/math_util.h"
 #include "puppyprint.h"
+#ifdef BREATH_METER
+#include "engine/graph_node.h"
+#include "main.h"
+#endif
 
 #include "config.h"
-
-/* @file hud.c
- * This file implements HUD rendering and power meter animations.
- * That includes stars, lives, coins, camera status, power meter, timer
- * cannon reticle, and the unused keys.
- **/
-
-#ifdef BREATH_METER
-#define HUD_BREATH_METER_X         40
-#define HUD_BREATH_METER_Y         32
-#define HUD_BREATH_METER_HIDDEN_Y -20
-#endif
 
 // ------------- FPS COUNTER ---------------
 // To use it, call print_fps(x,y); every frame.
@@ -242,338 +232,277 @@ void draw_sprite(Gfx **dl, const void *texture, s32 dlImgFormat, s32 dlImgSize, 
     *dl = dlHead;
 }
 
-struct PowerMeterHUD {
-    s8 animation;
-    s16 x;
-    s16 y;
+enum {
+    HUD_FADE_FRAMES = 10,
+    HUD_COUNTER_HOLD = 120,
+    HUD_CAMERA_HOLD = 60,
+    HUD_TILE_BYTES = 32 * 32 * 4,
 };
 
-struct CameraHUD {
-    s16 status;
+struct HudCounter {
+    s16 value;
+    u8 frame, alpha, hold, flash;
 };
 
-// Stores health segmented value defined by numHealthWedges
-// When the HUD is rendered this value is 8, full health.
-static s16 sPowerMeterStoredHealth;
-
-static struct PowerMeterHUD sPowerMeterHUD = {
-    POWER_METER_HIDDEN,
-    HUD_POWER_METER_X,
-    HUD_POWER_METER_HIDDEN_Y,
-};
-
-// Power Meter timer that keeps counting when it's visible.
-// Gets reset when the health is filled and stops counting
-// when the power meter is hidden.
-s32 sPowerMeterVisibleTimer = 0;
-
+static struct {
+    struct HudCounter stars, coins, bits, lives;
+    u8 initialized, idleFrames, groupVisible, groupHold;
+    u8 health, lifeFrame, lifeHold, damageFrames;
+    u8 cameraFrame, cameraHold, eyeFrame, blockedFrames;
 #ifdef BREATH_METER
-static s16 sBreathMeterStoredValue;
-static struct PowerMeterHUD sBreathMeterHUD = {
-    BREATH_METER_HIDDEN,
-    HUD_BREATH_METER_X,
-    HUD_BREATH_METER_HIDDEN_Y,
-};
-s32 sBreathMeterVisibleTimer = 0;
+    u8 airFrame, airHold;
 #endif
+} sHud;
 
-static struct CameraHUD sCameraHUD = { CAM_STATUS_NONE };
+static s16 sCameraStatus;
 
-/**
- * Renders a rgba16 16x16 glyph texture from a table list.
- */
-void render_hud_tex_lut(s32 x, s32 y, Texture *texture) {
-    Gfx *tempGfxHead = gDisplayListHead;
+// Galaxy layout alpha tracks sampled every two Wii frames for 30 Hz playback.
+static const u8 sCounterAppear[] = { 0, 0, 1, 5, 14, 30, 53, 85, 129, 185, 255 };
+static const u8 sCounterEnd[] = { 0, 4, 15, 33, 58, 88, 123, 163, 207, 255, 255 };
+static const u8 sCameraAlpha[] = { 0, 67, 121, 164, 196, 220, 236, 247, 252, 255, 255 };
 
-    gDPPipeSync(tempGfxHead++);
-    gDPSetTextureImage(tempGfxHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture);
-    gSPDisplayList(tempGfxHead++, &dl_hud_img_load_tex_block);
-    gSPTextureRectangle(tempGfxHead++, x << 2, y << 2, (x + 15) << 2, (y + 15) << 2,
-                        G_TX_RENDERTILE, 0, 0, 4 << 10, 1 << 10);
-
-    gDisplayListHead = tempGfxHead;
+void reset_hud(void) {
+    bzero(&sHud, sizeof(sHud));
+    sCameraStatus = CAM_STATUS_NONE;
 }
 
-/**
- * Renders a rgba16 8x8 glyph texture from a table list.
- */
-void render_hud_small_tex_lut(s32 x, s32 y, Texture *texture) {
-    Gfx *tempGfxHead = gDisplayListHead;
-
-    gDPSetTile(tempGfxHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 0, 0, G_TX_LOADTILE, 0,
-                G_TX_WRAP | G_TX_NOMIRROR, G_TX_NOMASK, G_TX_NOLOD, G_TX_WRAP | G_TX_NOMIRROR, G_TX_NOMASK, G_TX_NOLOD);
-    gDPTileSync(tempGfxHead++);
-    gDPSetTile(tempGfxHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 2, 0, G_TX_RENDERTILE, 0,
-                G_TX_CLAMP, 3, G_TX_NOLOD, G_TX_CLAMP, 3, G_TX_NOLOD);
-    gDPSetTileSize(tempGfxHead++, G_TX_RENDERTILE, 0, 0, (8 - 1) << G_TEXTURE_IMAGE_FRAC, (8 - 1) << G_TEXTURE_IMAGE_FRAC);
-    gDPPipeSync(tempGfxHead++);
-    gDPSetTextureImage(tempGfxHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, texture);
-    gDPLoadSync(tempGfxHead++);
-    gDPLoadBlock(tempGfxHead++, G_TX_LOADTILE, 0, 0, 8 * 8 - 1, CALC_DXT(8, G_IM_SIZ_16b_BYTES));
-    gSPTextureRectangle(tempGfxHead++, x << 2, y << 2, (x + 7) << 2, (y + 7) << 2, G_TX_RENDERTILE,
-                        0, 0, 4 << 10, 1 << 10);
-
-    gDisplayListHead = tempGfxHead;
+void set_hud_camera_status(s16 status) {
+    sCameraStatus = status;
 }
 
-/**
- * Renders power meter health segment texture using a table list.
- */
-void render_power_meter_health_segment(s16 numHealthWedges) {
-    Texture *(*healthLUT)[] = segmented_to_virtual(&power_meter_health_segments_lut);
-    Gfx *tempGfxHead = gDisplayListHead;
-
-    gDPPipeSync(tempGfxHead++);
-    gDPSetTextureImage(tempGfxHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1,
-                       (*healthLUT)[numHealthWedges - 1]);
-    gDPLoadSync(tempGfxHead++);
-    gDPLoadBlock(tempGfxHead++, G_TX_LOADTILE, 0, 0, 32 * 32 - 1, CALC_DXT(32, G_IM_SIZ_16b_BYTES));
-    gSP1Triangle(tempGfxHead++, 0, 1, 2, 0);
-    gSP1Triangle(tempGfxHead++, 0, 2, 3, 0);
-
-    gDisplayListHead = tempGfxHead;
+void hud_camera_blocked(void) {
+    sHud.blockedFrames = 10;
 }
 
-/**
- * Renders power meter display lists.
- * That includes the "POWER" base and the colored health segment textures.
- */
-void render_dl_power_meter(s16 numHealthWedges) {
-    Mtx *mtx = alloc_display_list(sizeof(Mtx));
-
-    if (mtx == NULL) {
-        return;
-    }
-
-    guTranslate(mtx, (f32) sPowerMeterHUD.x, (f32) sPowerMeterHUD.y, 0);
-
-    gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(mtx++),
-              G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_PUSH);
-    gSPDisplayList(gDisplayListHead++, &dl_power_meter_base);
-
-    if (numHealthWedges != 0) {
-        gSPDisplayList(gDisplayListHead++, &dl_power_meter_health_segments_begin);
-        render_power_meter_health_segment(numHealthWedges);
-        gSPDisplayList(gDisplayListHead++, &dl_power_meter_health_segments_end);
-    }
-
-    gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
+static u8 advance_fade(u8 frame, s32 show) {
+    return approach_s32_symmetric(frame, show ? HUD_FADE_FRAMES : 0, 1);
 }
 
-/**
- * Power meter animation called when there's less than 8 health segments
- * Checks its timer to later change into deemphasizing mode.
- */
-void animate_power_meter_emphasized(void) {
-    s16 hudDisplayFlags = gHudDisplay.flags;
+static void update_counter(struct HudCounter *counter, s16 target, s32 countDown) {
+    if (target < counter->value && !countDown) counter->value = target;
+    if (counter->hold) counter->hold--;
+    if (counter->flash) counter->flash--;
 
-    if (!(hudDisplayFlags & HUD_DISPLAY_FLAG_EMPHASIZE_POWER)) {
-        if (sPowerMeterVisibleTimer == 45.0f) {
-            sPowerMeterHUD.animation = POWER_METER_DEEMPHASIZING;
-        }
+    s32 changed = counter->value != target;
+    s32 show = sHud.groupVisible || counter->hold || changed;
+    counter->frame = advance_fade(counter->frame, show);
+    if (show) {
+        counter->alpha = MAX(counter->alpha, sCounterAppear[counter->frame]);
     } else {
-        sPowerMeterVisibleTimer = 0;
+        counter->alpha = MIN(counter->alpha, sCounterEnd[counter->frame]);
+    }
+    if (changed && counter->frame == HUD_FADE_FRAMES && !(gGlobalTimer & 1)) {
+        counter->value += target > counter->value ? 1 : -1;
+        counter->flash = 5;
+        counter->hold = HUD_COUNTER_HOLD;
     }
 }
 
-/**
- * Power meter animation called after emphasized mode.
- * Moves power meter y pos speed until it's at 200 to be visible.
- */
-static void animate_power_meter_deemphasizing(void) {
-    s16 speed = 5;
-
-    if (sPowerMeterHUD.y > HUD_POWER_METER_Y - 20) speed = 3;
-    if (sPowerMeterHUD.y > HUD_POWER_METER_Y - 10) speed = 2;
-    if (sPowerMeterHUD.y > HUD_POWER_METER_Y -  5) speed = 1;
-
-    sPowerMeterHUD.y += speed;
-
-    if (sPowerMeterHUD.y > HUD_POWER_METER_Y) {
-        sPowerMeterHUD.y = HUD_POWER_METER_Y;
-        sPowerMeterHUD.animation = POWER_METER_VISIBLE;
-    }
-}
-
-/**
- * Power meter animation called when there's 8 health segments.
- * Moves power meter y pos quickly until it's at 301 to be hidden.
- */
-static void animate_power_meter_hiding(void) {
-    sPowerMeterHUD.y += 20;
-    if (sPowerMeterHUD.y > HUD_POWER_METER_HIDDEN_Y) {
-        sPowerMeterHUD.animation = POWER_METER_HIDDEN;
-        sPowerMeterVisibleTimer = 0;
-    }
-}
-
-/**
- * Handles power meter actions depending of the health segments values.
- */
-void handle_power_meter_actions(s16 numHealthWedges) {
-    // Show power meter if health is not full, less than 8
-    if (numHealthWedges < 8 && sPowerMeterStoredHealth == 8
-        && sPowerMeterHUD.animation == POWER_METER_HIDDEN) {
-        sPowerMeterHUD.animation = POWER_METER_EMPHASIZED;
-        sPowerMeterHUD.y = HUD_POWER_METER_EMPHASIZED_Y;
+static void update_hud_animation(void) {
+    struct MarioState *m = gMarioState;
+    s32 health = CLAMP(gHudDisplay.wedges, 0, MARIO_MAX_HP);
+    if (!sHud.initialized) {
+        sHud.stars.value = gHudDisplay.stars;
+        sHud.coins.value = gHudDisplay.coins;
+        sHud.bits.value = m->numStarBits;
+        sHud.lives.value = gHudDisplay.lives;
+        sHud.health = health;
+        sHud.initialized = TRUE;
     }
 
-    // Show power meter if health is full, has 8
-    if (numHealthWedges == 8 && sPowerMeterStoredHealth == 7) {
-        sPowerMeterVisibleTimer = 0;
+    s32 idle = !gPlayer1Controller->buttonDown && !gPlayer1Controller->stickMag
+               && !(m->action & (ACT_FLAG_AIR | ACT_FLAG_ON_POLE | ACT_FLAG_HANGING))
+               && (m->action & ACT_GROUP_MASK) != ACT_GROUP_CUTSCENE
+               && m->action != ACT_GRABBED && get_dialog_id() < 0;
+    if (sHud.groupVisible) {
+        if (sHud.groupHold) sHud.groupHold--;
+        else if (!idle) sHud.groupVisible = FALSE;
+    } else if (idle && ++sHud.idleFrames > 30) {
+        sHud.groupVisible = TRUE;
+        sHud.groupHold = HUD_COUNTER_HOLD;
+        sHud.idleFrames = 0;
+    } else if (!idle) {
+        sHud.idleFrames = 0;
     }
 
-    // After health is full, hide power meter
-    if (numHealthWedges == 8 && sPowerMeterVisibleTimer > 45.0f) {
-        sPowerMeterHUD.animation = POWER_METER_HIDING;
-    }
+    update_counter(&sHud.stars, gHudDisplay.stars, FALSE);
+    update_counter(&sHud.coins, gHudDisplay.coins, FALSE);
+    update_counter(&sHud.bits, m->numStarBits, TRUE);
+#ifdef ENABLE_LIVES
+    update_counter(&sHud.lives, gHudDisplay.lives, FALSE);
+#endif
 
-    // Update to match health value
-    sPowerMeterStoredHealth = numHealthWedges;
-
-#ifndef BREATH_METER
-    // If Mario is swimming, keep power meter visible
-    if (gPlayerCameraState->action & ACT_FLAG_SWIMMING) {
-        if (sPowerMeterHUD.animation == POWER_METER_HIDDEN
-            || sPowerMeterHUD.animation == POWER_METER_EMPHASIZED) {
-            sPowerMeterHUD.animation = POWER_METER_DEEMPHASIZING;
-            sPowerMeterHUD.y = HUD_POWER_METER_EMPHASIZED_Y;
-        }
-        sPowerMeterVisibleTimer = 0;
+    if (sHud.lifeHold) sHud.lifeHold--;
+    if (sHud.damageFrames) sHud.damageFrames--;
+    if (health != sHud.health) {
+        if (health < sHud.health) sHud.damageFrames = 13;
+        sHud.lifeHold = HUD_COUNTER_HOLD;
+        sHud.lifeFrame = HUD_FADE_FRAMES;
+        sHud.health = health;
     }
+    sHud.lifeFrame = advance_fade(sHud.lifeFrame, health < MARIO_MAX_HP || sHud.lifeHold || sHud.groupVisible);
+
+    s32 eye = sCameraStatus & CAM_STATUS_C_UP;
+    s32 pressed = gPlayer1Controller->buttonPressed & (U_CBUTTONS | D_CBUTTONS | L_CBUTTONS | R_CBUTTONS | R_TRIG);
+    if (eye || pressed) sHud.cameraHold = HUD_CAMERA_HOLD;
+    else if (sHud.cameraFrame == HUD_FADE_FRAMES && sHud.cameraHold) sHud.cameraHold--;
+    sHud.eyeFrame = sHud.cameraFrame ? advance_fade(sHud.eyeFrame, eye) : (eye ? HUD_FADE_FRAMES : 0);
+    sHud.cameraFrame = advance_fade(sHud.cameraFrame, sHud.cameraHold && sCameraStatus);
+    if (sHud.blockedFrames && sHud.cameraFrame == HUD_FADE_FRAMES) sHud.blockedFrames--;
+
+#ifdef BREATH_METER
+    if ((m->action & ACT_FLAG_SWIMMING) && m->pos[1] < m->waterLevel - 80) sHud.airHold = 30;
+    else if (gHudDisplay.breath < 8) sHud.airHold = 30;
+    else if (sHud.airHold) sHud.airHold--;
+    sHud.airFrame = advance_fade(sHud.airFrame, sHud.airHold);
 #endif
 }
 
-/**
- * Renders the power meter that shows when Mario is in underwater
- * or has taken damage and has less than 8 health segments.
- * And calls a power meter animation function depending of the value defined.
- */
-void render_hud_power_meter(void) {
-    s16 shownHealthWedges = gHudDisplay.wedges;
-    if (sPowerMeterHUD.animation != POWER_METER_HIDING) handle_power_meter_actions(shownHealthWedges);
-    if (sPowerMeterHUD.animation == POWER_METER_HIDDEN) return;
-    switch (sPowerMeterHUD.animation) {
-        case POWER_METER_EMPHASIZED:    animate_power_meter_emphasized();    break;
-        case POWER_METER_DEEMPHASIZING: animate_power_meter_deemphasizing(); break;
-        case POWER_METER_HIDING:        animate_power_meter_hiding();        break;
-        default:                                                             break;
+static void hud_tint(s32 color, s32 alpha) {
+    gDPPipeSync(gDisplayListHead++);
+    gDPSetEnvColor(gDisplayListHead++, color, color, color, alpha);
+}
+
+// Flash.brlan brightens the dark parts of the digits for five game frames.
+static void set_digit_flash(s32 frame) {
+    static const u8 strength[] = { 0, 225, 241, 155, 51, 0 };
+    gDPPipeSync(gDisplayListHead++);
+    if (frame) {
+        gDPSetPrimColor(gDisplayListHead++, 0, strength[frame], 255, 255, 160, 255);
+        gDPSetCombineLERP(gDisplayListHead++, PRIMITIVE, TEXEL0, PRIM_LOD_FRAC, TEXEL0, TEXEL0, 0, ENVIRONMENT, 0,
+                                             PRIMITIVE, TEXEL0, PRIM_LOD_FRAC, TEXEL0, TEXEL0, 0, ENVIRONMENT, 0);
+    } else {
+        gDPSetCombineMode(gDisplayListHead++, G_CC_FADEA, G_CC_FADEA);
     }
-    render_dl_power_meter(shownHealthWedges);
-    sPowerMeterVisibleTimer++;
+}
+
+static void draw_counter(const struct HudCounter *counter, u8 icon, s32 y, s32 rightAligned) {
+    if (!counter->alpha) return;
+    const Texture *const *glyphs = segmented_to_virtual(main_hud_lut);
+    char digits[8];
+    s32 length = sprintf(digits, "%d", MAX(0, counter->value));
+    s32 hidden = HUD_FADE_FRAMES - counter->frame;
+    f32 slide = 0.26f * hidden * hidden;
+    f32 x = rightAligned ? GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(53 + (length - 1) * HUD_GLYPH_ADVANCE) + slide
+                         : GFX_DIMENSIONS_RECT_FROM_LEFT_EDGE(24) - slide;
+    f32 digitLift = 2.f * sins(counter->flash * 0x8000 / 5);
+
+    for (s32 shadow = 1; shadow >= 0; shadow--) {
+        f32 offset = shadow * 1.5f;
+        f32 dx = x + offset, dy = y + offset;
+        hud_tint(shadow ? 0 : 255, shadow ? counter->alpha * 100 / 255 : counter->alpha);
+        draw_hud_tile(dx - 10.5f, dy - 10.5f, glyphs[icon], 32, 21.f);
+        gDPPipeSync(gDisplayListHead++);
+        gDPSetTextureFilter(gDisplayListHead++, G_TF_BILERP);
+        draw_hud_tile(dx + 7.f, dy - 6.25f, glyphs[GLYPH_MULTIPLY], 32, 16.75f);
+        gDPPipeSync(gDisplayListHead++);
+        gDPSetTextureFilter(gDisplayListHead++, G_TF_POINT);
+        if (!shadow && counter->flash) set_digit_flash(counter->flash);
+        for (s32 i = 0; i < length; i++) {
+            draw_hud_tile(dx + 22.25f + i * HUD_GLYPH_ADVANCE, dy - 8.5f - digitLift, glyphs[digits[i] - '0'], 32, 17);
+        }
+        if (!shadow && counter->flash) set_digit_flash(0);
+    }
+}
+
+static void draw_life_meter(void) {
+    s32 frame = sHud.lifeFrame;
+    if (!frame) return;
+    const Texture *const *glyphs = segmented_to_virtual(main_hud_lut);
+    s32 hp = sHud.health;
+    s32 alpha = frame * frame * (30 - 2 * frame) * 255 / 1000;
+    s32 x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(43) + (255 - alpha) * 26 / 255;
+    s32 y = 47;
+    s32 size = 51;
+    if (sHud.damageFrames) {
+        static const s8 shake[13][2] = {
+            {0,0}, {4,4}, {0,8}, {-4,4}, {-1,0}, {3,3}, {0,5},
+            {-3,3}, {-1,0}, {2,1}, {0,3}, {-1,1}, {0,0}
+        };
+        x += shake[13 - sHud.damageFrames][0];
+        y += shake[13 - sHud.damageFrames][1];
+    } else if (hp > 0 && hp < MARIO_MAX_HP) {
+        s32 period = hp == 1 ? 6 : 12;
+        size += (s32)(2.5f * (1.f - coss((gGlobalTimer % period) * 0x10000 / period)));
+    }
+    hud_tint(255, alpha);
+    draw_hud_image(x - size * 46 / 96, y - size * 46 / 96, size, size,
+                   galaxy_life_meter + hp * 96 * 96 * 4, 96, 96);
+    s32 titleWidth = size * 2 / 3, digitSize = size * 24 / 51;
+    draw_hud_image(x - titleWidth / 2, y - size * 60 / 96, titleWidth, titleWidth / 2, galaxy_life_label, 64, 32);
+    f32 digitX = x - digitSize * 0.5f, digitY = y - digitSize * 0.5f;
+    hud_tint(0, alpha * 100 / 255);
+    draw_hud_tile(digitX + 2.f, digitY + 1.25f, glyphs[hp], 32, digitSize);
+    hud_tint(255, alpha);
+    s32 flash = MAX(0, (s32)sHud.lifeHold - (HUD_COUNTER_HOLD - 5));
+    if (flash) set_digit_flash(flash);
+    draw_hud_tile(digitX, digitY, glyphs[hp], 32, digitSize);
+    if (flash) set_digit_flash(0);
+}
+
+static void draw_camera_status(void) {
+    s32 frame = sHud.cameraFrame;
+    if (!frame) return;
+    const Texture *const *icons = segmented_to_virtual(main_hud_camera_lut);
+    s32 alpha = sCameraAlpha[frame], eye = sHud.eyeFrame;
+    s32 x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(38) + (255 - alpha) * 18 / 255;
+    s32 y = SCREEN_HEIGHT / 2 - 8;
+    s32 blend = eye * eye * (30 - 2 * eye);
+    for (s32 shadow = 1; shadow >= 0; shadow--) {
+        s32 dx = x + shadow * 2, dy = y + shadow * 2;
+        s32 opacity = shadow ? alpha * 2 / 5 : alpha;
+        s32 color = shadow ? 0 : 255;
+        if (eye < HUD_FADE_FRAMES) {
+            hud_tint(color, opacity * (1000 - blend) / 1000);
+            draw_hud_tile(dx - 12, dy - 12 + 21 * blend / 1000, icons[GLYPH_CAM_CAMERA], 32, 25);
+        }
+        if (eye) {
+            hud_tint(color, opacity * blend / 1000);
+            draw_hud_tile(dx - 11, dy - 28 + 20 * blend / 1000, icons[GLYPH_CAM_EYE], 32, 23);
+        }
+        s32 pad = 0;
+        if (frame == HUD_FADE_FRAMES) {
+            pad = eye == HUD_FADE_FRAMES ? 4 : ((sCameraStatus & CAM_STATUS_FIXED) ? 0 : 1)
+                                                   + ((gMarioState->action & ACT_FLAG_ALLOW_FIRST_PERSON) ? 2 : 0);
+        }
+        hud_tint(color, opacity);
+        draw_hud_tile(dx, dy + 3, icons[GLYPH_CAM_DPAD] + pad * HUD_TILE_BYTES, 32, 25);
+        if ((sHud.blockedFrames >= 6 && sHud.blockedFrames <= 8)
+            || (sHud.blockedFrames >= 1 && sHud.blockedFrames <= 3)) {
+            draw_hud_tile(dx + 4, dy + 7, icons[GLYPH_CAM_FIXED], 32, 17);
+        }
+    }
 }
 
 #ifdef BREATH_METER
-/**
- * Renders breath meter health segment texture using a table list.
- */
-void render_breath_meter_segment(s16 numBreathWedges) {
-    Texture *(*breathLUT)[];
-    breathLUT = segmented_to_virtual(&breath_meter_segments_lut);
-    Gfx *tempGfxHead = gDisplayListHead;
-
-    gDPPipeSync(tempGfxHead++);
-    gDPSetTextureImage(tempGfxHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 1, (*breathLUT)[numBreathWedges - 1]);
-    gDPLoadSync(tempGfxHead++);
-    gDPLoadBlock(tempGfxHead++, G_TX_LOADTILE, 0, 0, 32 * 32 - 1, CALC_DXT(32, G_IM_SIZ_16b_BYTES));
-    gSP1Triangle(tempGfxHead++, 0, 1, 2, 0);
-    gSP1Triangle(tempGfxHead++, 0, 2, 3, 0);
-
-    gDisplayListHead = tempGfxHead;
-}
-
-/**
- * Renders breath meter display lists.
- * That includes the base and the colored segment textures.
- */
-void render_dl_breath_meter(s16 numBreathWedges) {
-    Mtx *mtx = alloc_display_list(sizeof(Mtx));
-
-    if (mtx == NULL) {
-        return;
+static void draw_air_meter(void) {
+    if (!sHud.airFrame) return;
+    Vec3f view;
+    linear_mtxf_mul_vec3f_and_translate(gCameraTransform, view, gMarioState->pos);
+    if (view[2] >= -1.f || sFOVState.fov <= 0.f) return;
+    f32 scale = (SCREEN_HEIGHT / 2) / (-view[2] * tans(DEGREES(sFOVState.fov * 0.5f)));
+    f32 viewX = view[0] * coss(gLakituState.roll) - view[1] * sins(gLakituState.roll);
+    f32 viewY = view[0] * sins(gLakituState.roll) + view[1] * coss(gLakituState.roll);
+#ifdef WIDE
+    if (gConfig.widescreen) viewX *= 0.75f;
+#endif
+    s32 air = CLAMP(gHudDisplay.breath, 0, 8);
+    s32 frame = sHud.airFrame;
+    static const u8 widths[] = {0, 15, 15, 16, 20, 23, 22, 21, 21, 21, 21};
+    static const u8 heights[] = {0, 10, 25, 26, 22, 19, 20, 21, 21, 21, 21};
+    s32 w = sHud.airHold ? widths[frame] : 21 * frame / HUD_FADE_FRAMES;
+    s32 h = sHud.airHold ? heights[frame] : w;
+    if (air < 4 && frame == HUD_FADE_FRAMES) {
+        s32 pulse = (s32)(1.5f * (1.f - coss(gGlobalTimer * (6 - air) * 0x400)));
+        w += pulse;
+        h += pulse;
     }
-
-    guTranslate(mtx, (f32) sBreathMeterHUD.x, (f32) sBreathMeterHUD.y, 0);
-    gSPMatrix(      gDisplayListHead++, VIRTUAL_TO_PHYSICAL(mtx++),
-                    G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_PUSH);
-    gSPDisplayList( gDisplayListHead++, &dl_breath_meter_base);
-    if (numBreathWedges != 0) {
-        gSPDisplayList(gDisplayListHead++, &dl_breath_meter_health_segments_begin);
-        render_breath_meter_segment(numBreathWedges);
-        gSPDisplayList(gDisplayListHead++, &dl_breath_meter_health_segments_end);
-    }
-    gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
-}
-
-/**
- * Breath meter animation called after emphasized mode.
- * Moves breath meter y pos speed until it's visible.
- */
-static void animate_breath_meter_sliding_in(void) {
-    approach_s16_symmetric_bool(&sBreathMeterHUD.y, HUD_BREATH_METER_Y, 5);
-    if (sBreathMeterHUD.y         == HUD_BREATH_METER_Y) {
-        sBreathMeterHUD.animation = BREATH_METER_VISIBLE;
-    }
-}
-
-/**
- * Breath meter animation called when there's 8 health segments.
- * Moves breath meter y pos quickly until it's hidden.
- */
-static void animate_breath_meter_sliding_out(void) {
-    approach_s16_symmetric_bool(&sBreathMeterHUD.y, HUD_BREATH_METER_HIDDEN_Y, 20);
-    if (sBreathMeterHUD.y         == HUD_BREATH_METER_HIDDEN_Y) {
-        sBreathMeterHUD.animation = BREATH_METER_HIDDEN;
-    }
-}
-
-/**
- * Handles breath meter actions depending of the health segments values.
- */
-void handle_breath_meter_actions(s16 numBreathWedges) {
-    // Show breath meter if health is not full, less than 8
-    if ((numBreathWedges < 8) && (sBreathMeterStoredValue == 8) && sBreathMeterHUD.animation == BREATH_METER_HIDDEN) {
-        sBreathMeterHUD.animation = BREATH_METER_SHOWING;
-        // sBreathMeterHUD.y         = HUD_BREATH_METER_Y;
-    }
-    // Show breath meter if breath is full, has 8
-    if ((numBreathWedges == 8) && (sBreathMeterStoredValue  == 7)) sBreathMeterVisibleTimer  = 0;
-    // After breath is full, hide breath meter
-    if ((numBreathWedges == 8) && (sBreathMeterVisibleTimer > 45)) sBreathMeterHUD.animation = BREATH_METER_HIDING;
-    // Update to match breath value
-    sBreathMeterStoredValue = numBreathWedges;
-    // If Mario is swimming, keep breath meter visible
-    if (gPlayerCameraState->action & ACT_FLAG_SWIMMING) {
-        if (sBreathMeterHUD.animation == BREATH_METER_HIDDEN) {
-            sBreathMeterHUD.animation = BREATH_METER_SHOWING;
-        }
-        sBreathMeterVisibleTimer = 0;
-    }
-}
-
-void render_hud_breath_meter(void) {
-    s16 shownBreathAmount = gHudDisplay.breath;
-    if (sBreathMeterHUD.animation != BREATH_METER_HIDING) handle_breath_meter_actions(shownBreathAmount);
-    if (sBreathMeterHUD.animation == BREATH_METER_HIDDEN) return;
-    switch (sBreathMeterHUD.animation) {
-        case BREATH_METER_SHOWING:       animate_breath_meter_sliding_in();  break;
-        case BREATH_METER_HIDING:        animate_breath_meter_sliding_out(); break;
-        default:                                                             break;
-    }
-    render_dl_breath_meter(shownBreathAmount);
-    sBreathMeterVisibleTimer++;
+    s32 x = SCREEN_WIDTH / 2 + viewX * scale + 32;
+    s32 y = SCREEN_HEIGHT / 2 - viewY * scale + 37 + (sHud.airHold ? 16 / (frame + 1) : 0);
+    hud_tint(255, 255);
+    draw_hud_image(x - w / 2, y - h / 2, w, h, galaxy_air_meter + air * HUD_TILE_BYTES, 32, 32);
 }
 #endif
-
-
-/**
- * Renders the amount of lives Mario has.
- */
-void render_hud_mario_lives(void) {
-    print_text(GFX_DIMENSIONS_RECT_FROM_LEFT_EDGE(22), HUD_TOP_Y, ","); // 'Mario Head' glyph
-    print_text(GFX_DIMENSIONS_RECT_FROM_LEFT_EDGE(38), HUD_TOP_Y, "*"); // 'X' glyph
-    print_text_fmt_int(GFX_DIMENSIONS_RECT_FROM_LEFT_EDGE(54), HUD_TOP_Y, "%d", gHudDisplay.lives);
-}
 
 #ifdef VANILLA_STYLE_CUSTOM_DEBUG
 void render_debug_mode(void) {
@@ -586,28 +515,6 @@ void render_debug_mode(void) {
     print_fps(10,80);
 }
 #endif
-
-/**
- * Renders the amount of coins collected.
- */
-void render_hud_coins(void) {
-    print_text(HUD_COINS_X, HUD_TOP_Y, "$"); // 'Coin' glyph
-    print_text((HUD_COINS_X + 16), HUD_TOP_Y, "*"); // 'X' glyph
-    print_text_fmt_int((HUD_COINS_X + 30), HUD_TOP_Y, "%d", gHudDisplay.coins);
-}
-
-/**
- * Renders the amount of stars collected.
- * Disables "X" glyph when Mario has 100 stars or more.
- */
-void render_hud_stars(void) {
-    if (gHudFlash == HUD_FLASH_STARS && gGlobalTimer & 0x8) return;
-    s8 showX = (gHudDisplay.stars < 100);
-    print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(HUD_STARS_X), HUD_TOP_Y, "^"); // 'Star' glyph
-    if (showX) print_text((GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(HUD_STARS_X) + 16), HUD_TOP_Y, "*"); // 'X' glyph
-    print_text_fmt_int((showX * 14) + GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(HUD_STARS_X - 16),
-                       HUD_TOP_Y, "%d", gHudDisplay.stars);
-}
 
 /**
  * Unused function that renders the amount of keys collected.
@@ -625,7 +532,7 @@ void render_hud_keys(void) {
  * Renders the timer when Mario start sliding in PSS.
  */
 void render_hud_timer(void) {
-    Texture *(*hudLUT)[58] = segmented_to_virtual(&main_hud_lut);
+    s32 x = GFX_DIMENSIONS_RECT_FROM_LEFT_EDGE(20);
     u16 timerValFrames = gHudDisplay.timer;
     u16 timerMins = timerValFrames / (30 * 60);
     u16 timerSecs = (timerValFrames - (timerMins * 1800)) / 30;
@@ -633,145 +540,62 @@ void render_hud_timer(void) {
 
 #if MULTILANG
     switch (eu_get_language()) {
-        case LANGUAGE_ENGLISH: print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150), 185,  "TIME"); break;
-        case LANGUAGE_FRENCH:  print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(155), 185, "TEMPS"); break;
-        case LANGUAGE_GERMAN:  print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150), 185,  "ZEIT"); break;
+        case LANGUAGE_ENGLISH: print_text(x, 185, "TIME"); break;
+        case LANGUAGE_FRENCH:  print_text(x, 185, "TEMPS"); break;
+        case LANGUAGE_GERMAN:  print_text(x, 185, "ZEIT"); break;
     }
 #else
-    print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150), 185, "TIME");
+    print_text(x, 185, "TIME");
 #endif
 
-    print_text_fmt_int(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(91), 185, "%0d", timerMins);
-    print_text_fmt_int(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(71), 185, "%02d", timerSecs);
-    print_text_fmt_int(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(37), 185, "%d", timerFracSecs);
+    print_text_fmt_int(x + 64, 185, "%0d", timerMins);
+    print_text_fmt_int(x + 84, 185, "%02d", timerSecs);
+    print_text_fmt_int(x + 118, 185, "%d", timerFracSecs);
 
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_begin);
-    render_hud_tex_lut(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(81), 32, (*hudLUT)[GLYPH_APOSTROPHE]);
-    render_hud_tex_lut(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(46), 32, (*hudLUT)[GLYPH_DOUBLE_QUOTE]);
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_end);
+    gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
+    draw_hud_char(x + 74, 32, GLYPH_APOSTROPHE);
+    draw_hud_char(x + 109, 32, GLYPH_DOUBLE_QUOTE);
+    gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
 }
 
-/**
- * Sets HUD status camera value depending of the actions
- * defined in update_camera_status.
- */
-void set_hud_camera_status(s16 status) {
-    sCameraHUD.status = status;
-}
-
-/**
- * Renders camera HUD glyphs using a table list, depending of
- * the camera status called, a defined glyph is rendered.
- */
-void render_hud_camera_status(void) {
-    Texture *(*cameraLUT)[6] = segmented_to_virtual(&main_hud_camera_lut);
-    s32 x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(HUD_CAMERA_X);
-    s32 y = 205;
-
-    if (sCameraHUD.status == CAM_STATUS_NONE) {
-        return;
-    }
-
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_begin);
-    render_hud_tex_lut(x, y, (*cameraLUT)[GLYPH_CAM_CAMERA]);
-
-    switch (sCameraHUD.status & CAM_STATUS_MODE_GROUP) {
-        case CAM_STATUS_MARIO:
-            render_hud_tex_lut(x + 16, y, (*cameraLUT)[GLYPH_CAM_MARIO_HEAD]);
-            break;
-        case CAM_STATUS_LAKITU:
-            render_hud_tex_lut(x + 16, y, (*cameraLUT)[GLYPH_CAM_LAKITU_HEAD]);
-            break;
-        case CAM_STATUS_FIXED:
-            render_hud_tex_lut(x + 16, y, (*cameraLUT)[GLYPH_CAM_FIXED]);
-            break;
-    }
-
-    switch (sCameraHUD.status & CAM_STATUS_C_MODE_GROUP) {
-        case CAM_STATUS_C_DOWN:
-            render_hud_small_tex_lut(x + 4, y + 16, (*cameraLUT)[GLYPH_CAM_ARROW_DOWN]);
-            break;
-        case CAM_STATUS_C_UP:
-            render_hud_small_tex_lut(x + 4, y - 8, (*cameraLUT)[GLYPH_CAM_ARROW_UP]);
-            break;
-    }
-
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_end);
-}
-
-/**
- * Render HUD strings using hudDisplayFlags with it's render functions,
- * excluding the cannon reticle which detects a camera preset for it.
- */
 void render_hud(void) {
-    s16 hudDisplayFlags = gHudDisplay.flags;
+    s16 flags = gHudDisplay.flags;
+    if (!flags || !gCurrentArea || !gCurrentArea->camera
+        || gMarioState->action == ACT_GALAXY_FLY_IN || gMarioState->action == ACT_GALAXY_FLY_IN_LAND) return;
 
-    if (hudDisplayFlags == HUD_DISPLAY_NONE) {
-        sPowerMeterHUD.animation = POWER_METER_HIDDEN;
-        sPowerMeterStoredHealth = 8;
-        sPowerMeterVisibleTimer = 0;
-#ifdef BREATH_METER
-        sBreathMeterHUD.animation = BREATH_METER_HIDDEN;
-        sBreathMeterStoredValue = 8;
-        sBreathMeterVisibleTimer = 0;
-#endif
-    } else {
 #ifdef VERSION_EU
-        // basically create_dl_ortho_matrix but guOrtho screen width is different
-        Mtx *mtx = alloc_display_list(sizeof(*mtx));
-
-        if (mtx == NULL) {
-            return;
-        }
-
-        create_dl_identity_matrix();
-        guOrtho(mtx, -16.0f, SCREEN_WIDTH + 16, 0, SCREEN_HEIGHT, -10.0f, 10.0f, 1.0f);
-        gSPPerspNormalize(gDisplayListHead++, 0xFFFF);
-        gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(mtx),
-                  G_MTX_PROJECTION | G_MTX_MUL | G_MTX_NOPUSH);
+    Mtx *mtx = alloc_display_list(sizeof(*mtx));
+    if (mtx == NULL) return;
+    create_dl_identity_matrix();
+    guOrtho(mtx, -16.0f, SCREEN_WIDTH + 16, 0, SCREEN_HEIGHT, -10.0f, 10.0f, 1.0f);
+    gSPPerspNormalize(gDisplayListHead++, 0xFFFF);
+    gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(mtx), G_MTX_PROJECTION | G_MTX_MUL | G_MTX_NOPUSH);
 #else
-        create_dl_ortho_matrix();
+    create_dl_ortho_matrix();
 #endif
 
-        if (gCurrentArea != NULL && gCurrentArea->camera->mode == CAMERA_MODE_INSIDE_CANNON) {
-            render_hud_cannon_reticle();
-        }
-
+    if (!gCurrentArea->camera->cutscene && sCurrPlayMode != PLAY_MODE_PAUSED) {
+        if (sCurrPlayMode == PLAY_MODE_NORMAL) update_hud_animation();
+        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_begin);
+        if (flags & HUD_DISPLAY_FLAG_STAR_COUNT) draw_counter(&sHud.stars, GLYPH_STAR, 29, FALSE);
+        if (flags & HUD_DISPLAY_FLAG_COIN_COUNT) draw_counter(&sHud.coins, GLYPH_COIN, SCREEN_HEIGHT - 50, TRUE);
+        if (flags & HUD_DISPLAY_FLAG_STAR_BITS) draw_counter(&sHud.bits, GLYPH_STAR_BIT, SCREEN_HEIGHT - 29, TRUE);
 #ifdef ENABLE_LIVES
-        if (hudDisplayFlags & HUD_DISPLAY_FLAG_LIVES) {
-            render_hud_mario_lives();
-        }
+        if (flags & HUD_DISPLAY_FLAG_LIVES) draw_counter(&sHud.lives, GLYPH_MARIO_HEAD, SCREEN_HEIGHT - 29, FALSE);
 #endif
-
-        if (hudDisplayFlags & HUD_DISPLAY_FLAG_COIN_COUNT) {
-            render_hud_coins();
+        if (flags & HUD_DISPLAY_FLAG_CAMERA_AND_POWER) {
+            draw_life_meter();
+            draw_camera_status();
         }
-
-        if (hudDisplayFlags & HUD_DISPLAY_FLAG_STAR_COUNT) {
-            render_hud_stars();
-        }
-
-        if (hudDisplayFlags & HUD_DISPLAY_FLAG_KEYS) {
-            render_hud_keys();
-        }
-
 #ifdef BREATH_METER
-        if (hudDisplayFlags & HUD_DISPLAY_FLAG_BREATH_METER) render_hud_breath_meter();
+        if (flags & HUD_DISPLAY_FLAG_BREATH_METER) draw_air_meter();
 #endif
-
-        if (hudDisplayFlags & HUD_DISPLAY_FLAG_CAMERA_AND_POWER) {
-            render_hud_power_meter();
-            render_hud_camera_status();
-        }
-
-        if (hudDisplayFlags & HUD_DISPLAY_FLAG_TIMER) {
-            render_hud_timer();
-        }
-
-#ifdef VANILLA_STYLE_CUSTOM_DEBUG
-        if (gCustomDebugMode) {
-            render_debug_mode();
-        }
-#endif
+        gSPDisplayList(gDisplayListHead++, dl_rgba16_text_end);
     }
+    if (gCurrentArea->camera->mode == CAMERA_MODE_INSIDE_CANNON) render_hud_cannon_reticle();
+    if (flags & HUD_DISPLAY_FLAG_KEYS) render_hud_keys();
+    if (flags & HUD_DISPLAY_FLAG_TIMER) render_hud_timer();
+#ifdef VANILLA_STYLE_CUSTOM_DEBUG
+    if (gCustomDebugMode) render_debug_mode();
+#endif
 }

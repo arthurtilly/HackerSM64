@@ -80,14 +80,16 @@ const BehaviorScript *sWarpBhvSpawnTable[] = {
     bhvHardAirKnockBackWarp,    bhvSpinAirborneCircleWarp, bhvDeathWarp,               bhvSpinAirborneWarp,
     bhvFlyingWarp,              bhvSwimmingWarp,           bhvPaintingStarCollectWarp, bhvPaintingDeathWarp,
     bhvAirborneStarCollectWarp, bhvAirborneDeathWarp,      bhvLaunchStarCollectWarp,   bhvLaunchDeathWarp,
+    bhvGalaxyFlyInWarp,
 };
 
 u8 sSpawnTypeFromWarpBhv[] = {
     MARIO_SPAWN_DOOR_WARP,             MARIO_SPAWN_IDLE,                 MARIO_SPAWN_PIPE,                  MARIO_SPAWN_PIPE,
-    MARIO_SPAWN_PIPE,                  MARIO_SPAWN_TELEPORT,             MARIO_SPAWN_INSTANT_ACTIVE,        MARIO_SPAWN_AIRBORNE,
+    MARIO_SPAWN_WARP_PIPE,             MARIO_SPAWN_TELEPORT,             MARIO_SPAWN_INSTANT_ACTIVE,        MARIO_SPAWN_AIRBORNE,
     MARIO_SPAWN_HARD_AIR_KNOCKBACK,    MARIO_SPAWN_SPIN_AIRBORNE_CIRCLE, MARIO_SPAWN_DEATH,                 MARIO_SPAWN_SPIN_AIRBORNE,
     MARIO_SPAWN_FLYING,                MARIO_SPAWN_SWIMMING,             MARIO_SPAWN_PAINTING_STAR_COLLECT, MARIO_SPAWN_PAINTING_DEATH,
     MARIO_SPAWN_AIRBORNE_STAR_COLLECT, MARIO_SPAWN_AIRBORNE_DEATH,       MARIO_SPAWN_LAUNCH_STAR_COLLECT,   MARIO_SPAWN_LAUNCH_DEATH,
+    MARIO_SPAWN_GALAXY_FLY_IN,
 };
 
 Vp gViewport = { {
@@ -317,15 +319,15 @@ static f32 sample_gravity_field(const struct ZoneGravity *field, const Vec3f pos
     return distance;
 }
 
-void apply_zone_gravity(struct Object *obj) {
-    Vec3f sum = { 0.0f, -1.0f, 0.0f };
+static void sample_zone_gravity(const Vec3f pos, Vec3f sum) {
+    vec3_copy(sum, gVec3fNY);
     s32 priority = S32_MIN;
     f32 firstDistance = 0.f;
     for (s32 i = 0; i < sZoneGravityCount; i++) {
         const struct ZoneGravity *field = &gZoneGravity[i];
         if (field->priority < priority) break;
         Vec3f down;
-        f32 distance = sample_gravity_field(field, &obj->oPosVec, down);
+        f32 distance = sample_gravity_field(field, pos, down);
         if (distance < 0.f) continue;
         distance = MAX(1.f, distance - field->distant);
         f32 sign = (field->flags & ZONE_GRAVITY_INVERSE) ? -1.f : 1.f;
@@ -340,21 +342,82 @@ void apply_zone_gravity(struct Object *obj) {
             for (s32 j = 0; j < 3; j++) sum[j] += weight * down[j];
         }
     }
-    obj_set_gravity_direction(obj, sum);
+}
+
+static void normalize_gravity_sample(Vec3f down) {
+    f32 lengthSq = vec3_sumsq(down);
+    if (lengthSq <= NEAR_ZERO) {
+        vec3_zero(down);
+    } else {
+        vec3_scale(down, 1.f / sqrtf(lengthSq));
+    }
+}
+
+void apply_zone_gravity(struct Object *obj) {
+    if (obj == gMarioObject && gMarioState->action == ACT_GALAXY_FLY_IN) return;
+    s32 useMarioCenter = obj == gMarioObject && obj->gravityTurnStep != 0;
+    if (useMarioCenter && gMarioState->gravityTurnTicks) return;
+    Vec3f down;
+    sample_zone_gravity(&obj->oPosVec, down);
+    if (useMarioCenter) {
+        Vec3f center, centerDown;
+        f32 height = (gMarioState->action & ACT_FLAG_SHORT_HITBOX) ? 40.f : 60.f;
+        obj_offset_up(obj, center, &obj->oPosVec, height);
+        sample_zone_gravity(center, centerDown);
+        normalize_gravity_sample(centerDown);
+        normalize_gravity_sample(down);
+        // Galaxy uses the center by default. At a sharp boundary, follow the previous pull.
+        if (vec3_dot(centerDown, down) >= 0.9f
+            || vec3_dot(obj->gravityDir, centerDown) >= vec3_dot(obj->gravityDir, down)) {
+            vec3_copy(down, centerDown);
+        }
+    }
+    obj_set_gravity_direction(obj, down);
+    if (!obj->gravityTurnStep) obj->gravityTurnStep = GRAVITY_TURN_STEP;
+}
+
+static Quat world_to_zone_box(const Vec3s angle) {
+    Quat q;
+    quat_from_zxy(&q, angle);
+    return (Quat){ -q.x, -q.y, -q.z, q.w };
+}
+
+const struct ZoneLight *area_light_at(const Vec3f pos) {
+    for (s32 i = 0; i < gCurrentArea->lightCount; i++) {
+        const struct ZoneLight *light = &gCurrentArea->lights[i];
+        if (light->shape == ZONE_LIGHT_DEFAULT) return light;
+        Vec3f p;
+        vec3_diff(p, pos, light->center);
+        if (light->worldToBox.w != 1.f) quat_rotate_vec3f(p, &light->worldToBox, p);
+        const f32 *half = light->halfSize;
+        if (light->shape == ZONE_LIGHT_CYLINDER) {
+            if (absf(p[1]) <= half[1] && sqr(p[0]) + sqr(p[2]) < sqr(half[0])) return light;
+        } else if (p[0] >= -half[0] && p[0] < half[0] && p[1] >= -half[1] && p[1] < half[1]
+                && p[2] >= -half[2] && p[2] < half[2]) {
+            return light;
+        }
+    }
+    return NULL;
 }
 
 static void load_zone(struct Area *area) {
     const struct LevelZone *zone = area->zone;
+    area->flyIn = read_zone_table(&zone->flyIn, MEMORY_POOL_LEFT);
+    area->flyInFrames = zone->flyIn.size / sizeof(*area->flyIn);
     load_zone_gravity(&zone->gravity);
+    struct ZoneLight *lights = read_zone_table(&zone->lights, MEMORY_POOL_LEFT);
+    area->lights = lights;
+    area->lightCount = zone->lights.size / sizeof(*lights);
+    for (s32 i = 0; i < area->lightCount; i++) {
+        lights[i].worldToBox = world_to_zone_box(lights[i].angle);
+    }
 
     if (area->camera && zone->cameras.size) {
         struct ZoneCamera *zones = read_zone_table(&zone->cameras, MEMORY_POOL_LEFT);
         area->camera->zones = zones;
         area->camera->zoneCount = zone->cameras.size / sizeof(*zones);
         for (s32 i = 0; i < area->camera->zoneCount; i++) {
-            Quat q;
-            quat_from_zxy(&q, zones[i].boxAngle);
-            zones[i].worldToBox = (Quat){ -q.x, -q.y, -q.z, q.w };
+            zones[i].worldToBox = world_to_zone_box(zones[i].boxAngle);
         }
     }
 
@@ -463,6 +526,8 @@ void unload_area(void) {
     }
     area->flags = AREA_FLAG_UNLOAD;
     area->graphNode = NULL;
+    area->lights = NULL;
+    area->lightCount = 0;
     area->camera = gCamera = NULL;
     gCurrentArea = NULL;
     gWarpTransition.isActive = FALSE;

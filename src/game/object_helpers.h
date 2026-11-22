@@ -84,6 +84,7 @@ struct Object *spawn_object_rel_with_rot(struct Object *parent, ModelID32 model,
 struct Object *spawn_water_droplet(struct Object *parent, struct WaterDropletParams *params);
 struct Object *spawn_object_at_origin(struct Object *parent, UNUSED s32 unusedArg, ModelID32 model, const BehaviorScript *behavior);
 struct Object *spawn_object(struct Object *parent, ModelID32 model, const BehaviorScript *behavior);
+struct Object *spawn_object_if_available(struct Object *parent, ModelID32 model, const BehaviorScript *behavior);
 struct Object *try_to_spawn_object(s16 offsetY, f32 scale, struct Object *parent, ModelID32 model, const BehaviorScript *behavior);
 struct Object *spawn_object_with_scale(struct Object *parent, ModelID32 model, const BehaviorScript *behavior, f32 scale);
 struct Object *spawn_object_relative(s16 behaviorParam, s16 relativePosX, s16 relativePosY, s16 relativePosZ,

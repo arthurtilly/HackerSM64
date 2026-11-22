@@ -332,7 +332,8 @@ enum GeoLayoutCommands {
 
 /**
  * 0x14: Create billboarding node with optional display list. Axis vector must
- * be non-zero when using cylindrical billboarding.
+ * be non-zero when using cylindrical billboarding. For spherical billboards,
+ * an optional local axis sets the sprite's up direction in the view plane.
  *   0x01: u8 params
  *      0b1000_0000: if set, enable displayList field and drawingLayer
  *      0b0000_1111: drawingLayer
@@ -364,6 +365,10 @@ enum GeoLayoutCommands {
     GEO_BILLBOARD_WITH_MODE_AND_DL(layer, FALSE, tx, ty, tz, 0, 0, 0, displayList)
 #define GEO_BILLBOARD() \
     GEO_BILLBOARD_WITH_PARAMS(0, 0, 0, 0)
+#define GEO_BILLBOARD_WITH_ROLL(tx, ty, tz) \
+    GEO_BILLBOARD_WITH_MODE(LAYER_FORCE, FALSE, tx, ty, tz, 0, 1, 0)
+#define GEO_BILLBOARD_WITH_ROLL_AND_DL(layer, tx, ty, tz, displayList) \
+    GEO_BILLBOARD_WITH_MODE_AND_DL(layer, FALSE, tx, ty, tz, 0, 1, 0, displayList)
 #define GEO_BILLBOARD_CYLINDRICAL(ax, ay, az) \
     GEO_BILLBOARD_WITH_MODE(0, TRUE, 0, 0, 0, ax, ay, az)
 #define GEO_BILLBOARD_CYLINDRICAL_WITH_DL(layer, ax, ay, az, displayList) \
@@ -378,6 +383,15 @@ enum GeoLayoutCommands {
 #define GEO_DISPLAY_LIST(layer, displayList) \
     CMD_BBH(GEO_CMD_NODE_DISPLAY_LIST, layer, 0x0000), \
     CMD_PTR(displayList)
+
+// Consecutive draws with the same material share setup and cleanup within a layer.
+// Keep the descriptor with the geolayout. Its lists preserve per-object ENV color.
+struct GeoMaterial {
+    const Gfx *begin, *end;
+};
+
+#define GEO_DISPLAY_LIST_WITH_MATERIAL(layer, displayList, material) \
+    CMD_BBH(GEO_CMD_NODE_DISPLAY_LIST, layer, 1), CMD_PTR(displayList), CMD_PTR(material)
 
 /**
  * 0x16: Create shadow scene graph node

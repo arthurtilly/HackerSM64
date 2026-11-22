@@ -20,6 +20,7 @@
 #define OBJECT_FIELD_SURFACE(index)       index
 #define OBJECT_FIELD_VPTR(index)          index
 #define OBJECT_FIELD_CVPTR(index)         index
+#define OBJECT_FIELD_MARIO_OVERLAP(index) index
 #else
 #define OBJECT_FIELD_U32(index)           rawData.asU32[index]
 #define OBJECT_FIELD_S32(index)           rawData.asS32[index]
@@ -35,6 +36,7 @@
 #define OBJECT_FIELD_SURFACE(index)       rawData.asSurface[index]
 #define OBJECT_FIELD_VPTR(index)          rawData.asVoidPtr[index]
 #define OBJECT_FIELD_CVPTR(index)         rawData.asConstVoidPtr[index]
+#define OBJECT_FIELD_MARIO_OVERLAP(index) rawData.asMarioOverlap[index]
 #else
 #define OBJECT_FIELD_S16P(index)          ptrData.asS16P[index]
 #define OBJECT_FIELD_S32P(index)          ptrData.asS32P[index]
@@ -45,6 +47,7 @@
 #define OBJECT_FIELD_SURFACE(index)       ptrData.asSurface[index]
 #define OBJECT_FIELD_VPTR(index)          ptrData.asVoidPtr[index]
 #define OBJECT_FIELD_CVPTR(index)         ptrData.asConstVoidPtr[index]
+#define OBJECT_FIELD_MARIO_OVERLAP(index) ptrData.asMarioOverlap[index]
 #endif
 #endif
 
@@ -54,7 +57,7 @@
 #define /*0x090*/ oDialogResponse             OBJECT_FIELD_S16(0x02, 0)
 #define /*0x092*/ oDialogState                OBJECT_FIELD_S16(0x02, 1)
 #define /*0x094*/ oUnk94                      OBJECT_FIELD_U32(0x03)
-// 0x98 unused/removed.
+#define /*0x098*/ oMarioOverlap               OBJECT_FIELD_MARIO_OVERLAP(0x04)
 #define /*0x09C*/ oIntangibleTimer            OBJECT_FIELD_S32(0x05)
 /* Position vector */
 #define /*0x0A0*/ O_POS_INDEX                 0x06
@@ -103,6 +106,13 @@
 #define /*0x0E8*/ oFloorHeight                                  OBJECT_FIELD_F32(0x18)
 #define /*0x0EC*/ oMoveFlags                                    OBJECT_FIELD_U32(0x19)
 #define /*0x0F0*/ oAnimState                                    OBJECT_FIELD_S32(0x1A)
+
+#define oLumaSlingStar          OBJECT_FIELD_OBJ(0x1B)
+#define oSlingStarTurn          OBJECT_FIELD_F32(0x1B)
+#define oSlingStarSpinSpeed     OBJECT_FIELD_F32(0x1C)
+#define oStarHaloGoldLife       OBJECT_FIELD_S16(0x1D, 0)
+#define oStarHaloWhiteLife      OBJECT_FIELD_S16(0x1D, 1)
+#define oSlingStarShineTimer    OBJECT_FIELD_S32(0x1E)
 // 0x0F4-0x110 (0x1B-0x22) are object specific and defined below the common fields.
 /* Angle Velocity vector */
 #define /*0x114*/ O_ANGLE_VEL_INDEX                             0x23
@@ -131,7 +141,7 @@
 #define /*0x140*/ oParentRelativePosZ                           OBJECT_FIELD_F32(O_PARENT_RELATIVE_POS_Z_INDEX)
 /* Common fields */
 #define /*0x144*/ oBehParams2ndByte                             OBJECT_FIELD_S32(0x2F)
-// 0x148 unused, possibly a third param byte.
+#define /*0x148*/ oWallHitboxOffset                             OBJECT_FIELD_F32(0x30)
 #define /*0x14C*/ oAction                                       OBJECT_FIELD_S32(0x31)
 #define /*0x150*/ oSubAction                                    OBJECT_FIELD_S32(0x32)
 #define /*0x154*/ oTimer                                        OBJECT_FIELD_S32(0x33)
@@ -366,9 +376,6 @@
 #define /*0x104*/ oBullyKBTimerAndMinionKOCounter OBJECT_FIELD_S32(0x1F)
 #define /*0x108*/ oBullyMarioCollisionAngle       OBJECT_FIELD_S32(0x20)
 
-/* Butterfly */
-#define /*0x0F4*/ oButterflyYPhase                              OBJECT_FIELD_S32(0x1B)
-
 /* Triplet Butterfly */
 #define /*0x0F4*/ oTripletButterflyScale             OBJECT_FIELD_F32(0x1B)
 #define /*0x0F8*/ oTripletButterflySpeed             OBJECT_FIELD_F32(0x1C)
@@ -480,9 +487,8 @@
 #define /*0x100*/ oElevatorType OBJECT_FIELD_S32(0x1E)
 
 /* Exclamation Box */
-#define /*0x0F4*/ oExclamationBoxHorizontalScale OBJECT_FIELD_F32(0x1B)
-#define /*0x0F8*/ oExclamationBoxVerticalScale   OBJECT_FIELD_F32(0x1C)
-#define /*0x0FC*/ oExclamationBoxScaleAngle      OBJECT_FIELD_S32(0x1D)
+#define /*0x0F4*/ oBoxTimeLeft   OBJECT_FIELD_S32(0x1B)
+#define /*0x0F8*/ oBoxSingleBits OBJECT_FIELD_S32(0x1C)
 
 /* Eyerok Boss */
 #define /*0x0F8*/ oEyerokBossNumHands         OBJECT_FIELD_S32(0x1C)
@@ -572,15 +578,31 @@
 #define /*0x0F8*/ oHorizontalGrindelDistToHome OBJECT_FIELD_F32(0x1C)
 #define /*0x0FC*/ oHorizontalGrindelOnGround   OBJECT_FIELD_S32(0x1D)
 
+/* Galaxy vegetation */
+#define /*0x0F4*/ oPlantNext       OBJECT_FIELD_OBJ(0x1B)
+#define /*0x0F8*/ oPlantHintCursor OBJECT_FIELD_OBJ(0x1C)
+#define /*0x0FC*/ oPlantHintTimer  OBJECT_FIELD_S32(0x1D)
+#define /*0x100*/ oPlantItemModel  OBJECT_FIELD_S32(0x1E)
+
+/* Galaxy plant hint sparkle */
+#define oHintSparkleLife  OBJECT_FIELD_S32(0x1B)
+#define oHintSparkleScale OBJECT_FIELD_F32(0x1C)
+
+/* Crystal Cage */
+#define oCrystalPlacements      OBJECT_FIELD_CVPTR(0x1B)
+
+/* Octoomba */
+#define oOctoombaPatrolAxis     OBJECT_FIELD_F32(0x1B) // three world coordinates
+#define oOctoombaPatrolStart    OBJECT_FIELD_F32(0x1E)
+#define oOctoombaPatrolEnd      OBJECT_FIELD_F32(0x1F)
+
 /* Goomba */
 #define /*0x0F4*/ oGoombaSize                OBJECT_FIELD_S32(0x1B)
 #define /*0x0F8*/ oGoombaScale               OBJECT_FIELD_F32(0x1C)
-#define /*0x0FC*/ oGoombaWalkTimer           OBJECT_FIELD_S32(0x1D)
-#define /*0x100*/ oGoombaTargetYaw           OBJECT_FIELD_S32(0x1E)
-#define /*0x104*/ oGoombaBlinkTimer          OBJECT_FIELD_S32(0x1F)
-#define /*0x108*/ oGoombaTurningAwayFromWall OBJECT_FIELD_S32(0x20)
-#define /*0x10C*/ oGoombaRelativeSpeed       OBJECT_FIELD_F32(0x21)
+#define /*0x0FC*/ oGoombaTargetVec           OBJECT_FIELD_F32(0x1D) // three world coordinates
+#define /*0x108*/ oGoombaDefeatFrames        OBJECT_FIELD_S32(0x20)
 #ifdef FLOOMBAS
+#define /*0x10C*/ oGoombaBlinkTimer          OBJECT_FIELD_S32(0x21)
 #define /*0x110*/ oIsFloomba OBJECT_FIELD_S32(0x22)
 
 #ifdef INTRO_FLOOMBAS
@@ -971,6 +993,16 @@
 
 /* Sound Effect */
 #define /*0x0F4*/ oSoundEffectBits      OBJECT_FIELD_S32(0x1B)
+
+/* Star Bit */
+#define /*0x0F4*/ oStarBitHeading OBJECT_FIELD_F32(0x1B) // three world coordinates
+#define /*0x100*/ oStarBitStep    OBJECT_FIELD_S32(0x1E) // Wii ticks in the current pickup action
+#define /*0x104*/ oStarBitSource  OBJECT_FIELD_OBJ(0x1F) // ShootingStar that reserved this drop
+
+#define /*0x0F4*/ oShootingStarAvailable OBJECT_FIELD_S32(0x1B)
+
+/* Star Bit pickup sparkle */
+#define oStarBitSparkleScale OBJECT_FIELD_F32(0x1C)
 
 /* Star Spawn */
 #define /*0x0F4*/ oStarSpawnDisFromHome OBJECT_FIELD_F32(0x1B)

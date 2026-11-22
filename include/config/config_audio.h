@@ -10,7 +10,7 @@
 #define PERSISTENT_CAP_MUSIC
 
 /**
- * Red coins should use the unchanging JP sound effect.
+ * Play every red coin pickup at the same pitch.
  */
 // #define JP_RED_COIN_SOUND
 

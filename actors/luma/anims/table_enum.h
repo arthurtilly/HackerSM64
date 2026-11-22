@@ -1,0 +1,11 @@
+#ifndef LUMA_ANIM_IDS_H
+#define LUMA_ANIM_IDS_H
+
+enum LumaAnims {
+	LUMA_ANIM_WAIT,
+	LUMA_ANIM_TALK,
+	LUMA_ANIM_TRAMPLED,
+	LUMA_ANIM_METAMORPHOSIS,
+};
+
+#endif

@@ -41,8 +41,9 @@ enum ObjFlags {
     OBJ_FLAG_COMPUTE_DIST_TO_MARIO             = (1 <<  6), // 0x00000040
     OBJ_FLAG_ACTIVE_FROM_AFAR                  = (1 <<  7), // 0x00000080
     OBJ_FLAG_PLAYER                            = (1 <<  8), // 0x00000100
+    OBJ_FLAG_USE_STRONG_LIGHT                  = (1 <<  9),
     OBJ_FLAG_HOLDABLE                          = (1 << 10), // 0x00000400
-    OBJ_FLAG_1000                              = (1 << 12), // 0x00001000
+    OBJ_FLAG_IGNORE_LIGHT_ZONES                = (1 << 11),
     OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO            = (1 << 13), // 0x00002000
     OBJ_FLAG_PERSISTENT_RESPAWN                = (1 << 14), // 0x00004000
     OBJ_FLAG_NO_AUTO_DISPLACEMENT              = (1 << 15), // 0x00008000
@@ -166,6 +167,12 @@ enum ActiveParticleFlags {
 #define GET_BPARAM2(behParams) GET_BPARAMS((behParams), 2, 1)
 #define GET_BPARAM3(behParams) GET_BPARAMS((behParams), 3, 1)
 #define GET_BPARAM4(behParams) GET_BPARAMS((behParams), 4, 1)
+
+// EarthenPipe's top joint rises 100 units, plus the placement's extra shaft height.
+#define WARP_PIPE_HEIGHT(params) (100 + GET_BPARAM4(params))
+
+// Byte 3 records how many of this ShootingStar's drops Mario has collected.
+#define SHOOTING_STAR(waitSeconds, burst, total) (((u32)(waitSeconds) << 24) | ((burst) << 16) | (total))
 
 // Read 2 bparams as a single value
 #define GET_BPARAM12(behParams) GET_BPARAMS((behParams), 1, 2)
@@ -770,24 +777,18 @@ enum ExclamationBoxContentsList { // oBehParams2ndByte, ExclamationBoxContents->
     EXCLAMATION_BOX_BP_STAR_4,
     EXCLAMATION_BOX_BP_STAR_5,
     EXCLAMATION_BOX_BP_STAR_6,
+    EXCLAMATION_BOX_BP_TIMER_STAR_BITS,
 };
 enum oBehParam1stByteExclamationBox {
     EXCLAMATION_BOX_BP1_NEEDS_SWITCH,
     EXCLAMATION_BOX_BP1_ALWAYS_ACTIVE,
 };
 enum oActionsExclamationBox {
-    EXCLAMATION_BOX_ACT_INIT,
-    EXCLAMATION_BOX_ACT_OUTLINE,
+    EXCLAMATION_BOX_ACT_CHECK_SWITCH,
     EXCLAMATION_BOX_ACT_ACTIVE,
-    EXCLAMATION_BOX_ACT_SCALING,
-    EXCLAMATION_BOX_ACT_EXPLODE,
+    EXCLAMATION_BOX_ACT_APPEAR_ITEM,
+    EXCLAMATION_BOX_ACT_BOMB,
     EXCLAMATION_BOX_ACT_WAIT_FOR_RESPAWN
-};
-enum oAnimStatesExcalamationBox {
-    EXCLAMATION_BOX_ANIM_STATE_RED,
-    EXCLAMATION_BOX_ANIM_STATE_GREEN,
-    EXCLAMATION_BOX_ANIM_STATE_BLUE,
-    EXCLAMATION_BOX_ANIM_STATE_YELLOW
 };
 
 /* Cap Switch */
@@ -901,15 +902,6 @@ enum oActionsStarDoor {
     #define AMP_ANIM_STATE_ON                               0x1
     /* Animations */
     #define AMP_ANIM_DEFAULT                                0x0
-
-/* Butterfly */
-    /* oAction */
-    #define BUTTERFLY_ACT_RESTING                           0x0
-    #define BUTTERFLY_ACT_FOLLOW_MARIO                      0x1
-    #define BUTTERFLY_ACT_RETURN_HOME                       0x2
-    /* Animations */
-    #define BUTTERFLY_ANIM_FLYING                           0x0
-    #define BUTTERFLY_ANIM_RESTING                          0x1
 
 /* Hoot */
     /* oAction */
@@ -1529,6 +1521,18 @@ enum animIDsSwoop {
     /* Animations */
     #define FLY_GUY_ANIM_FLYING                             0x0
 
+/* Galaxy vegetation. Byte 3 is reserved for per-plant respawn state. */
+#define PLANT_GROUP(group, count, model) (((u32)(group) << 24) | ((count) << 16) | (model))
+
+// Model and payout for a cage. The first byte indexes an optional placement table.
+#define CRYSTAL_REWARD(model, count) (((count) << 16) | (model))
+
+/* Octoomba. The third byte is reserved for SM64's respawn flags. */
+enum OctoombaPatrolDirection {
+    OCTOOMBA_FORWARD, OCTOOMBA_BACKWARD, OCTOOMBA_RIGHT, OCTOOMBA_LEFT
+};
+#define OCTOOMBA_PATROL(direction, speed, distance) (((u32)(distance) << 16) | ((speed) << 2) | (direction))
+
 /* Goomba triplet spawner */
     /* oBehParams2ndByte */
     #define GOOMBA_TRIPLET_SPAWNER_BP_SIZE_MASK             0x03
@@ -1549,21 +1553,20 @@ enum animIDsSwoop {
     #define GOOMBA_BP3_FLOOMBA_MIRRORED_STARTUP_ANIM        (1 << 7)
 #endif
     /* oAction */
-    #define GOOMBA_ACT_WALK                                 0x0
-    #define GOOMBA_ACT_ATTACKED_MARIO                       0x1
-    #define GOOMBA_ACT_JUMP                                 0x2
+    enum GoombaAction {
+        GOOMBA_ACT_WAIT,
+        GOOMBA_ACT_WALK,
+        GOOMBA_ACT_TURN,
+        GOOMBA_ACT_JUMP_START,
+        GOOMBA_ACT_JUMP,
+        GOOMBA_ACT_LAND,
+        GOOMBA_ACT_CHASE,
+        GOOMBA_ACT_CHASE_END,
+        GOOMBA_ACT_ATTACKED_MARIO,
 #if defined(FLOOMBAS) && defined(INTRO_FLOOMBAS)
-    #define FLOOMBA_ACT_STARTUP                             0x3
+        FLOOMBA_ACT_STARTUP,
 #endif
-    /* oAnimState */
-    #define GOOMBA_ANIM_STATE_EYES_OPEN                     OBJ_BLINKING_ANIM_STATE_EYES_OPEN
-    #define GOOMBA_ANIM_STATE_EYES_CLOSED                   OBJ_BLINKING_ANIM_STATE_EYES_CLOSED
-#ifdef FLOOMBAS
-    #define FLOOMBA_ANIM_STATE_EYES_OPEN                    (OBJ_BLINKING_ANIM_STATE_EYES_OPEN + 2)
-    #define FLOOMBA_ANIM_STATE_EYES_CLOSED                  (OBJ_BLINKING_ANIM_STATE_EYES_CLOSED + 2)
-#endif
-    /* Animations */
-    #define GOOMBA_ANIM_DEFAULT                             0x0
+    };
 
 /* Chain chomp */
     /* oAction */

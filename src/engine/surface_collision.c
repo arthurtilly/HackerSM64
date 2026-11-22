@@ -104,7 +104,7 @@ f32 collision_raycast(const Vec3f origin, const Vec3f dir, f32 length, f32 minFa
     PUPPYPRINT_GET_SNAPSHOT();
     struct Surface *nearest = NULL;
     if (length < 0.0f) goto done;
-    if (dir[0] == 0.0f && dir[2] == 0.0f) {
+    if (!(flags & COLLISION_FLAG_TWO_SIDED) && dir[0] == 0.0f && dir[2] == 0.0f) {
         if (dir[1] == 0.0f) goto done;
         f32 h = vertical_ray(origin[0], origin[1], origin[2], origin[1] + dir[1] * length,
                              dir[1] > 0.0f, minFacing, flags, &nearest);
@@ -124,8 +124,13 @@ f32 collision_raycast(const Vec3f origin, const Vec3f dir, f32 length, f32 minFa
                     for (u32 j = 0; j < node->count; j++) {
                         struct Surface *s = &tree->surfaces[node->offset + j];
                         f32 facing = -normal_dot(&s->normal, dir);
-                        if (facing <= minFacing || !accepts_surface(s, flags)) continue;
+                        if (((flags & COLLISION_FLAG_TWO_SIDED) ? absf(facing) : facing) <= minFacing
+                            || !accepts_surface(s, flags)) continue;
                         f32 d = normal_dot(&s->normal, origin) + s->originOffset;
+                        if (facing < 0.f) {
+                            facing = -facing;
+                            d = -d;
+                        }
                         if (d < 0.0f || d > facing * length) continue;
                         d /= facing;
                         Vec3f p = { origin[0] + dir[0] * d, origin[1] + dir[1] * d, origin[2] + dir[2] * d };
@@ -143,15 +148,14 @@ done:
     return nearest != NULL ? length : -1.0f;
 }
 
-static f32 cast_floor(f32 x, f32 y, f32 z, s32 flags, struct Surface **source) {
+static f32 cast_floor(f32 x, f32 y, f32 z, f32 minFacing, s32 flags, struct Surface **source) {
     PUPPYPRINT_ADD_COUNTER(gPuppyCallCounter.collision_floor);
     PUPPYPRINT_GET_SNAPSHOT();
     f32 h = FLOOR_LOWER_LIMIT;
     *source = NULL;
     y += FIND_FLOOR_BUFFER;
     if (!is_outside_level_bounds(x, z) && y >= h) {
-        // A steep face can receive a floor ray and still push a wall sphere sideways.
-        h = vertical_ray(x, y, z, h, FALSE, 0.0f, flags, source);
+        h = vertical_ray(x, y, z, h, FALSE, minFacing, flags, source);
         if (*source == NULL) gNumFindFloorMisses++;
     }
 #ifdef VANILLA_DEBUG
@@ -163,22 +167,23 @@ static f32 cast_floor(f32 x, f32 y, f32 z, s32 flags, struct Surface **source) {
 
 f32 find_floor_height(f32 x, f32 y, f32 z) {
     struct Surface *source;
-    return cast_floor(x, y, z, gCollisionFlags, &source);
+    return cast_floor(x, y, z, 0.0f, gCollisionFlags, &source);
 }
 
 f32 find_floor(f32 x, f32 y, f32 z, struct Surface **floor) {
-    return cast_floor(x, y, z, gCollisionFlags, floor);
+    return cast_floor(x, y, z, 0.0f, gCollisionFlags, floor);
 }
 
 f32 find_actor_floor(const struct Object *obj, const Vec3f pos, f32 offset, struct SurfaceContact *hit) {
+    f32 minFacing = obj == gMarioObject ? WALL_MAX_UP : 0.0f;
     if (obj->gravityDir[1] != -1.0f) {
         Vec3f origin;
         obj_offset_up(obj, origin, pos, offset + FIND_FLOOR_BUFFER);
-        f32 distance = collision_raycast(origin, obj->gravityDir, LEVEL_RAY_LENGTH, 0.0f, gCollisionFlags, hit);
+        f32 distance = collision_raycast(origin, obj->gravityDir, LEVEL_RAY_LENGTH, minFacing, gCollisionFlags, hit);
         return distance < 0.0f ? FLOOR_LOWER_LIMIT : obj_height(obj, origin) - distance;
     }
     struct Surface *source;
-    f32 height = cast_floor(pos[0], pos[1] + offset, pos[2], gCollisionFlags, &source);
+    f32 height = cast_floor(pos[0], pos[1] + offset, pos[2], minFacing, gCollisionFlags, &source);
     set_contact(hit, source);
     return height;
 }
@@ -329,8 +334,8 @@ s32 sweep_actor(const Vec3f pos, const Vec3f move, const Vec3f up, const struct 
                 if (s->lowerY > bounds.max[1] || s->upperY < bounds.min[1] || !accepts_surface(s, flags)) continue;
                 f32 normalUp = worldUp ? s->normal.y : normal_dot(&s->normal, up);
                 f32 approach = -normal_dot(&s->normal, move);
-                if (absf(normalUp) <= WALL_MAX_UP) {
-                    if (passGrates && s->type == SURFACE_VANISH_CAP_WALLS) continue;
+                if (shape->height == 0.0f || absf(normalUp) <= WALL_MAX_UP) {
+                    if (radius == 0.0f || (passGrates && s->type == SURFACE_VANISH_CAP_WALLS)) continue;
                     f32 d = normal_dot(&s->normal, pos) + s->originOffset;
                     sweep_wall_sphere(s, lower, move, radius, d + shape->lowerOffset * normalUp, approach, hit);
                     if (shape->upperOffset != shape->lowerOffset) {
@@ -445,7 +450,7 @@ s32 get_room_at_pos(f32 x, f32 y, f32 z) {
     if (gCurrentArea && gCurrentArea->zone && gCurrentArea->zone->surfaceRooms.size) {
         struct Surface *floor;
 
-        cast_floor(x, y, z, gCollisionFlags | COLLISION_FLAG_EXCLUDE_DYNAMIC | COLLISION_FLAG_INCLUDE_INTANGIBLE, &floor);
+        cast_floor(x, y, z, 0.0f, gCollisionFlags | COLLISION_FLAG_EXCLUDE_DYNAMIC | COLLISION_FLAG_INCLUDE_INTANGIBLE, &floor);
 
         if (floor != NULL) {
             return floor->room;

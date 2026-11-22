@@ -519,7 +519,7 @@ s32 act_debug_free_move(struct MarioState *m) {
     Vec3f pos;
 
     if (gPlayer1Controller->buttonPressed & L_TRIG) {
-        m->health = 0x880;
+        m->health = MARIO_MAX_HEALTH;
     }
 
     f32 speed = (gPlayer1Controller->buttonDown & B_BUTTON) ? 4.0f : 1.0f;
@@ -991,6 +991,63 @@ s32 act_warp_door_spawn(struct MarioState *m) {
     return FALSE;
 }
 
+// Keep the collision and gravity probe on the lid while the animation passes through it.
+static void draw_mario_in_pipe(struct MarioState *m, f32 offset) {
+    set_mario_animation(m, MARIO_ANIM_FIRST_PERSON);
+    obj_offset_up(m->usedObj, m->marioObj->header.gfx.pos, m->pos, offset);
+    vec3s_set(m->marioObj->header.gfx.angle, 0, m->faceAngle[1], 0);
+}
+
+static s32 act_enter_pipe(struct MarioState *m) {
+    // EarthenPipeReady's center joint spins toward the camera over 24 Wii frames.
+    static const s16 readyYaw[] = {
+        -30845, -25506, -17420, -7278, 4227, 16402, 28556, -25503, -15367, -7272, -1924, 0,
+    };
+    struct Object *pipe = m->usedObj;
+    Vec3f center;
+    obj_offset_up(pipe, center, &pipe->oPosVec, WARP_PIPE_HEIGHT(pipe->oBehParams));
+    if (m->actionTimer < 12) {
+        Vec3f toCamera;
+        vec3_diff(toCamera, gLakituState.pos, center);
+        s16 yaw = obj_yaw_from_direction(m->marioObj, toCamera);
+        s32 remaining = 12 - m->actionTimer;
+        m->faceAngle[1] += (s16)(yaw - m->faceAngle[1]) / remaining;
+        for (s32 i = 0; i < 3; i++) m->pos[i] += (center[i] - m->pos[i]) / remaining;
+        mario_set_forward_vel(m, 0.f);
+        m->vel[1] = 0.f;
+        draw_mario_in_pipe(m, 0.f);
+        m->marioObj->header.gfx.angle[1] += readyYaw[m->actionTimer];
+    } else {
+        if (m->actionTimer == 12) {
+            play_sound(SOUND_PIPE_WARP, gGlobalSoundSource);
+            queue_rumble_data(15, 80);
+        }
+        // EarthenPipeIn moves the hips from 59 to -190.5 over 72 Wii ticks.
+        draw_mario_in_pipe(m, -250.f * MIN(m->actionTimer - 12, 37) / 37.f);
+        if (m->actionTimer == 49) level_trigger_warp(m, WARP_OP_WARP_OBJECT);
+    }
+    if (m->actionTimer < 50) m->actionTimer++;
+    return FALSE;
+}
+
+static s32 act_exit_pipe(struct MarioState *m) {
+    if (m->actionTimer == 0) play_sound(SOUND_PIPE_WARP, gGlobalSoundSource);
+    if (m->actionTimer < 37) {
+        draw_mario_in_pipe(m, -247.f * (37 - m->actionTimer++) / 37.f);
+    } else {
+        if (m->actionTimer == 37) {
+            release_pipe_camera(m->area->camera);
+            m->vel[1] = 40.f;
+            play_sound(SOUND_MARIO_YAHOO, m->marioObj->header.gfx.cameraToObject);
+            m->usedObj->oInteractStatus = INT_STATUS_INTERACTED;
+        }
+        s32 anim = m->actionTimer < 62 ? MARIO_ANIM_FORWARD_SPINNING : MARIO_ANIM_GENERAL_FALL;
+        if (m->actionTimer < 62) m->actionTimer++;
+        launch_mario_until_land(m, ACT_JUMP_LAND_STOP, anim, 10.f);
+    }
+    return FALSE;
+}
+
 s32 act_emerge_from_pipe(struct MarioState *m) {
     struct Object *marioObj = m->marioObj;
 
@@ -1003,13 +1060,7 @@ s32 act_emerge_from_pipe(struct MarioState *m) {
 
     play_sound_if_no_flag(m, SOUND_MARIO_YAHOO, MARIO_MARIO_SOUND_PLAYED);
 #ifdef ENABLE_VANILLA_LEVEL_SPECIFIC_CHECKS
-    if (gCurrLevelNum == LEVEL_THI) {
-        if (gCurrAreaIndex == 2) {
-            play_sound_if_no_flag(m, SOUND_MENU_EXIT_PIPE, MARIO_ACTION_SOUND_PLAYED);
-        } else {
-            play_sound_if_no_flag(m, SOUND_MENU_ENTER_PIPE, MARIO_ACTION_SOUND_PLAYED);
-        }
-    }
+    if (gCurrLevelNum == LEVEL_THI) play_sound_if_no_flag(m, SOUND_PIPE_WARP, MARIO_ACTION_SOUND_PLAYED);
 #endif
 
     if (launch_mario_until_land(m, ACT_JUMP_LAND_STOP, MARIO_ANIM_SINGLE_JUMP, 8.0f)) {
@@ -1051,6 +1102,47 @@ s32 act_spawn_spin_airborne(struct MarioState *m) {
     return FALSE;
 }
 
+void update_galaxy_fly_in(struct MarioState *m) {
+    struct Object *obj = m->marioObj;
+    const struct GalaxyFlyInFrame *frame = &m->area->flyIn[m->actionTimer];
+    vec3s_to_vec3f(m->pos, frame->pos);
+    vec3_copy(obj->header.gfx.pos, m->pos);
+    quat_from_zxy(&obj->orientation, frame->angle);
+    obj->header.gfx.rotation = &obj->orientation;
+    set_mario_animation(m, frame->animation);
+    set_anim_to_frame(m, frame->animFrame);
+    m->marioBodyState->handState = frame->handState;
+    if (!gWarpTransition.isActive
+        && (frame->animation == MARIO_ANIM_SPACE_FLY_START || frame->animation == MARIO_ANIM_SPACE_FLY_LOOP)) {
+        play_sound(SOUND_GALAXY_FLY_IN_WIND, gGlobalSoundSource);
+    }
+    if (m->actionTimer == m->area->zone->flyInMusicFrame) {
+        play_cutscene_music(m->area->musicParam2);
+    }
+    if (++m->actionTimer == m->area->flyInFrames) {
+        Vec3f release;
+        vec3_diff(release, frame->pos, frame[-1].pos);
+        obj_world_to_local(obj, m->vel, release);
+        set_mario_action(m, ACT_GALAXY_FLY_IN_LAND, 0);
+    }
+}
+
+static s32 act_galaxy_fly_in_land(struct MarioState *m) {
+    if (!m->actionState) {
+        set_mario_animation(m, MARIO_ANIM_GALAXY_FALL);
+        m->marioBodyState->handState = MARIO_HAND_OPEN;
+        if (perform_air_step(m, 0) != AIR_STEP_LANDED) return FALSE;
+        play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_HEAVY_LANDING);
+        m->particleFlags |= PARTICLE_MIST_CIRCLE;
+        m->actionState = 1;
+    }
+    stop_and_set_height_to_floor(m);
+    s32 frame = set_mario_animation(m, MARIO_ANIM_LAND_SCENARIO_START);
+    m->marioBodyState->handState = frame >= 7 && frame < 35 ? MARIO_HAND_OPEN : MARIO_HAND_FISTS;
+    if (is_anim_at_end(m)) set_mario_action(m, ACT_IDLE, 0);
+    return FALSE;
+}
+
 s32 act_spawn_spin_landing(struct MarioState *m) {
     stop_and_set_height_to_floor(m);
     set_mario_animation(m, MARIO_ANIM_GENERAL_LAND);
@@ -1062,14 +1154,7 @@ s32 act_spawn_spin_landing(struct MarioState *m) {
 }
 
 /**
- * act_exit_airborne: Jump out of a level after collecting a Power Star (no
- ** sparkles)
- * Mario always faces a level entrance when he launches out of it, whether he
- * died or he collected a star/key. Because of that, we need him to move away
- * from the painting by setting his speed to -32.0f and have him face away from
- * the painting by adding 0x8000 (180 deg) to his graphics angle. We also set
- * his heal counter to 31 to restore 7.75 units of his health, and enable the
- * particle flag that generates sparkles.
+ * Mario jumps backward out of the level entrance with sparkles and heals on landing.
  */
 s32 act_exit_airborne(struct MarioState *m) {
 #ifdef BREATH_METER
@@ -1078,7 +1163,7 @@ s32 act_exit_airborne(struct MarioState *m) {
     if (15 < m->actionTimer++
         && launch_mario_until_land(m, ACT_EXIT_LAND_SAVE_DIALOG, MARIO_ANIM_GENERAL_FALL, -32.0f)) {
         // heal Mario
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
     }
     // rotate him to face away from the entrance
     m->marioObj->header.gfx.angle[1] += 0x8000;
@@ -1092,7 +1177,7 @@ s32 act_falling_exit_airborne(struct MarioState *m) {
 #endif
     if (launch_mario_until_land(m, ACT_EXIT_LAND_SAVE_DIALOG, MARIO_ANIM_GENERAL_FALL, 0.0f)) {
         // heal Mario
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
     }
     // rotate Mario to face away from the entrance
     m->marioObj->header.gfx.angle[1] += 0x8000;
@@ -1182,11 +1267,7 @@ s32 act_death_exit(struct MarioState *m) {
         && launch_mario_until_land(m, ACT_DEATH_EXIT_LAND, MARIO_ANIM_GENERAL_FALL, -32.0f)) {
         play_sound(SOUND_MARIO_OOOF2, m->marioObj->header.gfx.cameraToObject);
         queue_rumble_data(5, 80);
-#ifdef ENABLE_LIVES
-        m->numLives--;
-#endif
-        // restore 7.75 units of health
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
     }
     // one unit of health
     m->health = 0x0100;
@@ -1199,11 +1280,7 @@ s32 act_death_exit(struct MarioState *m) {
 s32 act_unused_death_exit(struct MarioState *m) {
     if (launch_mario_until_land(m, ACT_FREEFALL_LAND_STOP, MARIO_ANIM_GENERAL_FALL, 0.0f)) {
         play_sound(SOUND_MARIO_OOOF2, m->marioObj->header.gfx.cameraToObject);
-#ifdef ENABLE_LIVES
-        m->numLives--;
-#endif
-        // restore 7.75 units of health
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
     }
     // one unit of health
     m->health = 0x0100;
@@ -1217,11 +1294,7 @@ s32 act_falling_death_exit(struct MarioState *m) {
     if (launch_mario_until_land(m, ACT_DEATH_EXIT_LAND, MARIO_ANIM_GENERAL_FALL, 0.0f)) {
         play_sound(SOUND_MARIO_OOOF2, m->marioObj->header.gfx.cameraToObject);
         queue_rumble_data(5, 80);
-#ifdef ENABLE_LIVES
-        m->numLives--;
-#endif
-        // restore 7.75 units of health
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
     }
     // one unit of health
     m->health = 0x0100;
@@ -1247,7 +1320,7 @@ s32 act_special_exit_airborne(struct MarioState *m) {
 
     if (launch_mario_until_land(m, ACT_EXIT_LAND_SAVE_DIALOG, MARIO_ANIM_SINGLE_JUMP, -24.0f)) {
         // heal Mario
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
         m->actionArg = 1;
     }
 
@@ -1270,10 +1343,7 @@ s32 act_special_death_exit(struct MarioState *m) {
 
     if (launch_mario_until_land(m, ACT_HARD_BACKWARD_GROUND_KB, MARIO_ANIM_BACKWARD_AIR_KB, -24.0f)) {
         queue_rumble_data(5, 80);
-#ifdef ENABLE_LIVES
-        m->numLives--;
-#endif
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
     }
     // show Mario
     marioObj->header.gfx.node.flags |= GRAPH_RENDER_ACTIVE;
@@ -1524,8 +1594,7 @@ s32 act_squished(struct MarioState *m) {
                           2.0f - squishAmount);
             } else {
                 if (!(m->flags & MARIO_METAL_CAP) && m->invincTimer == 0) {
-                    // cap on: 3 units; cap off: 4.5 units
-                    m->hurtCounter += m->flags & MARIO_CAP_ON_HEAD ? 12 : 18;
+                    mario_take_hit(m);
                     play_sound_if_no_flag(m, SOUND_MARIO_ATTACKED, MARIO_MARIO_SOUND_PLAYED);
                 }
 
@@ -1584,11 +1653,11 @@ s32 act_squished(struct MarioState *m) {
         }
     }
 
-    // squished for more than 10 seconds, so kill Mario
     if (m->actionArg++ > 300) {
-        // 0 units of health
-        m->health = 0x00FF;
-        m->hurtCounter = 0;
+        m->actionArg = 0;
+        if (!(m->flags & MARIO_METAL_CAP)) mario_take_hit(m);
+    }
+    if (m->health < 0x100) {
         level_trigger_warp(m, WARP_OP_DEATH);
         // woosh, he's gone!
         set_mario_action(m, ACT_DISAPPEARED, 0);
@@ -1699,7 +1768,7 @@ static void intro_cutscene_raise_pipe(struct MarioState *m) {
     sIntroWarpPipeObj->oPosY = camera_approach_f32_symmetric(sIntroWarpPipeObj->oPosY, 260.0f, 10.0f);
 
     if (m->actionTimer == 0) {
-        play_sound(SOUND_MENU_EXIT_PIPE, sIntroWarpPipeObj->header.gfx.cameraToObject);
+        play_sound(SOUND_PIPE_WARP, sIntroWarpPipeObj->header.gfx.cameraToObject);
     }
 
     if (m->actionTimer++ == TIMER_RAISE_PIPE) {
@@ -1743,7 +1812,7 @@ static void intro_cutscene_land_outside_pipe(struct MarioState *m) {
 
 static void intro_cutscene_lower_pipe(struct MarioState *m) {
     if (m->actionTimer++ == 0) {
-        play_sound(SOUND_MENU_ENTER_PIPE, sIntroWarpPipeObj->header.gfx.cameraToObject);
+        play_sound(SOUND_PIPE_WARP, sIntroWarpPipeObj->header.gfx.cameraToObject);
         set_mario_animation(m, MARIO_ANIM_FIRST_PERSON);
     }
 
@@ -1806,7 +1875,7 @@ static s32 act_intro_cutscene(struct MarioState *m) {
 static void jumbo_star_cutscene_falling(struct MarioState *m) {
     if (m->actionState == ACT_STATE_JUMBO_STAR_CUTSCENE_FALLING_FALL) {
 #ifdef POWER_STARS_HEAL
-        m->healCounter = 31;
+        m->healCounter = MARIO_FULL_HEAL_TICKS;
 #ifdef BREATH_METER
         m->breathCounter = 31;
 #endif
@@ -2662,8 +2731,11 @@ s32 mario_execute_cutscene_action(struct MarioState *m) {
         case ACT_PUSHING_DOOR:               cancel = act_going_through_door(m);         break;
         case ACT_WARP_DOOR_SPAWN:            cancel = act_warp_door_spawn(m);            break;
         case ACT_EMERGE_FROM_PIPE:           cancel = act_emerge_from_pipe(m);           break;
+        case ACT_ENTER_PIPE:                 cancel = act_enter_pipe(m);                 break;
+        case ACT_EXIT_PIPE:                  cancel = act_exit_pipe(m);                  break;
         case ACT_SPAWN_SPIN_AIRBORNE:        cancel = act_spawn_spin_airborne(m);        break;
         case ACT_SPAWN_SPIN_LANDING:         cancel = act_spawn_spin_landing(m);         break;
+        case ACT_GALAXY_FLY_IN_LAND:         cancel = act_galaxy_fly_in_land(m);         break;
         case ACT_EXIT_AIRBORNE:              cancel = act_exit_airborne(m);              break;
         case ACT_EXIT_LAND_SAVE_DIALOG:      cancel = act_exit_land_save_dialog(m);      break;
         case ACT_DEATH_EXIT:                 cancel = act_death_exit(m);                 break;

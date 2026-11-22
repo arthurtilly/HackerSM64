@@ -251,6 +251,8 @@ struct AnimInfo {
 enum ObjectTransformFlags {
     GRAPH_OBJ_GRAVITY_FRAME = (1 << 0),
     GRAPH_OBJ_PARENT        = (1 << 1),
+    GRAPH_OBJ_BILLBOARD_ROLL    = (1 << 2),
+    GRAPH_OBJ_NO_SHADOW         = (1 << 3),
 };
 
 struct GraphNodeObject {
@@ -277,6 +279,9 @@ struct ObjectNode {
 // whether some of these pointers point to ObjectNode or Object.
 #define MAX_OBJECT_FIELDS 0x50
 
+struct Object;
+typedef s32 (*MarioOverlapFunc)(struct Object *, const Vec3f);
+
 struct Object {
     /*0x000*/ struct ObjectNode header;
     /*0x068*/ struct Object *parentObj;
@@ -302,6 +307,7 @@ struct Object {
         struct Surface *asSurface[MAX_OBJECT_FIELDS];
         void *asVoidPtr[MAX_OBJECT_FIELDS];
         const void *asConstVoidPtr[MAX_OBJECT_FIELDS];
+        MarioOverlapFunc asMarioOverlap[MAX_OBJECT_FIELDS];
 #endif
     } rawData;
 #if IS_64_BIT
@@ -315,13 +321,15 @@ struct Object {
         struct Surface *asSurface[MAX_OBJECT_FIELDS];
         void *asVoidPtr[MAX_OBJECT_FIELDS];
         const void *asConstVoidPtr[MAX_OBJECT_FIELDS];
+        MarioOverlapFunc asMarioOverlap[MAX_OBJECT_FIELDS];
     } ptrData;
 #endif
-    /*0x1C8*/ u32 unused1;
+    /*0x1C8*/ const struct ZoneLight *lightZone;
     /*0x1CC*/ const BehaviorScript *curBhvCommand;
     /*0x1D0*/ u32 bhvStackIndex;
     /*0x1D4*/ uintptr_t bhvStack[8];
     /*0x1F4*/ s16 bhvDelayTimer;
+    /*0x1F6*/ s16 gravityTurnStep; // Maximum angle per physics step. Zero aligns the first gravity sample.
     /*0x1F8*/ f32 hitboxRadius;
     /*0x1FC*/ f32 hitboxOffset; // Sphere center along the actor's local up axis.
     /*0x200*/ f32 hurtboxRadius;
@@ -335,6 +343,10 @@ struct Object {
     /*0x228*/ Quat gravityFrame; // Local +Y is up, local +Z is yaw zero.
     /*0x238*/ Quat orientation; // Rotation supplied by a behavior, before parent transforms.
     /*0x248*/ u8 *respawnInfo;
+    ColorRGB lightColor;
+    u8 lightFramesLeft;
+    u16 lightTimer;
+    u8 marioAttackMask;
 };
 
 struct ObjectHitbox {
@@ -457,6 +469,7 @@ struct MarioState {
     /*0xB5*/ u8 fadeWarpOpacity;
     /*0xB6*/ u16 capTimer;
     /*0xB8*/ s16 prevNumStarsForDialog;
+             s16 numStarBits;
     /*0xBC*/ f32 peakHeight;
     /*0xC0*/ f32 quicksandDepth;
     /*0xC4*/ f32 windGravity;
@@ -473,8 +486,12 @@ struct MarioState {
      SurfaceType floorType; // SURFACE_NULL over open space.
    struct Normal floorNormal; // Gravity-local, unlike Surface.normal.
              s16 controlYaw; // Camera bearing in the transported walking frame.
-              u8 gravityTurnFrames;
-              u8 gravityTurnBraked;
+              u8 gravityTurnTicks; // Remaining Wii ticks with the new gravity locked.
+              u8 gravityTurnActive; // The pose can still be turning after gravity unlocks.
+              s8 gravityFlipFrame; // -1 outside a flip, 0..29 during the clip, then fall.
+              u8 hazardExposure;
+             f32 gravityPivotUp;
+             f32 gravityTurnLift;
             Quat drawGravity;
            Vec3f drawCenter;
     // -- HackerSM64 MarioState fields end --
