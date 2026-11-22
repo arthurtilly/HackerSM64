@@ -2305,9 +2305,13 @@ static const Vtx vertex_shadow[] = {
 };
 
 // 0x02014638 - 0x02014660
-const Gfx dl_shadow_end[] = {
+const Gfx dl_shadow_quad[] = {
     gsSPVertex(vertex_shadow, 4, 0),
     gsSP2Triangles( 0,  2,  1, 0x0,  1,  2,  3, 0x0),
+    gsSPEndDisplayList(),
+};
+
+const Gfx dl_shadow_end[] = {
     gsDPPipeSync(),
     gsSPTexture(0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_OFF),
     gsSPSetGeometryMode(G_LIGHTING | G_CULL_BACK),

@@ -6,38 +6,19 @@ enum StarBitAction {
     STAR_BIT_COLLECTED,
 };
 
-// Galaxy's StarPiece material colors, in Obj_arg3 order.
-static const u8 sStarBitColors[][3] = {
-    { 0x80, 0x00, 0x99 }, { 0xE6, 0xA0, 0x00 }, { 0x46, 0xA1, 0x08 },
-    { 0x37, 0x5A, 0xA0 }, { 0xBE, 0x33, 0x0B }, { 0x80, 0x80, 0x80 },
-};
-
-static Gfx *draw_star_bit(struct GraphNode *node, const u8 *color, s32 frame) {
-    Gfx *list = alloc_display_list(4 * sizeof(Gfx));
-    if (list == NULL) return NULL;
-
-    Gfx *dl = list;
-    u8 base[3], bias[3];
-    for (s32 i = 0; i < 3; i++) {
-        // Additive channels above 128 can wrap on the RDP. Pivot those around mid-gray.
-        s32 lift = CLAMP(color[i] - 128, 0, 63);
-        base[i] = MIN(color[i] + lift, 255);
-        bias[i] = 2 * lift;
-    }
-    SET_GRAPH_NODE_LAYER(node->flags, LAYER_OCCLUDE_SILHOUETTE_ALPHA);
-    gDPPipeSync(dl++);
-    gDPSetPrimColor(dl++, 0, 0, base[0], base[1], base[2], 255);
-    gDPSetEnvColor(dl++, bias[0], bias[1], bias[2], 255);
-    gSPBranchList(dl, star_bit_frame_dl[frame]);
-    return list;
-}
-
 Gfx *geo_draw_star_bit(s32 callContext, struct GraphNode *node, UNUSED void *context) {
-    if (callContext != GEO_CONTEXT_RENDER) return NULL;
-    struct Object *bit = gCurGraphNodeObjectNode;
-    s32 frame = bit->oAction == STAR_BIT_HOP ? (gGlobalTimer >> 1) & 3 : (u16) bit->oFaceAngleYaw >> 14;
-    SET_GRAPH_NODE_LAYER(node->flags, LAYER_OCCLUDE_SILHOUETTE_ALPHA);
-    return segmented_to_virtual(star_bit_draws[bit->oAnimState][frame]);
+    if (callContext == GEO_CONTEXT_RENDER) {
+        s32 color = ((struct GraphNodeGenerated *) node)->parameter;
+        s32 frame = 0;
+        if (color < 0) {
+            color = gCurGraphNodeObjectNode->oAnimState;
+            frame = (gAreaUpdateCounter / 3) & 3;
+        }
+        const struct StarBitSprite *sprite = segmented_to_virtual(&star_bit_sprites[color]);
+        geo_append_material(star_bit_sprites[color].draw, LAYER_OCCLUDE_SILHOUETTE_ALPHA,
+                            segmented_to_virtual(&star_bit_materials[frame]), sprite->envColor);
+    }
+    return NULL;
 }
 
 static s32 scatter_star_bits(struct Object *parent, const Vec3f pos, s32 count, f32 spread, s32 trackDrops) {
@@ -81,8 +62,8 @@ s32 obj_spawn_star_bits(struct Object *parent, s32 count) {
 
 void bhv_star_bit_init(void) {
     s32 color = o->oBehParams2ndByte - 1;
-    if (color < 0 || color >= (s32) ARRAY_COUNT(sStarBitColors)) {
-        color = random_u16() % ARRAY_COUNT(sStarBitColors);
+    if (color < 0 || color >= STAR_BIT_CRYSTAL_GREEN) {
+        color = random_u16() % STAR_BIT_CRYSTAL_GREEN;
     }
     o->oAnimState = color;
 
@@ -153,7 +134,6 @@ static void star_bit_pickup_tick(const Vec3f center, const Vec3f marioVel, f32 m
     }
 
     if (step == 0) vec3_zero(&o->oVelVec);
-    o->oFaceAngleYaw += DEGREES(15);
     Vec3f toMario;
     vec3_diff(toMario, center, &o->oPosVec);
     if (vec3_sumsq(toMario) < sqr(160.f)) {
@@ -198,7 +178,6 @@ void bhv_star_bit_loop(void) {
         if (o->oTimer == 15) obj_mark_for_deletion(o);
         return;
     }
-    if (o->oAction == STAR_BIT_DROPPED || o->oAction == STAR_BIT_FLOATING) o->oFaceAngleYaw += DEGREES(30);
     if (o->oAction == STAR_BIT_DROPPED) {
         // Cap a projected 30-unit radius at 30 pixels on Galaxy's 456-line framebuffer.
         f32 depth = get_dist_from_camera(&o->oPosVec);

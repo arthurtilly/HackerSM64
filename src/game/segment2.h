@@ -29,6 +29,7 @@ extern Gfx dl_screen_transition_end[];
 extern Gfx dl_transition_draw_filled_region[];
 extern Gfx dl_shadow_circle[];
 extern Gfx dl_shadow_square[];
+extern Gfx dl_shadow_quad[];
 extern Gfx dl_shadow_end[];
 extern Gfx dl_skybox_begin[];
 extern Gfx dl_skybox_tile_tex_settings[];

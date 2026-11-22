@@ -75,7 +75,7 @@
 #define RGBA32_G(c)  (((c) >> IDX_RGBA32_G) & MSK_RGBA32_C)
 #define RGBA32_B(c)  (((c) >> IDX_RGBA32_B) & MSK_RGBA32_C)
 #define RGBA32_A(c)  (((c) >> IDX_RGBA32_A) & MSK_RGBA32_C)
-#define R_RGBA32(c)  (((c) & MSK_RGBA32_C) << IDX_RGBA32_R)
+#define R_RGBA32(c)  (((u32)(c) & MSK_RGBA32_C) << IDX_RGBA32_R)
 #define G_RGBA32(c)  (((c) & MSK_RGBA32_C) << IDX_RGBA32_G)
 #define B_RGBA32(c)  (((c) & MSK_RGBA32_C) << IDX_RGBA32_B)
 #define A_RGBA32(c)  (((c) & MSK_RGBA32_A) << IDX_RGBA32_A)
@@ -126,7 +126,7 @@
 }
 
 #define COLORRGB0_TO_RGBA32(src) (R_RGBA32((src)[0]) | G_RGBA32((src)[1]) | B_RGBA32((src)[2]))
-#define COLORRGB1_TO_RGBA32(src) (R_RGBA32((src)[0]) | G_RGBA32((src)[1]) | B_RGBA32((src)[2]) | MSK_RGBA32_A))
+#define COLORRGB1_TO_RGBA32(src) (COLORRGB0_TO_RGBA32(src) | MSK_RGBA32_A)
 #define COLORRGBA_TO_RGBA32(src) (R_RGBA32((src)[0]) | G_RGBA32((src)[1]) | B_RGBA32((src)[2]) | A_RGBA32((src)[3]))
 
 #include "color_presets.h"

@@ -1454,47 +1454,24 @@ void shade_screen(void) {
     gDisplayListHead = dlHead;
 }
 
-void print_animated_red_coin(s16 x, s16 y) {
-    s32 globalTimer = gGlobalTimer;
-
-    create_dl_translation_matrix(MENU_MTX_PUSH, x, y, 0);
-    create_dl_scale_matrix(MENU_MTX_NOPUSH, 0.2f, 0.2f, 1.0f);
-    gDPSetRenderMode(gDisplayListHead++, G_RM_TEX_EDGE, G_RM_TEX_EDGE2);
-
-#ifdef IA8_30FPS_COINS
-    switch (globalTimer & 0x7) {
-        case 0: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_0     ); break;
-        case 1: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_22_5  ); break;
-        case 2: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_45    ); break;
-        case 3: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_67_5  ); break;
-        case 4: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_90    ); break;
-        case 5: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_67_5_r); break;
-        case 6: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_45_r  ); break;
-        case 7: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_22_5_r); break;
-    }
-#else
-    switch (globalTimer & 0x6) {
-        case 0: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_front     ); break;
-        case 2: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_tilt_right); break;
-        case 4: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_side      ); break;
-        case 6: gSPDisplayList(gDisplayListHead++, coin_seg3_dl_red_tilt_left ); break;
-    }
-#endif
-
-    gDPSetRenderMode(gDisplayListHead++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
-    gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
-}
-
 void render_pause_red_coins(void) {
-    s8 x;
-
-    if (gRedCoinsCollected <= 9) {
-        for (x = 0; x < gRedCoinsCollected; x++) {
-            print_animated_red_coin(GFX_DIMENSIONS_FROM_RIGHT_EDGE(30) - x * 20, 16);
-        }
+    if (gRedCoinsCollected <= 0) return;
+    s32 count = gRedCoinsCollected > 9 ? 1 : gRedCoinsCollected;
+    s32 x = GFX_DIMENSIONS_FROM_RIGHT_EDGE(gRedCoinsCollected > 9 ? 108 : 30);
+    const Gfx *mesh;
+    const struct GeoMaterial *material = coin_frame(gGlobalTimer, COIN_RED, &mesh);
+    gSPDisplayList(gDisplayListHead++, material->begin);
+    gDPSetRenderMode(gDisplayListHead++, G_RM_TEX_EDGE, G_RM_TEX_EDGE2);
+    for (s32 i = 0; i < count; i++) {
+        create_dl_translation_matrix(MENU_MTX_PUSH, x - i * 20, 16, 0);
+        create_dl_scale_matrix(MENU_MTX_NOPUSH, 0.2f, 0.2f, 1.0f);
+        gSPDisplayList(gDisplayListHead++, mesh);
+        gSPPopMatrix(gDisplayListHead++, G_MTX_MODELVIEW);
     }
-    else {
-        print_animated_red_coin(GFX_DIMENSIONS_FROM_RIGHT_EDGE(108), 16);
+    gSPDisplayList(gDisplayListHead++, material->end);
+    gDPSetRenderMode(gDisplayListHead++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
+
+    if (gRedCoinsCollected > 9) {
         Mtx *mtx;
 
         mtx = alloc_display_list(sizeof(*mtx));

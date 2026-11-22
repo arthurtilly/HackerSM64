@@ -101,295 +101,6 @@ ALIGNED8 static const Texture coin_seg3_texture_90_ia8[] = {
 #include "actors/coin/coin_90.ia8.inc.c"
 };
 
-// set geo
-// 0x03007780 - 0x030077D0
-const Gfx coin_seg3_dl_start[] = {
-    gsDPPipeSync(),
-    gsSPClearGeometryMode(G_LIGHTING),
-    gsDPSetCombineMode(G_CC_MODULATEIA, G_CC_MODULATEIA),
-    gsSPTexture(32767, 32767, 0, G_TX_RENDERTILE, G_ON),
-    gsDPTileSync(),
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b, 8, 0, G_TX_LOADTILE, 0, (G_TX_CLAMP | G_TX_NOMIRROR), 6, G_TX_NOLOD, (G_TX_CLAMP | G_TX_NOMIRROR), 6, G_TX_NOLOD),
-    gsDPLoadSync(),
-    gsDPLoadTile(G_TX_LOADTILE, 0, 0, 252, 252),
-    gsDPPipeSync(),
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b, 8, 0, G_TX_RENDERTILE, 0, (G_TX_CLAMP | G_TX_NOMIRROR), 6, G_TX_NOLOD, (G_TX_CLAMP | G_TX_NOMIRROR), 6, G_TX_NOLOD),
-    gsDPSetTileSize(0, 0, 0, 252, 252),
-    gsSPEndDisplayList(),
-};
-
-// clear geo
-// 0x030077D0 - 0x03007800
-const Gfx coin_seg3_dl_end[] = {
-    gsSP2Triangles( 0,  1,  2, 0x0,  0,  2,  3, 0x0),
-    gsSPTexture(0x0001, 0x0001, 0, G_TX_RENDERTILE, G_OFF),
-    gsDPPipeSync(),
-    gsDPSetCombineMode(G_CC_SHADE, G_CC_SHADE),
-    gsSPSetGeometryMode(G_LIGHTING),
-    gsSPEndDisplayList(),
-};
-
-// YELLOW
-const Gfx coin_seg3_dl_yellow_0[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_0_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_yellow_22_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_yellow_45[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_yellow_67_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_yellow_90[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_90_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_yellow_67_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_yellow_45_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_yellow_22_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_yellow_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-// BLUE
-const Gfx coin_seg3_dl_blue_0[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_0_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_blue_22_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_blue_45[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_blue_67_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_blue_90[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_90_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_blue_67_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_blue_22_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_blue_45_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_blue_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-// RED
-const Gfx coin_seg3_dl_red_0[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_0_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_red_22_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_red_45[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_red_67_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_red_90[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_90_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_red_67_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_red_45_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-
-const Gfx coin_seg3_dl_red_22_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_red_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-// SECRET
-const Gfx coin_seg3_dl_secret_0[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_0_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_secret_22_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_secret_45[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_secret_67_5[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_secret_90[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_90_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_secret_67_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_67_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-const Gfx coin_seg3_dl_secret_45_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_45_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
-
-const Gfx coin_seg3_dl_secret_22_5_r[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_8b, 64, coin_seg3_texture_22_5_ia8),
-    gsSPDisplayList(coin_seg3_dl_start),
-    gsSPVertex(coin_seg3_vertex_secret_r, 4, 0),
-    gsSPBranchList(coin_seg3_dl_end),
-};
-
 #else
 #ifdef IA8_COINS
 // 0x030056C0
@@ -478,41 +189,46 @@ ALIGNED8 static const Texture coin_seg3_texture_tilt_left[] = {
 #include "actors/coin/galaxy_coin_tilt_left.ia8.inc.c"
 };
 #endif
+#endif // IA8_30FPS_COINS
 
-// 0x03007780 - 0x030077D0
-const Gfx coin_seg3_sub_dl_begin[] = {
-    gsDPPipeSync(),
+static const Gfx coin_setup[] = {
     gsSPClearGeometryMode(G_LIGHTING),
-#ifdef IA8_COINS
+#if defined(IA8_30FPS_COINS) || defined(IA8_COINS)
     gsDPSetCombineMode(G_CC_MODULATEIA, G_CC_MODULATEIA),
 #else
     gsDPSetCombineLERP(TEXEL0, 0, PRIMITIVE, SHADE, 0, 0, 0, TEXEL0,
                        TEXEL0, 0, PRIMITIVE, SHADE, 0, 0, 0, TEXEL0),
 #endif
-    gsSPTexture(0x8000, 0x8000, 0, G_TX_RENDERTILE, G_ON),
-#ifdef IA8_COINS
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_16b, 0, 0, G_TX_LOADTILE, 0, G_TX_CLAMP, 6, G_TX_NOLOD, G_TX_CLAMP, 6, G_TX_NOLOD),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, 64/2 * 64 - 1, CALC_DXT(64/2, G_IM_SIZ_16b_BYTES)),
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b, 8, 0, G_TX_RENDERTILE, 0, G_TX_CLAMP, 6, G_TX_NOLOD, G_TX_CLAMP, 6, G_TX_NOLOD),
-    gsDPSetTileSize(0, 0, 0, (64 - 1) << G_TEXTURE_IMAGE_FRAC, (64 - 1) << G_TEXTURE_IMAGE_FRAC),
+#ifdef IA8_30FPS_COINS
+    gsSPTexture(0x7FFF, 0x7FFF, 0, G_TX_RENDERTILE, G_ON),
 #else
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b_LOAD_BLOCK, 0, 0, G_TX_LOADTILE, 0, G_TX_CLAMP, 5, G_TX_NOLOD, G_TX_CLAMP, 5, G_TX_NOLOD),
-    gsDPLoadSync(),
-    gsDPLoadBlock(G_TX_LOADTILE, 0, 0, 32 * 32 / 2 - 1, CALC_DXT(32, G_IM_SIZ_8b_BYTES)),
-    gsDPPipeSync(),
-    gsDPSetTile(G_IM_FMT_IA, G_IM_SIZ_8b, 4, 0, G_TX_RENDERTILE, 0, G_TX_CLAMP, 5, G_TX_NOLOD, G_TX_CLAMP, 5, G_TX_NOLOD),
-    gsDPSetTileSize(0, 0, 0, (32 - 1) << G_TEXTURE_IMAGE_FRAC, (32 - 1) << G_TEXTURE_IMAGE_FRAC),
+    gsSPTexture(0x8000, 0x8000, 0, G_TX_RENDERTILE, G_ON),
 #endif
     gsSPEndDisplayList(),
 };
 
-// 0x030077D0 - 0x03007800
-const Gfx coin_seg3_sub_dl_end[] = {
-    gsSP2Triangles( 0,  1,  2, 0x0,  0,  2,  3, 0x0),
-    gsSPTexture(0x0001, 0x0001, 0, G_TX_RENDERTILE, G_OFF),
+#define COIN_FRAME(texture, size, mask) { \
+    gsDPPipeSync(), \
+    gsDPLoadTextureBlock(coin_seg3_texture_##texture, G_IM_FMT_IA, G_IM_SIZ_8b, size, size, 0, \
+                         G_TX_CLAMP, G_TX_CLAMP, mask, mask, G_TX_NOLOD, G_TX_NOLOD), \
+    gsSPBranchList(coin_setup), \
+}
+static const Gfx coin_begin[][9] = {
+#ifdef IA8_30FPS_COINS
+    COIN_FRAME(0_ia8, 64, 6),    COIN_FRAME(22_5_ia8, 64, 6), COIN_FRAME(45_ia8, 64, 6),
+    COIN_FRAME(67_5_ia8, 64, 6), COIN_FRAME(90_ia8, 64, 6),
+#elif defined(IA8_COINS)
+    COIN_FRAME(front, 64, 6), COIN_FRAME(tilt_right, 64, 6), COIN_FRAME(side, 64, 6), COIN_FRAME(tilt_left, 64, 6),
+#else
+    COIN_FRAME(front, 32, 5), COIN_FRAME(tilt_right, 32, 5), COIN_FRAME(side, 32, 5), COIN_FRAME(tilt_left, 32, 5),
+#endif
+};
+#undef COIN_FRAME
+
+static const Gfx coin_end[] = {
+    gsSPTexture(1, 1, 0, G_TX_RENDERTILE, G_OFF),
     gsDPPipeSync(),
-#ifndef IA8_COINS
+#if !defined(IA8_30FPS_COINS) && !defined(IA8_COINS)
     gsDPSetPrimColor(0, 0, 255, 255, 255, 255),
 #endif
     gsDPSetCombineMode(G_CC_SHADE, G_CC_SHADE),
@@ -520,135 +236,27 @@ const Gfx coin_seg3_sub_dl_end[] = {
     gsSPEndDisplayList(),
 };
 
-#ifdef IA8_COINS
-#define coin_yellow_begin coin_seg3_sub_dl_begin
-#define coin_blue_begin coin_seg3_sub_dl_begin
-#define coin_red_begin coin_seg3_sub_dl_begin
+const struct GeoMaterial coin_materials[] = {
+    { coin_begin[0], coin_end }, { coin_begin[1], coin_end },
+    { coin_begin[2], coin_end }, { coin_begin[3], coin_end },
+#ifdef IA8_30FPS_COINS
+    { coin_begin[4], coin_end },
+#endif
+};
+
+#define COIN_QUAD(color) \
+    gsSPVertex(coin_seg3_vertex_##color, 4, 0), gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0), gsSPEndDisplayList()
+const Gfx coin_meshes[][4] = {
+#if defined(IA8_30FPS_COINS) || defined(IA8_COINS)
+    { COIN_QUAD(yellow) }, { COIN_QUAD(blue) }, { COIN_QUAD(red) },
+#ifdef IA8_30FPS_COINS
+    { COIN_QUAD(secret) },
+    { COIN_QUAD(yellow_r) }, { COIN_QUAD(blue_r) }, { COIN_QUAD(red_r) }, { COIN_QUAD(secret_r) },
+#endif
 #else
-// One reflection tint serves all four views of each coin.
-static const Gfx coin_yellow_begin[] = {
-    gsDPSetPrimColor(0, 0, 255, 204, 44, 255),
-    gsSPBranchList(coin_seg3_sub_dl_begin),
-};
-
-static const Gfx coin_blue_begin[] = {
-    gsDPSetPrimColor(0, 0, 100, 124, 255, 255),
-    gsSPBranchList(coin_seg3_sub_dl_begin),
-};
-
-static const Gfx coin_red_begin[] = {
-    gsDPSetPrimColor(0, 0, 255, 105, 79, 255),
-    gsSPBranchList(coin_seg3_sub_dl_begin),
-};
-
+    { gsDPSetPrimColor(0, 0, 255, 204, 44, 255),  COIN_QUAD(yellow) },
+    { gsDPSetPrimColor(0, 0, 100, 124, 255, 255), COIN_QUAD(blue) },
+    { gsDPSetPrimColor(0, 0, 255, 105, 79, 255),  COIN_QUAD(red) },
 #endif
-
-// 0x03007800 - 0x03007828
-const Gfx coin_seg3_dl_yellow_front[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_front),
-    gsSPDisplayList(coin_yellow_begin),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
 };
-
-// 0x03007828 - 0x03007850
-const Gfx coin_seg3_dl_yellow_tilt_right[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_right),
-    gsSPDisplayList(coin_yellow_begin),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x03007850 - 0x03007878
-const Gfx coin_seg3_dl_yellow_side[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_side),
-    gsSPDisplayList(coin_yellow_begin),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x03007878 - 0x030078A0
-const Gfx coin_seg3_dl_yellow_tilt_left[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_left),
-    gsSPDisplayList(coin_yellow_begin),
-    gsSPVertex(coin_seg3_vertex_yellow, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x030078A0 - 0x030078C8
-const Gfx coin_seg3_dl_blue_front[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_front),
-    gsSPDisplayList(coin_blue_begin),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x030078C8 - 0x030078F0
-const Gfx coin_seg3_dl_blue_tilt_right[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_right),
-    gsSPDisplayList(coin_blue_begin),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x030078F0 - 0x03007918
-const Gfx coin_seg3_dl_blue_side[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_side),
-    gsSPDisplayList(coin_blue_begin),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x03007918 - 0x03007940
-const Gfx coin_seg3_dl_blue_tilt_left[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_left),
-    gsSPDisplayList(coin_blue_begin),
-    gsSPVertex(coin_seg3_vertex_blue, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x03007940 - 0x03007968
-const Gfx coin_seg3_dl_red_front[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_front),
-    gsSPDisplayList(coin_red_begin),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x03007968 - 0x03007990
-const Gfx coin_seg3_dl_red_tilt_right[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_right),
-    gsSPDisplayList(coin_red_begin),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x03007990 - 0x030079B8
-const Gfx coin_seg3_dl_red_side[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_side),
-    gsSPDisplayList(coin_red_begin),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-// 0x030079B8 - 0x030079E0
-const Gfx coin_seg3_dl_red_tilt_left[] = {
-    gsDPPipeSync(),
-    gsDPSetTextureImage(G_IM_FMT_IA, G_IM_SIZ_16b, 1, coin_seg3_texture_tilt_left),
-    gsSPDisplayList(coin_red_begin),
-    gsSPVertex(coin_seg3_vertex_red, 4, 0),
-    gsSPBranchList(coin_seg3_sub_dl_end),
-};
-
-#endif
+#undef COIN_QUAD

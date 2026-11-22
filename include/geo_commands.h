@@ -384,12 +384,8 @@ enum GeoLayoutCommands {
     CMD_BBH(GEO_CMD_NODE_DISPLAY_LIST, layer, 0x0000), \
     CMD_PTR(displayList)
 
-// Consecutive draws with the same material share setup and cleanup within a layer.
-// Keep the descriptor with the geolayout. Its lists preserve per-object ENV color.
-struct GeoMaterial {
-    const Gfx *begin, *end;
-};
-
+// Opt in to material grouping within a depth-tested opaque or cutout layer.
+// Other layers share adjacent setups in draw order. Geometry inherits the actor's ENV color.
 #define GEO_DISPLAY_LIST_WITH_MATERIAL(layer, displayList, material) \
     CMD_BBH(GEO_CMD_NODE_DISPLAY_LIST, layer, 1), CMD_PTR(displayList), CMD_PTR(material)
 

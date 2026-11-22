@@ -31,6 +31,30 @@ s16 sCoinArrowPositions[][2] = {
     { 100, 50 },
 };
 
+const struct GeoMaterial *coin_frame(s32 timer, s32 color, const Gfx **mesh) {
+    s32 frame = timer & 7;
+#ifdef IA8_30FPS_COINS
+    if (frame > 4) {
+        frame = 8 - frame;
+        color += COIN_COLOR_COUNT;
+    }
+#else
+    frame >>= 1;
+#endif
+    *mesh = coin_meshes[color];
+    return segmented_to_virtual(&coin_materials[frame]);
+}
+
+Gfx *geo_draw_coin(s32 callContext, struct GraphNode *node, UNUSED void *context) {
+    if (callContext == GEO_CONTEXT_RENDER) {
+        const Gfx *mesh;
+        s32 color = ((struct GraphNodeGenerated *) node)->parameter;
+        const struct GeoMaterial *material = coin_frame(gAreaUpdateCounter, color, &mesh);
+        geo_append_material(mesh, LAYER_OCCLUDE_SILHOUETTE_ALPHA, material, COLOR_RGBA32_WHITE);
+    }
+    return NULL;
+}
+
 s32 bhv_coin_sparkles_init(void) {
     if (o->oInteractStatus & INT_STATUS_INTERACTED
         && !(o->oInteractStatus & INT_STATUS_TOUCHED_BOB_OMB)) {
@@ -70,12 +94,9 @@ void bhv_yellow_coin_init(void) {
 
 void bhv_yellow_coin_loop(void) {
     bhv_coin_sparkles_init();
-    o->oAnimState++;
 }
 
 void bhv_temp_coin_loop(void) {
-    o->oAnimState++;
-
     if (cur_obj_wait_then_blink(200, 20)) {
         obj_mark_for_deletion(o);
     }
@@ -177,7 +198,6 @@ void bhv_galaxy_coin_loop(void) {
     cur_obj_wait_then_blink(280, 20);
     if (o->oTimer >= 300) obj_mark_for_deletion(o);
     bhv_coin_sparkles_init();
-    o->oAnimState++;
 }
 
 void bhv_coin_loop(void) {
@@ -263,11 +283,8 @@ void bhv_coin_formation_spawned_coin_loop(void) {
                 cur_obj_set_model(MODEL_YELLOW_COIN_NO_SHADOW);
             }
         }
-    } else {
-        if (bhv_coin_sparkles_init()) {
-            o->parentObj->oCoinRespawnBits |= (1 << o->oBehParams2ndByte);
-        }
-        o->oAnimState++;
+    } else if (bhv_coin_sparkles_init()) {
+        o->parentObj->oCoinRespawnBits |= (1 << o->oBehParams2ndByte);
     }
     if (o->parentObj->oAction == COIN_FORMATION_ACT_DEACTIVATE) {
         obj_mark_for_deletion(o);

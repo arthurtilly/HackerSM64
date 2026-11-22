@@ -2,6 +2,7 @@
 
 #include "area.h"
 #include "camera.h"
+#include "engine/colors.h"
 #include "engine/math_util.h"
 #include "game_init.h"
 #include "gfx_dimensions.h"
@@ -277,6 +278,9 @@ void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
     struct RenderModeContainer *mode2List = &renderModeTable_2Cycle[enableZBuffer];
     Gfx *tempGfxHead = gDisplayListHead;
 
+#ifdef F3DEX_GBI_2
+    gSPLookAt(tempGfxHead++, VIRTUAL_TO_PHYSICAL(gCurLookAt));
+#endif
     // Loop through the render phases
     for (phaseIndex = RENDER_PHASE_FIRST; phaseIndex < finalPhase; phaseIndex++) {
         if (enableZBuffer) {
@@ -294,7 +298,7 @@ void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
         // Iterate through the layers on the current render phase.
         for (currLayer = startLayer; currLayer <= endLayer; currLayer++) {
             // Set 'currList' to the first DisplayListNode on the current layer.
-            currList = node->listHeads[currLayer];
+            currList = node->layers[currLayer].head;
 #if defined(DISABLE_AA) || !SILHOUETTE
             // Set the render mode for the current layer.
             gDPSetRenderMode(tempGfxHead++, mode1List->modes[currLayer],
@@ -314,12 +318,20 @@ void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
             // Iterate through all the displaylists on the current layer.
             const Color *light = sNeutralLight.color;
             const struct GeoMaterial *material = NULL;
+            RGBA32 envColor = COLOR_RGBA32_WHITE;
             while (currList != NULL) {
                 if (material && material != currList->material) {
                     gSPDisplayList(tempGfxHead++, material->end);
                     material = NULL;
                 }
-                if (light != currList->actorLight) {
+                if (currList->material) {
+                    if (!material || envColor != currList->envColor) {
+                        envColor = currList->envColor;
+                        gDPPipeSync(tempGfxHead++);
+                        gDPSetColor(tempGfxHead++, G_SETENVCOLOR, envColor);
+                    }
+                    light = NULL;
+                } else if (light != currList->actorLight) {
                     light = currList->actorLight;
                     gDPPipeSync(tempGfxHead++);
                     gDPSetEnvColor(tempGfxHead++, light[0], light[1], light[2], 255);
@@ -372,16 +384,13 @@ void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
     gDisplayListHead = tempGfxHead;
 }
 
-/**
- * Appends the display list to one of the master lists based on the layer
- * parameter. Look at the RenderModeContainer struct to see the corresponding
- * render modes of layers.
- */
-static void geo_append_display_list(void *displayList, s32 layer, const Color *actorLight,
-                                    const struct GeoMaterial *material) {
-#ifdef F3DEX_GBI_2
-    gSPLookAt(gDisplayListHead++, gCurLookAt);
-#endif
+struct MaterialBatch {
+    struct DisplayListNode *tail;
+    struct MaterialBatch *next;
+};
+
+static struct DisplayListNode *geo_queue_display_list(const void *displayList, s32 layer,
+                                                      const struct GeoMaterial *material) {
 #if SILHOUETTE
     if (gCurGraphNodeObject != NULL) {
         if (gCurGraphNodeObject->node.flags & GRAPH_RENDER_SILHOUETTE) {
@@ -397,23 +406,48 @@ static void geo_append_display_list(void *displayList, s32 layer, const Color *a
             }
         }
     }
-#endif // F3DEX_GBI_2 || SILHOUETTE
-    if (gCurGraphNodeMasterList != NULL) {
-        struct DisplayListNode *listNode =
-            alloc_only_pool_alloc(gDisplayListHeap, sizeof(struct DisplayListNode));
+#endif
+    if (!gCurGraphNodeMasterList) return NULL;
+    struct DisplayListLayer *queue = &gCurGraphNodeMasterList->layers[layer];
+    struct DisplayListNode *draw = alloc_only_pool_alloc(gDisplayListHeap, sizeof(*draw));
+    if (!draw) return NULL;
+    draw->transform = gMatStackFixed[gMatStackIndex];
+    draw->displayList = displayList;
+    draw->material = material;
 
-        listNode->transform = gMatStackFixed[gMatStackIndex];
-        listNode->displayList = displayList;
-        listNode->actorLight = actorLight;
-        listNode->material = material;
-        listNode->next = NULL;
-        if (gCurGraphNodeMasterList->listHeads[layer] == NULL) {
-            gCurGraphNodeMasterList->listHeads[layer] = listNode;
+    struct DisplayListNode *after = queue->tail;
+    if (material && (gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER)
+        && (layer == LAYER_ALPHA || layer == LAYER_OPAQUE
+            || layer == LAYER_OCCLUDE_SILHOUETTE_ALPHA || layer == LAYER_OCCLUDE_SILHOUETTE_OPAQUE)) {
+        // Splice at the end of the first matching batch. Only distinct materials are searched.
+        struct MaterialBatch *batch = queue->batches;
+        while (batch && batch->tail->material != material) batch = batch->next;
+        if (batch) {
+            after = batch->tail;
         } else {
-            gCurGraphNodeMasterList->listTails[layer]->next = listNode;
+            batch = alloc_only_pool_alloc(gDisplayListHeap, sizeof(*batch));
+            if (batch) {
+                batch->next = queue->batches;
+                queue->batches = batch;
+            }
         }
-        gCurGraphNodeMasterList->listTails[layer] = listNode;
+        if (batch) batch->tail = draw;
     }
+    draw->next = after ? after->next : NULL;
+    if (after) after->next = draw;
+    else queue->head = draw;
+    if (!draw->next) queue->tail = draw;
+    return draw;
+}
+
+void geo_append_material(const Gfx *displayList, s32 layer, const struct GeoMaterial *material, RGBA32 envColor) {
+    struct DisplayListNode *draw = geo_queue_display_list(displayList, layer, material);
+    if (draw) draw->envColor = envColor;
+}
+
+static void geo_append_display_list(const void *displayList, s32 layer, const Color *actorLight) {
+    struct DisplayListNode *draw = geo_queue_display_list(displayList, layer, NULL);
+    if (draw) draw->actorLight = actorLight;
 }
 
 static void inc_mat_stack() {
@@ -425,7 +459,7 @@ static void inc_mat_stack() {
 
 static void append_dl_and_return(struct GraphNodeDisplayList *node) {
     if (node->displayList != NULL) {
-        geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), gCurActorLight, NULL);
+        geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), gCurActorLight);
     }
     if (node->node.children != NULL) {
         geo_process_node_and_siblings(node->node.children);
@@ -437,13 +471,9 @@ static void append_dl_and_return(struct GraphNodeDisplayList *node) {
  * Process the master list node.
  */
 void geo_process_master_list(struct GraphNodeMasterList *node) {
-    s32 layer;
-
     if (gCurGraphNodeMasterList == NULL && node->node.children != NULL) {
         gCurGraphNodeMasterList = node;
-        for (layer = LAYER_FIRST; layer < LAYER_COUNT; layer++) {
-            node->listHeads[layer] = NULL;
-        }
+        bzero(node->layers, sizeof(node->layers));
         geo_process_node_and_siblings(node->node.children);
         geo_process_master_list_sub(gCurGraphNodeMasterList);
         gCurGraphNodeMasterList = NULL;
@@ -836,7 +866,12 @@ void geo_process_billboard(struct GraphNodeBillboard *node) {
  */
 void geo_process_display_list(struct GraphNodeDisplayList *node) {
     if (node->displayList) {
-        geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), gCurActorLight, node->material);
+        s32 layer = GET_GRAPH_NODE_LAYER(node->node.flags);
+        if (node->material) {
+            geo_append_material(node->displayList, layer, node->material, COLORRGB1_TO_RGBA32(gCurActorLight));
+        } else {
+            geo_append_display_list(node->displayList, layer, gCurActorLight);
+        }
     }
     if (node->node.children) geo_process_node_and_siblings(node->node.children);
 }
@@ -850,7 +885,7 @@ void geo_process_generated_list(struct GraphNodeGenerated *node) {
         Gfx *list = node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
 
         if (list != NULL) {
-            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), gCurActorLight, NULL);
+            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), gCurActorLight);
         }
     }
     if (node->fnNode.node.children != NULL) {
@@ -871,7 +906,7 @@ void geo_process_background(struct GraphNodeBackground *node) {
                                  (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
     }
     if (list != NULL) {
-        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), sNeutralLight.color, NULL);
+        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), sNeutralLight.color);
     } else if (gCurGraphNodeMasterList != NULL) {
 #ifndef F3DEX_GBI_2E
         Gfx *gfxStart = alloc_display_list(sizeof(Gfx) * 7);
@@ -889,7 +924,7 @@ void geo_process_background(struct GraphNodeBackground *node) {
         gDPSetCycleType(gfx++, G_CYC_1CYCLE);
         gSPEndDisplayList(gfx++);
 
-        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(gfxStart), LAYER_FORCE, sNeutralLight.color, NULL);
+        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(gfxStart), LAYER_FORCE, sNeutralLight.color);
     }
     if (node->fnNode.node.children != NULL) {
         geo_process_node_and_siblings(node->fnNode.node.children);
@@ -1013,14 +1048,17 @@ void geo_process_shadow(struct GraphNodeShadow *node) {
         // The mirror has no collision geometry of its own. Reflect the real shadow with the model.
         if (mirrored) pos[0] = 2.0f * CASTLE_MIRROR_X - pos[0];
         Mat4 *shadow = &gMatStack[gMatStackIndex + 1];
-        Gfx *shadowList = create_shadow(obj, node, pos, *shadow);
-        if (shadowList != NULL) {
+        s32 opacity = create_shadow(obj, node, pos, *shadow);
+        if (opacity) {
+            static const struct GeoMaterial circle = { dl_shadow_circle, dl_shadow_end };
+            static const struct GeoMaterial square = { dl_shadow_square, dl_shadow_end };
+            s32 round = node->shadowType == SHADOW_CIRCLE || node->shadowType == SHADOW_CIRCLE_FIXED;
             if (mirrored) {
                 for (s32 i = 0; i < 3; i++) (*shadow)[i][0] = -(*shadow)[i][0];
                 (*shadow)[3][0] = 2.0f * CASTLE_MIRROR_X - (*shadow)[3][0];
             }
             inc_mat_stack();
-            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(shadowList), LAYER_TRANSPARENT, sNeutralLight.color, NULL);
+            geo_append_material(dl_shadow_quad, LAYER_TRANSPARENT, round ? &circle : &square, 0xFFFFFF00 | opacity);
             gMatStackIndex--;
         }
     }
@@ -1262,10 +1300,6 @@ void geo_process_object_parent(struct GraphNodeObjectParent *node) {
  */
 void geo_process_held_object(struct GraphNodeHeldObject *node) {
     Vec3f translation;
-
-#ifdef F3DEX_GBI_2
-    gSPLookAt(gDisplayListHead++, gCurLookAt);
-#endif
 
     if (node->fnNode.func != NULL) {
         node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, gMatStack[gMatStackIndex]);

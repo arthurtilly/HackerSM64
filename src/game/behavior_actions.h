@@ -67,6 +67,7 @@ void bhv_white_puff_exploding_loop(void);
 void bhv_spawned_star_init(void);
 void bhv_spawned_star_loop(void);
 void bhv_coin_init(void);
+Gfx *geo_draw_coin(s32 callContext, struct GraphNode *node, void *context);
 void bhv_galaxy_coin_init(void);
 void bhv_galaxy_coin_loop(void);
 s32 obj_spawn_galaxy_coin(struct Object *parent, f32 offset);

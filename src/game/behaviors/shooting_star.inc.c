@@ -57,12 +57,24 @@ Gfx *geo_draw_shooting_star(s32 callContext, struct GraphNode *node, UNUSED void
         s32 i = 0;
         while (frame >= frames[i + 1]) i++;
         f32 t = (f32)(frame - frames[i]) / (frames[i + 1] - frames[i]);
-        ColorRGB color;
+        const struct StarBitSprite *sprites = segmented_to_virtual(star_bit_sprites);
+        ColorRGB base, bias;
         for (s32 c = 0; c < 3; c++) {
-            f32 start = sStarBitColors[colors[i]][c];
-            color[c] = start + t * (sStarBitColors[colors[i + 1]][c] - start);
+            f32 start = sprites[colors[i]].color[c];
+            s32 color = start + t * (sprites[colors[i + 1]].color[c] - start);
+            s32 lift = CLAMP(color - 128, 0, 63);
+            base[c] = MIN(color + lift, 255);
+            bias[c] = 2 * lift;
         }
-        return draw_star_bit(node, color, (u16) star->oFaceAngleYaw >> 14);
+        Gfx *draw = alloc_display_list(2 * sizeof(*draw));
+        if (draw) {
+            gDPSetPrimColor(draw, 0, 0, base[0], base[1], base[2], 255);
+            gSPBranchList(draw + 1, star_bit_quad);
+            s32 texture = (u16) star->oFaceAngleYaw >> 14;
+            geo_append_material((Gfx *) VIRTUAL_TO_PHYSICAL(draw), LAYER_OCCLUDE_SILHOUETTE_ALPHA,
+                                segmented_to_virtual(&star_bit_materials[texture]), COLORRGB1_TO_RGBA32(bias));
+        }
+        return NULL;
     }
 
     SET_GRAPH_NODE_LAYER(node->flags, LAYER_TRANSPARENT);

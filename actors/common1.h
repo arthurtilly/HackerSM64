@@ -25,7 +25,18 @@ extern const struct Animation *const bowser_key_seg3_anims_list[];
 extern const GeoLayout star_bit_geo[];
 extern const GeoLayout shooting_star_geo[];
 extern const Gfx shooting_star_halo[], shooting_star_glow_end[];
-extern const Gfx star_bit_frame_dl[4][8], star_bit_draws[][4][4], crystal_green_star_bit[];
+enum StarBitColor {
+    STAR_BIT_PURPLE, STAR_BIT_YELLOW, STAR_BIT_GREEN, STAR_BIT_BLUE, STAR_BIT_RED, STAR_BIT_SILVER,
+    STAR_BIT_CRYSTAL_GREEN, // Used only by the frozen Star Bit inside a crystal cage.
+};
+struct StarBitSprite {
+    ColorRGB color;
+    RGBA32 envColor;
+    Gfx draw[2];
+};
+extern const struct StarBitSprite star_bit_sprites[];
+extern const struct GeoMaterial star_bit_materials[4];
+extern const Gfx star_bit_quad[];
 
 // coin
 extern const GeoLayout yellow_coin_geo[];
@@ -37,59 +48,12 @@ extern const GeoLayout red_coin_no_shadow_geo[];
 #ifdef IA8_30FPS_COINS
 extern const GeoLayout silver_coin_geo[];
 extern const GeoLayout silver_coin_no_shadow_geo[];
-
-extern const Gfx coin_seg3_dl_yellow_0[];
-extern const Gfx coin_seg3_dl_yellow_22_5[];
-extern const Gfx coin_seg3_dl_yellow_45[];
-extern const Gfx coin_seg3_dl_yellow_67_5[];
-extern const Gfx coin_seg3_dl_yellow_90[];
-extern const Gfx coin_seg3_dl_yellow_67_5_r[];
-extern const Gfx coin_seg3_dl_yellow_45_r[];
-extern const Gfx coin_seg3_dl_yellow_22_5_r[];
-
-extern const Gfx coin_seg3_dl_blue_0[];
-extern const Gfx coin_seg3_dl_blue_22_5[];
-extern const Gfx coin_seg3_dl_blue_45[];
-extern const Gfx coin_seg3_dl_blue_67_5[];
-extern const Gfx coin_seg3_dl_blue_90[];
-extern const Gfx coin_seg3_dl_blue_67_5_r[];
-extern const Gfx coin_seg3_dl_blue_45_r[];
-extern const Gfx coin_seg3_dl_blue_22_5_r[];
-
-extern const Gfx coin_seg3_dl_red_0[];
-extern const Gfx coin_seg3_dl_red_22_5[];
-extern const Gfx coin_seg3_dl_red_45[];
-extern const Gfx coin_seg3_dl_red_67_5[];
-extern const Gfx coin_seg3_dl_red_90[];
-extern const Gfx coin_seg3_dl_red_67_5_r[];
-extern const Gfx coin_seg3_dl_red_45_r[];
-extern const Gfx coin_seg3_dl_red_22_5_r[];
-
-extern const Gfx coin_seg3_dl_secret_0[];
-extern const Gfx coin_seg3_dl_secret_22_5[];
-extern const Gfx coin_seg3_dl_secret_45[];
-extern const Gfx coin_seg3_dl_secret_67_5[];
-extern const Gfx coin_seg3_dl_secret_90[];
-extern const Gfx coin_seg3_dl_secret_67_5_r[];
-extern const Gfx coin_seg3_dl_secret_45_r[];
-extern const Gfx coin_seg3_dl_secret_22_5_r[];
-
-#else
-extern const Gfx coin_seg3_sub_dl_begin[];
-extern const Gfx coin_seg3_sub_dl_end[];
-extern const Gfx coin_seg3_dl_yellow_front[];
-extern const Gfx coin_seg3_dl_yellow_tilt_right[];
-extern const Gfx coin_seg3_dl_yellow_side[];
-extern const Gfx coin_seg3_dl_yellow_tilt_left[];
-extern const Gfx coin_seg3_dl_blue_front[];
-extern const Gfx coin_seg3_dl_blue_tilt_right[];
-extern const Gfx coin_seg3_dl_blue_side[];
-extern const Gfx coin_seg3_dl_blue_tilt_left[];
-extern const Gfx coin_seg3_dl_red_front[];
-extern const Gfx coin_seg3_dl_red_tilt_right[];
-extern const Gfx coin_seg3_dl_red_side[];
-extern const Gfx coin_seg3_dl_red_tilt_left[];
 #endif
+
+enum CoinColor { COIN_YELLOW, COIN_BLUE, COIN_RED, COIN_SILVER, COIN_COLOR_COUNT };
+extern const Gfx coin_meshes[][4];
+extern const struct GeoMaterial coin_materials[];
+const struct GeoMaterial *coin_frame(s32 timer, s32 color, const Gfx **mesh);
 
 // dirt
 extern const GeoLayout dirt_animation_geo[];

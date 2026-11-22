@@ -6,11 +6,9 @@
 #include "engine/surface_collision.h"
 #include "behavior_data.h"
 #include "level_table.h"
-#include "memory.h"
 #include "level_update.h"
 #include "object_helpers.h"
 #include "object_list_processor.h"
-#include "segment2.h"
 #include "shadow.h"
 #include "sm64.h"
 
@@ -110,17 +108,17 @@ s32 project_shadow(const struct Object *obj, Vec3f pos, Vec3f normal, f32 range,
     return TRUE;
 }
 
-Gfx *create_shadow(const struct Object *obj, const struct GraphNodeShadow *node, Vec3f pos, Mat4 transform) {
-    if (obj->header.gfx.transformFlags & GRAPH_OBJ_NO_SHADOW) return NULL;
+s32 create_shadow(const struct Object *obj, const struct GraphNodeShadow *node, Vec3f pos, Mat4 transform) {
+    if (obj->header.gfx.transformFlags & GRAPH_OBJ_NO_SHADOW) return 0;
     Vec3f normal, forward;
     f32 distance;
     s32 fixedSize = node->shadowType == SHADOW_SQUARE_FIXED_SIZE;
     f32 range = obj == gMarioObject ? LEVEL_RAY_LENGTH : 1024.0f;
-    if (!project_shadow(obj, pos, normal, range, &distance)) return NULL;
+    if (!project_shadow(obj, pos, normal, range, &distance)) return 0;
     s32 fixed = fixedSize || node->shadowType == SHADOW_SQUARE_PERMANENT || node->shadowType == SHADOW_CIRCLE_FIXED;
     f32 fade = fixed ? 0.0f : CLAMP(distance / 600.0f, 0.0f, 1.0f);
     s32 solidity = shadow_solidity(obj, node->shadowSolidity, fade);
-    if (!solidity) return NULL;
+    if (!solidity) return 0;
 
     f32 radius = 0.5f * node->shadowScale;
     if (!fixedSize) radius *= obj->header.gfx.scale[0] * (1.0f - 0.5f * fade);
@@ -133,12 +131,5 @@ Gfx *create_shadow(const struct Object *obj, const struct GraphNodeShadow *node,
     obj_yaw_direction(obj, forward, obj->header.gfx.angle[1]);
     mtxf_shadow(transform, normal, obj->gravityDir, forward, pos, scale);
 
-    Gfx *displayList = alloc_display_list(4 * sizeof(Gfx));
-    if (displayList == NULL) return NULL;
-    s32 circle = node->shadowType == SHADOW_CIRCLE || node->shadowType == SHADOW_CIRCLE_FIXED;
-    gSPDisplayList(&displayList[0], circle ? dl_shadow_circle : dl_shadow_square);
-    gDPSetEnvColor(&displayList[1], 255, 255, 255, solidity);
-    gSPDisplayList(&displayList[2], dl_shadow_end);
-    gSPEndDisplayList(&displayList[3]);
-    return displayList;
+    return solidity;
 }

@@ -88,6 +88,10 @@ typedef uintptr_t GeoLayout;
 typedef uintptr_t LevelScript;
 typedef uintptr_t BehaviorScript;
 
+struct GeoMaterial {
+    const Gfx *begin, *end;
+};
+
 // -- Mario/Objects --
 typedef s32 MarioAction;
 typedef s32 MarioActionArg;

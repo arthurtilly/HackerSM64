@@ -51,7 +51,7 @@ enum ShadowType {
 struct GraphNodeShadow;
 s32 project_shadow(const struct Object *obj, Vec3f pos, Vec3f normal, f32 range, f32 *distance);
 
-// Project pos along gravity and build the shadow's world transform and display list.
-Gfx *create_shadow(const struct Object *obj, const struct GraphNodeShadow *node, Vec3f pos, Mat4 transform);
+// Build the projected world transform and return its opacity, or zero if invisible.
+s32 create_shadow(const struct Object *obj, const struct GraphNodeShadow *node, Vec3f pos, Mat4 transform);
 
 #endif // SHADOW_H

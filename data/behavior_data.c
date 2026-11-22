@@ -923,14 +923,12 @@ const BehaviorScript bhvMrIBlueCoin[] = {
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
     SET_FLOAT(oCoinBaseYVel, 20),
-    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     CALL_NATIVE(bhv_coin_init),
     SET_INT(oDamageOrCoinValue, 5),
     SET_HITBOX(92, 14),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_coin_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -943,7 +941,6 @@ const BehaviorScript bhvCoinInsideBoo[] = {
     CALL_NATIVE(bhv_init_room),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_coin_inside_boo_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -1068,7 +1065,6 @@ const BehaviorScript bhvSingleCoinGetsSpawned[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_coin_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -2864,10 +2860,8 @@ const BehaviorScript bhvHiddenBlueCoin[] = {
     SET_HITBOX(76, 14),
     SET_INT(oDamageOrCoinValue, 5),
     SET_INT(oIntangibleTimer, 0),
-    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_hidden_blue_coin_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -3656,12 +3650,10 @@ const BehaviorScript bhvMovingYellowCoin[] = {
     SET_HITBOX(76, 14),
     SET_INT(oInteractType, INTERACT_COIN),
     SET_INT(oIntangibleTimer, 0),
-    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -300, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 150),
     SET_INT(oDamageOrCoinValue, 1),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_moving_yellow_coin_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -3669,14 +3661,12 @@ const BehaviorScript bhvMovingBlueCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
-    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -500, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 250),
     SET_HITBOX(76, 14),
     SET_INTERACT_TYPE(INTERACT_COIN),
     SET_INT(oDamageOrCoinValue, 5),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_moving_blue_coin_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -3684,14 +3674,12 @@ const BehaviorScript bhvBlueCoinSliding[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
-    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -300, /*Bounciness*/ -50, /*Drag strength*/ 250, /*Buoyancy*/ 150),
     SET_HITBOX(76, 14),
     SET_INTERACT_TYPE(INTERACT_COIN),
     SET_INT(oDamageOrCoinValue, 5),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_blue_coin_sliding_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -3699,14 +3687,12 @@ const BehaviorScript bhvBlueCoinJumping[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
-    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -300, /*Bounciness*/ -50, /*Drag strength*/ 250, /*Buoyancy*/ 150),
     SET_HITBOX(76, 14),
     SET_INTERACT_TYPE(INTERACT_COIN),
     SET_INT(oDamageOrCoinValue, 5),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_blue_coin_jumping_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 
@@ -4597,12 +4583,10 @@ const BehaviorScript bhvRedCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oIntangibleTimer, 0),
-    SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_red_coin_init),
     BEGIN_LOOP(),
         CALL_NATIVE(bhv_red_coin_loop),
-        ADD_INT(oAnimState, 1),
     END_LOOP(),
 };
 

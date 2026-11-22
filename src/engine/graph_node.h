@@ -136,10 +136,18 @@ struct GraphNodePerspective {
  */
 struct DisplayListNode {
     Mtx *transform;
-    void *displayList;
+    const void *displayList;
     struct DisplayListNode *next;
-    const Color *actorLight;
+    union {
+        const Color *actorLight;
+        RGBA32 envColor;
+    };
     const struct GeoMaterial *material;
+};
+
+struct DisplayListLayer {
+    struct DisplayListNode *head, *tail;
+    struct MaterialBatch *batches;
 };
 
 /** GraphNode that manages the 8 top-level display lists that will be drawn
@@ -149,8 +157,7 @@ struct DisplayListNode {
  */
 struct GraphNodeMasterList {
     /*0x00*/ struct GraphNode node;
-    /*0x14*/ struct DisplayListNode *listHeads[LAYER_COUNT];
-    /*0x34*/ struct DisplayListNode *listTails[LAYER_COUNT];
+    struct DisplayListLayer layers[LAYER_COUNT];
 };
 
 /** Simply used as a parent to group multiple children.

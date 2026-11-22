@@ -3,7 +3,7 @@ const GeoLayout star_bit_geo[] = {
     GEO_OPEN_NODE(),
         GEO_BILLBOARD_WITH_ROLL(0, 0, 0),
         GEO_OPEN_NODE(),
-            GEO_ASM(0, geo_draw_star_bit),
+            GEO_ASM(-1, geo_draw_star_bit),
         GEO_CLOSE_NODE(),
     GEO_CLOSE_NODE(),
     GEO_END(),
