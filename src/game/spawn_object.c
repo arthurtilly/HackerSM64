@@ -36,7 +36,6 @@ struct Object *try_allocate_object(struct ObjectNode *destList, struct ObjectNod
         return NULL;
     }
 
-    geo_remove_child(&nextObj->gfx.node);
     geo_add_child(&gObjParentGraphNode, &nextObj->gfx.node);
 
     return (struct Object *) nextObj;
@@ -62,6 +61,7 @@ static void deallocate_object(struct ObjectNode *freeList, struct ObjectNode *ob
 void init_free_object_list(void) {
     s32 i;
     s32 poolLength = OBJECT_POOL_CAPACITY;
+    gObjParentGraphNode.children = NULL;
 
     // Add the first object in the pool to the free list
     struct Object *obj = &gObjectPool[0];
@@ -99,7 +99,6 @@ void unload_object(struct Object *obj) {
 
     stop_sounds_from_source(obj->header.gfx.cameraToObject);
     geo_remove_child(&obj->header.gfx.node);
-    geo_add_child(&gObjParentGraphNode, &obj->header.gfx.node);
 
     obj->header.gfx.node.flags &= ~(GRAPH_RENDER_BILLBOARD | GRAPH_RENDER_ACTIVE);
 
@@ -193,6 +192,7 @@ struct Object *allocate_object(struct ObjectNode *objList) {
 
     obj->header.gfx.node.flags &= ~GRAPH_RENDER_INVISIBLE;
     vec3_same(obj->header.gfx.pos, -10000.0f);
+    obj->header.gfx.restPoseIndex = 0;
     obj->header.gfx.transformFlags = 0;
     obj->header.gfx.rotation = NULL;
 

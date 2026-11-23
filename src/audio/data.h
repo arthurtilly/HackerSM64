@@ -13,12 +13,10 @@
 
 #define NUMAIBUFFERS 3
 
-#if defined(VERSION_EU)
-#define DMA_BUF_SIZE_0 0x400
-#define DMA_BUF_SIZE_1 0x200
+#ifdef VERSION_SH
+#define NOTE_DMA_MEMORY ((144 * 9) * 3 + (160 * 9))
 #else
-#define DMA_BUF_SIZE_0 (144 * 9)
-#define DMA_BUF_SIZE_1 (160 * 9)
+#define NOTE_DMA_MEMORY 0
 #endif
 
 #ifdef EXPAND_AUDIO_HEAP
@@ -101,12 +99,10 @@ extern f32 gStereoPanVolume[128];
 #endif
 extern f32 gDefaultPanVolume[128];
 
-extern f32 gVolRampingLhs136[1 << VOL_RAMPING_EXPONENT];
-extern f32 gVolRampingRhs136[1 << VOL_RAMPING_EXPONENT];
-extern f32 gVolRampingLhs144[1 << VOL_RAMPING_EXPONENT];
-extern f32 gVolRampingRhs144[1 << VOL_RAMPING_EXPONENT];
-extern f32 gVolRampingLhs128[1 << VOL_RAMPING_EXPONENT];
-extern f32 gVolRampingRhs128[1 << VOL_RAMPING_EXPONENT];
+struct VolumeRamp {
+    f32 target, source;
+};
+extern struct VolumeRamp gVolumeRamps[3][1 << VOL_RAMPING_EXPONENT];
 
 // non-constant .data
 extern s16 gTatumsPerBeat;
@@ -154,10 +150,7 @@ extern u32 gAudioRandom;
 #define NOTES_BUFFER_SIZE \
 ( \
     MAX_SIMULTANEOUS_NOTES * ((4 /* updatesPerFrame */ * 20 * 2 * sizeof(u64)) \
-    + ALIGN16(sizeof(struct Note)) \
-    + (DMA_BUF_SIZE_0 * 3) \
-    + DMA_BUF_SIZE_1 \
-    + ALIGN16(sizeof(struct NoteSynthesisBuffers))) \
+    + sizeof(struct Note)) \
     + (320 * 2 * sizeof(u64)) /* gMaxAudioCmds */ \
 )
 #else // Probably SH incompatible but that's an entirely different headache to save at this point tbh
@@ -165,8 +158,7 @@ extern u32 gAudioRandom;
 ( \
     MAX_SIMULTANEOUS_NOTES * ((4 /* updatesPerFrame */ * 0x10 * 2 * sizeof(u64)) \
     + ALIGN16(sizeof(struct Note)) \
-    + (DMA_BUF_SIZE_0 * 3 * 1 /* presetUnk4 */) \
-    + (DMA_BUF_SIZE_1) \
+    + NOTE_DMA_MEMORY \
     + ALIGN16(sizeof(struct NoteSynthesisBuffers)) \
     + ALIGN16(4 /* updatesPerFrame */ * sizeof(struct NoteSubEu))) \
     + ((0x300 + (4 /* numReverbs */ * 0x20)) * 2 * sizeof(u64)) /* gMaxAudioCmds */ \

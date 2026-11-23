@@ -257,6 +257,7 @@ enum ObjectTransformFlags {
     GRAPH_OBJ_PARENT        = (1 << 1),
     GRAPH_OBJ_BILLBOARD_ROLL    = (1 << 2),
     GRAPH_OBJ_NO_SHADOW         = (1 << 3),
+    GRAPH_OBJ_DYNAMIC_POSE      = (1 << 4), // Temporarily bypass a placed model's rest transform.
 };
 
 struct GraphNodeObject {
@@ -268,7 +269,8 @@ struct GraphNodeObject {
     /*0x20*/ Vec3f pos;
     /*0x2C*/ Vec3f scale;
     /*0x38*/ struct AnimInfo animInfo;
-    /*0x4C*/ u32 transformFlags;
+    /*0x4C*/ s16 restPoseIndex; // One-based area slot, negative until its first resting draw.
+    /*0x4E*/ u16 transformFlags;
     /*0x50*/ const Quat *rotation; // Optional orientation supplied by the actor.
     /*0x54*/ Vec3f cameraToObject;
 };

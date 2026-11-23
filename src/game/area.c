@@ -169,6 +169,7 @@ struct ObjectWarpNode *area_get_warp_node(u8 id) {
 
 struct Object *get_destination_warp_object(u8 warpDestId) {
     struct Object *children = (struct Object *) gObjParentGraphNode.children;
+    if (!children) return NULL;
 
     do {
         struct Object *obj = children;
@@ -206,6 +207,33 @@ static void *read_zone_table(const struct ZoneTable *table, s32 side) {
     dma_read(data, (u8 *) table->data, (u8 *) table->data + table->size);
 #endif
     return data;
+}
+
+const struct ZoneRail *area_get_rail(const struct Area *area, u32 id) {
+    for (s32 i = 0; i < area->railCount; i++) {
+        const struct ZoneRail *rail = &area->rails[i];
+        if (rail->id == id && rail->pointCount >= 2) return rail;
+    }
+    return NULL;
+}
+
+static void load_zone_rails(struct Area *area) {
+    const struct LevelZone *zone = area->zone;
+    struct ZoneRail *rails = read_zone_table(&zone->rails, MEMORY_POOL_LEFT);
+    area->rails = rails;
+    area->railCount = zone->rails.size / sizeof(*rails);
+    for (s32 i = 0; i < area->railCount; i++) {
+        struct ZoneRail *rail = &rails[i];
+        struct ZoneTable table = { rail->points, rail->pointCount * sizeof(*rail->points) };
+        struct ZoneRailPoint *points = read_zone_table(&table, MEMORY_POOL_LEFT);
+        rail_prepare(points, rail->pointCount);
+        rail->points = points;
+    }
+    if (zone->flyIn.flightTicks) {
+        area->flyInRail = area_get_rail(area, zone->flyIn.railId);
+        area->flyInShots = read_zone_table(&zone->flyIn.shots, MEMORY_POOL_LEFT);
+        area->flyInShotCount = zone->flyIn.shots.size / sizeof(*area->flyInShots);
+    }
 }
 
 static void prepare_gravity_field(struct ZoneGravity *field) {
@@ -402,8 +430,7 @@ const struct ZoneLight *area_light_at(const Vec3f pos) {
 
 static void load_zone(struct Area *area) {
     const struct LevelZone *zone = area->zone;
-    area->flyIn = read_zone_table(&zone->flyIn, MEMORY_POOL_LEFT);
-    area->flyInFrames = zone->flyIn.size / sizeof(*area->flyIn);
+    load_zone_rails(area);
     load_zone_gravity(&zone->gravity);
     struct ZoneLight *lights = read_zone_table(&zone->lights, MEMORY_POOL_LEFT);
     area->lights = lights;
@@ -446,10 +473,29 @@ static void load_zone(struct Area *area) {
     }
 }
 
+static void reserve_object_rest_poses(struct Area *area) {
+    struct GraphNode *first = gObjParentGraphNode.children;
+    if (!first) return;
+    struct GraphNode *node = first;
+    s32 count = 0;
+    do {
+        struct GraphNodeObject *obj = (struct GraphNodeObject *) node;
+        struct GraphNode *model = obj->sharedChild;
+        obj->restPoseIndex = 0;
+        if (obj->areaIndex == area->index && model && model->type == GRAPH_NODE_TYPE_CULLING_RADIUS
+            && (((struct GraphNodeCullingRadius *) model)->cullingFlags & GEO_CACHE_REST_POSE)) {
+            obj->restPoseIndex = -(++count);
+        }
+        node = node->next;
+    } while (node != first);
+    if (count) area->restPoses = main_pool_alloc(count * sizeof(*area->restPoses), MEMORY_POOL_LEFT);
+}
+
 void load_area(s32 index) {
     if (gCurrentArea || (u32) index >= AREA_COUNT || !gAreas[index] || !gAreas[index]->layout) return;
 
     struct Area *area = gCurrentArea = gAreas[index];
+    geo_reset_occlusion();
     if (area->zone && area->zone->objects.size && !area->respawnBits) {
         u32 count = area->zone->objects.size / sizeof(struct ZoneObject);
         area->respawnBits = main_pool_alloc(count, MEMORY_POOL_LEFT);
@@ -482,6 +528,7 @@ void load_area(s32 index) {
         load_area_terrain(area->terrainData, NULL);
     }
     spawn_objects_from_info(area->objectSpawnInfos);
+    reserve_object_rest_poses(area);
     if (area->skyboxStart) {
         sLevelSkybox = get_segment_base_addr(SEGMENT_SKYBOX);
         load_segment_decompress(SEGMENT_SKYBOX, area->skyboxStart, area->skyboxEnd);
@@ -514,8 +561,9 @@ void unload_area(void) {
     gObjectMemoryPool = NULL;
     gZoneGravity = NULL;
     sZoneGravityCount = 0;
-    // The preceding frame may still be drawing from these banks.
-    if (sLevelModelBank || sLevelSkybox) wait_for_gfx_task();
+    // The preceding frame may still be reading the area's matrices or model banks.
+    if (sLevelModelBank || sLevelSkybox || area->restPoses) wait_for_gfx_task();
+    area->restPoses = NULL;
     if (sLevelModelBank) {
         set_segment_base_addr(SEGMENT_LEVEL_DATA, sLevelModelBank);
         sLevelModelBank = NULL;
@@ -526,6 +574,9 @@ void unload_area(void) {
     }
     area->flags = AREA_FLAG_UNLOAD;
     area->graphNode = NULL;
+    area->rails = area->flyInRail = NULL;
+    area->railCount = area->flyInShotCount = 0;
+    area->flyInShots = NULL;
     area->lights = NULL;
     area->lightCount = 0;
     area->camera = gCamera = NULL;

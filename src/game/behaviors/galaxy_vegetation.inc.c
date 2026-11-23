@@ -53,8 +53,18 @@ static void init_plant_group(struct Object *first, struct ObjectNode *list) {
     }
     first->oPlantNext = head;
 
-    // Sample without replacement, retaining the assignment and spent items on area revisits.
+    // Galaxy places the center plant first. Include each member's full shaking model.
     struct Object *plant = head;
+    do {
+        struct GraphNodeCullingRadius *model = (struct GraphNodeCullingRadius *) plant->header.gfx.sharedChild;
+        f32 distance;
+        vec3_get_dist(&head->oPosVec, &plant->oPosVec, &distance);
+        head->oPlantGroupRadius = MAX(head->oPlantGroupRadius, distance + model->cullingRadius);
+        plant = plant->oPlantNext;
+    } while (plant != head);
+    if (!items) return;
+
+    // Sample without replacement, retaining the assignment and spent items on area revisits.
     do {
         u8 state = GET_BPARAM3(plant->oBehParams);
         if (state == 0) {
@@ -69,6 +79,24 @@ static void init_plant_group(struct Object *first, struct ObjectNode *list) {
 
     first->oPlantHintCursor = head;
     first->oPlantHintTimer = (3 + random_u16() % 7) * 5;
+}
+
+Gfx *geo_cull_plant_groups(s32 context, UNUSED struct GraphNode *node, UNUSED void *matrix) {
+    if (ACTOR_OCCLUSION_CULLING && context == GEO_CONTEXT_RENDER) {
+        struct ObjectNode *list = &gObjectLists[OBJ_LIST_VEGETATION];
+        for (struct ObjectNode *it = list->next; it != list; it = it->next) {
+            struct Object *center = (struct Object *) it;
+            if (!center->oPlantGroupRadius || it->gfx.areaIndex != gCurGraphNodeRoot->areaIndex) continue;
+            s32 hidden = geo_sphere_is_occluded(&center->oPosVec, center->oPlantGroupRadius);
+            if (hidden == !!(it->gfx.node.flags & GRAPH_RENDER_INVISIBLE)) continue;
+            struct Object *plant = center;
+            do {
+                COND_BIT(hidden, plant->header.gfx.node.flags, GRAPH_RENDER_INVISIBLE);
+                plant = plant->oPlantNext;
+            } while (plant != center);
+        }
+    }
+    return NULL;
 }
 
 static void emit_plant_hint_sparkles(struct Object *plant) {
@@ -162,7 +190,7 @@ s32 update_galaxy_vegetation(struct ObjectNode *list) {
         if (plant->curBhvCommand == plant->behavior) {
             gCurrentObject = plant;
             cur_obj_update();
-            if (plant->oBehParams2ndByte && !plant->oPlantNext) init_plant_group(plant, list);
+            if (GET_BPARAM1(plant->oBehParams) && !plant->oPlantNext) init_plant_group(plant, list);
         }
 
         if (plant->oPlantHintTimer && --plant->oPlantHintTimer == 0) hint_plant_group(plant);
@@ -199,7 +227,10 @@ s32 update_galaxy_vegetation(struct ObjectNode *list) {
                 plant->oAction = 0;
             }
             vec3_sum(node->gfx.angle, &plant->oFaceAngleVec, sPlantShake[frame]);
+        } else {
+            continue;
         }
+        COND_BIT(plant->oAction != PLANT_WAIT, node->gfx.transformFlags, GRAPH_OBJ_DYNAMIC_POSE);
     }
     if (soundPlant) {
         // The mixer identifies a continuous sound by its position pointer.

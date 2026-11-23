@@ -4,6 +4,7 @@
 #include "camera.h"
 #include "engine/colors.h"
 #include "engine/math_util.h"
+#include "engine/surface_collision.h"
 #include "game_init.h"
 #include "gfx_dimensions.h"
 #include "main.h"
@@ -11,6 +12,7 @@
 #include "print.h"
 #include "rendering_graph_node.h"
 #include "object_helpers.h"
+#include "object_list_processor.h"
 #include "object_collision.h"
 #include "interaction.h"
 #include "mario_misc.h"
@@ -48,7 +50,7 @@
  *    - Camera
  *     - <area-specific display lists>
  *     - Object parent
- *      - <group with 240 object nodes>
+ *      - <allocated object nodes>
  *  - Master list
  *   - Script node (Cannon overlay)
  *
@@ -59,30 +61,22 @@ static Vp *sAreaViewport;
 ALIGNED16 Mat4 gMatStack[32];
 ALIGNED16 Mtx *gMatStackFixed[32];
 
-/**
- * Animation nodes have state in global variables, so this struct captures
- * the animation state so a 'context switch' can be made when rendering the
- * held object.
- */
-struct GeoAnimState {
-    /*0x00*/ u8 type;
-    /*0x01*/ u8 enabled;
-    /*0x02*/ s16 frame;
-    /*0x04*/ f32 translationMultiplier;
-    /*0x08*/ u16 *attribute;
-    /*0x0C*/ s16 *data;
+enum AnimTranslation {
+    ANIM_TRANSLATE_Y   = (1 << 1),
+    ANIM_TRANSLATE_XZ  = (1 << 0) | (1 << 2),
+    ANIM_ROTATION_ONLY = (1 << 3), // Root translation channels already consumed.
 };
 
-// For some reason, this is a GeoAnimState struct, but the current state consists
-// of separate global variables. It won't match EU otherwise.
-struct GeoAnimState gGeoTempState;
+struct GeoAnimState {
+    u8 translationAxes;
+    u8 enabled;
+    s16 frame;
+    f32 translationMultiplier;
+    const u16 *attribute;
+    const s16 *data;
+};
 
-u8 gCurrAnimType;
-u8 gCurrAnimEnabled;
-s16 gCurrAnimFrame;
-f32 gCurrAnimTranslationMultiplier;
-u16 *gCurrAnimAttribute;
-s16 *gCurrAnimData;
+static struct GeoAnimState sAnim;
 
 struct AllocOnlyPool *gDisplayListHeap;
 
@@ -258,138 +252,139 @@ Mtx identityMatrixWorldScale = {{
      0x00000000,                            LOWER_FIXED(1.0f)               <<  0}
 }};
 
-/**
- * Process a master list node. This has been modified, so now it runs twice, for each microcode.
- * It iterates through the first 5 layers of if the first index using F3DLX2.Rej, then it switches
- * to F3DZEX and iterates through all layers, then switches back to F3DLX2.Rej and finishes the last
- * 3. It does this, because layers 5-7 are non zbuffered, and just doing 0-7 of ZEX, then 0-7 of REJ
- * would make the ZEX 0-4 render on top of Rej's 5-7.
- */
-void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
-    struct RenderPhase *renderPhase;
-    struct DisplayListNode *currList;
-    s32 currLayer     = LAYER_FIRST;
-    s32 startLayer    = LAYER_FIRST;
-    s32 endLayer      = LAYER_LAST;
-    s32 phaseIndex    = RENDER_PHASE_FIRST;
-    s32 enableZBuffer = (node->node.flags & GRAPH_RENDER_Z_BUFFER) != 0;
-    s32 finalPhase    = enableZBuffer ? RENDER_PHASE_END : 1;
-    struct RenderModeContainer *mode1List = &renderModeTable_1Cycle[enableZBuffer];
-    struct RenderModeContainer *mode2List = &renderModeTable_2Cycle[enableZBuffer];
-    Gfx *tempGfxHead = gDisplayListHead;
-
-#ifdef F3DEX_GBI_2
-    gSPLookAt(tempGfxHead++, VIRTUAL_TO_PHYSICAL(gCurLookAt));
-#endif
-    // Loop through the render phases
-    for (phaseIndex = RENDER_PHASE_FIRST; phaseIndex < finalPhase; phaseIndex++) {
-        if (enableZBuffer) {
-            // Get the render phase information.
-            renderPhase = &sRenderPhases[phaseIndex];
-            startLayer  = renderPhase->startLayer;
-            endLayer    = renderPhase->endLayer;
-            // Enable z buffer.
-            gDPPipeSync(tempGfxHead++);
-            gSPSetGeometryMode(tempGfxHead++, G_ZBUFFER);
-        } else {
-            startLayer = LAYER_FORCE;
-            endLayer = LAYER_TRANSPARENT;
-        }
-        // Iterate through the layers on the current render phase.
-        for (currLayer = startLayer; currLayer <= endLayer; currLayer++) {
-            // Set 'currList' to the first DisplayListNode on the current layer.
-            currList = node->layers[currLayer].head;
-#if defined(DISABLE_AA) || !SILHOUETTE
-            // Set the render mode for the current layer.
-            gDPSetRenderMode(tempGfxHead++, mode1List->modes[currLayer],
-                                                 mode2List->modes[currLayer]);
-#else
-            if (phaseIndex == RENDER_PHASE_NON_SILHOUETTE) {
-                // To properly cover the silhouette, disable AA.
-                // The silhouette model does not have AA due to the hack used to prevent triangle overlap.
-                gDPSetRenderMode(tempGfxHead++, (mode1List->modes[currLayer] & ~IM_RD),
-                                                     (mode2List->modes[currLayer] & ~IM_RD));
-            } else {
-                // Set the render mode for the current dl.
-                gDPSetRenderMode(tempGfxHead++, mode1List->modes[currLayer],
-                                                     mode2List->modes[currLayer]);
-            }
-#endif
-            // Iterate through all the displaylists on the current layer.
-            const Color *light = sNeutralLight.color;
-            const struct GeoMaterial *material = NULL;
-            RGBA32 envColor = COLOR_RGBA32_WHITE;
-            while (currList != NULL) {
-                if (material && material != currList->material) {
-                    gSPDisplayList(tempGfxHead++, material->end);
-                    material = NULL;
-                }
-                if (currList->material) {
-                    if (!material || envColor != currList->envColor) {
-                        envColor = currList->envColor;
-                        gDPPipeSync(tempGfxHead++);
-                        gDPSetColor(tempGfxHead++, G_SETENVCOLOR, envColor);
-                    }
-                    light = NULL;
-                } else if (light != currList->actorLight) {
-                    light = currList->actorLight;
-                    gDPPipeSync(tempGfxHead++);
-                    gDPSetEnvColor(tempGfxHead++, light[0], light[1], light[2], 255);
-                }
-                // Add the display list's transformation to the master list.
-                gSPMatrix(tempGfxHead++, VIRTUAL_TO_PHYSICAL(currList->transform),
-                          (G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH));
-#if SILHOUETTE
-                if (phaseIndex == RENDER_PHASE_SILHOUETTE) {
-                    gSPDisplayList(tempGfxHead++, dl_silhouette_begin);
-                }
-#endif
-                if (currList->material && !material) {
-                    material = currList->material;
-                    gSPDisplayList(tempGfxHead++, material->begin);
-                }
-                gSPDisplayList(tempGfxHead++, currList->displayList);
-#if SILHOUETTE
-                if (phaseIndex == RENDER_PHASE_SILHOUETTE) {
-                    if (material) {
-                        gSPDisplayList(tempGfxHead++, material->end);
-                        material = NULL;
-                    }
-                    gSPDisplayList(tempGfxHead++, dl_silhouette_end);
-                }
-#endif
-                // Move to the next DisplayListNode.
-                currList = currList->next;
-            }
-            if (material) gSPDisplayList(tempGfxHead++, material->end);
-            if (light != sNeutralLight.color) {
-                gDPPipeSync(tempGfxHead++);
-                gDPSetEnvColor(tempGfxHead++, 255, 255, 255, 255);
-            }
-        }
-    }
-
-    if (enableZBuffer) {
-        // Disable z buffer.
-        gDPPipeSync(tempGfxHead++);
-        gSPClearGeometryMode(tempGfxHead++, G_ZBUFFER);
-#ifdef VISUAL_DEBUG
-        // Load the world scale identity matrix
-        gSPMatrix(tempGfxHead++, &identityMatrixWorldScale, G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
-        if (surfaceView) visual_surface_loop(&tempGfxHead);
-        render_debug_boxes(&tempGfxHead);
-#endif
-    }
-
-    gDisplayListHead = tempGfxHead;
-}
-
-struct MaterialBatch {
-    struct DisplayListNode *tail;
-    struct MaterialBatch *next;
+struct DisplayListDraw {
+    Mtx *transform;
+    const void *displayList;
+    union {
+        const Color *actorLight;
+        RGBA32 envColor;
+    };
 };
 
-static struct DisplayListNode *geo_queue_display_list(const void *displayList, s32 layer,
+// A run owns one material. Its first packet points to its last so adding draws
+// to an earlier opaque run never moves the intervening runs.
+struct DisplayListBatch {
+    struct DisplayListBatch *next;
+    struct DisplayListBatch *lastPacket;
+    const struct GeoMaterial *material;
+    u16 count, capacity;
+    struct DisplayListDraw draws[];
+};
+
+static Gfx *geo_emit_layer(Gfx *head, struct DisplayListBatch *packet, UNUSED s32 silhouette) {
+    const Color *light = sNeutralLight.color;
+    const struct GeoMaterial *material = NULL;
+    RGBA32 envColor = COLOR_RGBA32_WHITE;
+
+    for (; packet; packet = packet->next) {
+        if (material && material != packet->material) {
+            gSPDisplayList(head++, material->end);
+            material = NULL;
+        }
+        struct DisplayListDraw *end = packet->draws + packet->count;
+        for (struct DisplayListDraw *draw = packet->draws; draw < end; draw++) {
+            if (packet->material) {
+                if (!material || envColor != draw->envColor) {
+                    envColor = draw->envColor;
+                    gDPPipeSync(head++);
+                    gDPSetColor(head++, G_SETENVCOLOR, envColor);
+                }
+                light = NULL;
+            } else if (light != draw->actorLight) {
+                light = draw->actorLight;
+                gDPPipeSync(head++);
+                gDPSetEnvColor(head++, light[0], light[1], light[2], 255);
+            }
+            gSPMatrix(head++, VIRTUAL_TO_PHYSICAL(draw->transform), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+#if SILHOUETTE
+            if (silhouette) gSPDisplayList(head++, dl_silhouette_begin);
+#endif
+            if (packet->material && !material) {
+                material = packet->material;
+                gSPDisplayList(head++, material->begin);
+            }
+            gSPDisplayList(head++, draw->displayList);
+#if SILHOUETTE
+            if (silhouette) {
+                if (material) {
+                    gSPDisplayList(head++, material->end);
+                    material = NULL;
+                }
+                gSPDisplayList(head++, dl_silhouette_end);
+            }
+#endif
+        }
+    }
+    if (material) gSPDisplayList(head++, material->end);
+    if (light != sNeutralLight.color) {
+        gDPPipeSync(head++);
+        gDPSetEnvColor(head++, 255, 255, 255, 255);
+    }
+    return head;
+}
+
+// Emit each layer in order, replaying the silhouette layers when enabled.
+void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
+    s32 zBuffer = (node->node.flags & GRAPH_RENDER_Z_BUFFER) != 0;
+    s32 phaseCount = zBuffer ? RENDER_PHASE_END : 1;
+    Gfx *head = gDisplayListHead;
+
+#ifdef F3DEX_GBI_2
+    gSPLookAt(head++, VIRTUAL_TO_PHYSICAL(gCurLookAt));
+#endif
+    for (s32 phase = RENDER_PHASE_FIRST; phase < phaseCount; phase++) {
+        s32 first = LAYER_FORCE, last = LAYER_TRANSPARENT;
+        if (zBuffer) {
+            first = sRenderPhases[phase].startLayer;
+            last = sRenderPhases[phase].endLayer;
+            gDPPipeSync(head++);
+            gSPSetGeometryMode(head++, G_ZBUFFER);
+        }
+        for (s32 layer = first; layer <= last; layer++) {
+            struct DisplayListBatch *packet = node->layers[layer].head;
+            // Preserve the render mode inherited by code following the master list.
+            if (!packet && !(phase == phaseCount - 1 && layer == last)) continue;
+            u32 mode1 = renderModeTable_1Cycle[zBuffer].modes[layer];
+            u32 mode2 = renderModeTable_2Cycle[zBuffer].modes[layer];
+#if SILHOUETTE && !defined(DISABLE_AA)
+            if (phase == RENDER_PHASE_NON_SILHOUETTE) {
+                mode1 &= ~IM_RD;
+                mode2 &= ~IM_RD;
+            }
+#endif
+            gDPSetRenderMode(head++, mode1, mode2);
+#if SILHOUETTE
+            head = geo_emit_layer(head, packet, phase == RENDER_PHASE_SILHOUETTE);
+#else
+            head = geo_emit_layer(head, packet, FALSE);
+#endif
+        }
+    }
+    if (zBuffer) {
+        gDPPipeSync(head++);
+        gSPClearGeometryMode(head++, G_ZBUFFER);
+#ifdef VISUAL_DEBUG
+        gSPMatrix(head++, &identityMatrixWorldScale, G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+        if (surfaceView) visual_surface_loop(&head);
+        render_debug_boxes(&head);
+#endif
+    }
+    gDisplayListHead = head;
+}
+
+// A transform-only joint needs a float matrix for its children. Produce its RSP
+// matrix only when geometry uses this stack level, and share it across draws.
+static Mtx *geo_get_fixed_matrix(void) {
+    Mtx *mtx = gMatStackFixed[gMatStackIndex];
+    if (!mtx) {
+        mtx = alloc_display_list(sizeof(*mtx));
+        mtxf_to_mtx(mtx, gMatStack[gMatStackIndex]);
+        gMatStackFixed[gMatStackIndex] = mtx;
+    }
+    return mtx;
+}
+
+static struct DisplayListDraw *geo_queue_display_list(const void *displayList, s32 layer,
                                                       const struct GeoMaterial *material) {
 #if SILHOUETTE
     if (gCurGraphNodeObject != NULL) {
@@ -409,55 +404,63 @@ static struct DisplayListNode *geo_queue_display_list(const void *displayList, s
 #endif
     if (!gCurGraphNodeMasterList) return NULL;
     struct DisplayListLayer *queue = &gCurGraphNodeMasterList->layers[layer];
-    struct DisplayListNode *draw = alloc_only_pool_alloc(gDisplayListHeap, sizeof(*draw));
-    if (!draw) return NULL;
-    draw->transform = gMatStackFixed[gMatStackIndex];
-    draw->displayList = displayList;
-    draw->material = material;
-
-    struct DisplayListNode *after = queue->tail;
-    if (material && (gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER)
-        && (layer == LAYER_ALPHA || layer == LAYER_OPAQUE
-            || layer == LAYER_OCCLUDE_SILHOUETTE_ALPHA || layer == LAYER_OCCLUDE_SILHOUETTE_OPAQUE)) {
-        // Splice at the end of the first matching batch. Only distinct materials are searched.
-        struct MaterialBatch *batch = queue->batches;
-        while (batch && batch->tail->material != material) batch = batch->next;
-        if (batch) {
-            after = batch->tail;
-        } else {
-            batch = alloc_only_pool_alloc(gDisplayListHeap, sizeof(*batch));
-            if (batch) {
-                batch->next = queue->batches;
-                queue->batches = batch;
-            }
+    struct DisplayListBatch *run = queue->lastRun;
+    if (run && run->material != material) {
+        run = NULL;
+        if (material && (gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER)
+            && (layer == LAYER_ALPHA || layer == LAYER_OPAQUE
+                || layer == LAYER_OCCLUDE_SILHOUETTE_ALPHA || layer == LAYER_OCCLUDE_SILHOUETTE_OPAQUE)) {
+            run = queue->head;
+            while (run && run->material != material) run = run->lastPacket->next;
         }
-        if (batch) batch->tail = draw;
     }
-    draw->next = after ? after->next : NULL;
-    if (after) after->next = draw;
-    else queue->head = draw;
-    if (!draw->next) queue->tail = draw;
+
+    struct DisplayListBatch *packet = run ? run->lastPacket : NULL;
+    if (!packet || packet->count == packet->capacity) {
+        // Most layers have a few draws. Larger continuations amortize the allocation
+        // and leave the inner emission loop reading adjacent 12-byte records.
+        u32 capacity = run ? 12 : 4;
+        struct DisplayListBatch *next = alloc_only_pool_alloc(gDisplayListHeap,
+            sizeof(*next) + capacity * sizeof(next->draws[0]));
+        if (!next) return NULL;
+        next->material = material;
+        next->count = 0;
+        next->capacity = capacity;
+        if (run) {
+            next->next = packet->next;
+            packet->next = next;
+            run->lastPacket = next;
+        } else {
+            next->next = NULL;
+            next->lastPacket = next;
+            if (queue->lastRun) queue->lastRun->lastPacket->next = next;
+            else queue->head = next;
+            queue->lastRun = next;
+        }
+        packet = next;
+    }
+    struct DisplayListDraw *draw = &packet->draws[packet->count++];
+    draw->transform = geo_get_fixed_matrix();
+    draw->displayList = displayList;
     return draw;
 }
 
 void geo_append_material(const Gfx *displayList, s32 layer, const struct GeoMaterial *material, RGBA32 envColor) {
-    struct DisplayListNode *draw = geo_queue_display_list(displayList, layer, material);
+    struct DisplayListDraw *draw = geo_queue_display_list(displayList, layer, material);
     if (draw) draw->envColor = envColor;
 }
 
 static void geo_append_display_list(const void *displayList, s32 layer, const Color *actorLight) {
-    struct DisplayListNode *draw = geo_queue_display_list(displayList, layer, NULL);
+    struct DisplayListDraw *draw = geo_queue_display_list(displayList, layer, NULL);
     if (draw) draw->actorLight = actorLight;
 }
 
-static void inc_mat_stack() {
-    Mtx *mtx = alloc_display_list(sizeof(*mtx));
-    gMatStackIndex++;
-    mtxf_to_mtx(mtx, gMatStack[gMatStackIndex]);
-    gMatStackFixed[gMatStackIndex] = mtx;
+static void push_mat_stack(void) {
+    gMatStackFixed[++gMatStackIndex] = NULL;
 }
 
-static void append_dl_and_return(struct GraphNodeDisplayList *node) {
+static void geo_process_transformed_node(struct GraphNodeDisplayList *node) {
+    push_mat_stack();
     if (node->displayList != NULL) {
         geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), gCurActorLight);
     }
@@ -517,15 +520,14 @@ void geo_process_perspective(struct GraphNodePerspective *node) {
         }
 #endif
 
-        f32 vHalfFov = ( ((node->fov * 4096.f) + 8192.f) ) / 45.f;
-
-        // We need to account for aspect ratio changes by multiplying by the widescreen horizontal stretch 
-        // (normally 1.775).
+        // Allow one degree for projection rounding at the screen edges.
+        f32 vHalfFov = DEGREES(node->fov * 0.5f + 1.0f);
         node->halfFovHorizontal = tans(vHalfFov * aspect);
-
-#ifdef VERTICAL_CULLING
-        node->halfFovVertical = tans(vHalfFov);
-#endif
+        node->sphereSlope[1] = tans(vHalfFov);
+        node->sphereSlope[0] = aspect * node->sphereSlope[1];
+        for (s32 i = 0; i < 2; i++) {
+            node->sphereExtent[i] = sqrtf(1.f + sqr(node->sphereSlope[i]));
+        }
 
         // With low fovs, coordinate overflow can occur more easily. This slightly reduces precision only while zoomed in.
         f32 scale = node->fov < 28.0f ? remap(MAX(node->fov, 15), 15, 28, 0.5f, 1.0f): 1.0f;
@@ -568,11 +570,9 @@ void geo_process_level_of_detail(struct GraphNodeLevelOfDetail *node) {
     }
 }
 
-/**
- * Process a switch case node. The node's selection function is called
- * if it is 0, and among the node's children, only the selected child is
- * processed next.
- */
+static void geo_process_node(struct GraphNode *node);
+
+// A switch renders exactly one child from its circular sibling list.
 void geo_process_switch(struct GraphNodeSwitchCase *node) {
     struct GraphNode *selectedChild = node->fnNode.node.children;
     s32 i;
@@ -584,7 +584,7 @@ void geo_process_switch(struct GraphNodeSwitchCase *node) {
         selectedChild = selectedChild->next;
     }
     if (selectedChild != NULL) {
-        geo_process_node_and_siblings(selectedChild);
+        geo_process_node(selectedChild);
     }
 }
 
@@ -686,8 +686,125 @@ static void draw_planet_sky(const struct Area *area, const Vec3f eye) {
         gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(&sky[1]));
     }
     if (sky || skybox) {
-        gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(gMatStackFixed[gMatStackIndex]), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+        gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(geo_get_fixed_matrix()), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
     }
+}
+
+#define NO_CULLING_EMULATOR_WHITELIST (EMU_PROJECT64 | EMU_PARALLEL_LAUNCHER | EMU_MUPEN)
+enum { OCCLUSION_COLS = 14, OCCLUSION_ROWS = 10 };
+
+static struct OcclusionView {
+    Vec3f eye, right, up, forward;
+    Vec2f step, scale;
+    f32 near, far;
+} sOcclusionView;
+
+static struct OcclusionRay {
+    struct Surface *blocker;
+    f32 depth;
+    u32 view;
+    u16 frame;
+} sOcclusionRays[OCCLUSION_ROWS + 1][OCCLUSION_COLS + 1];
+static u32 sOcclusionViewId;
+static u16 sOcclusionFrame;
+static s32 sOcclusionRaysLeft;
+
+void geo_reset_occlusion(void) {
+    if (ACTOR_OCCLUSION_CULLING) {
+        bzero(sOcclusionRays, sizeof(sOcclusionRays));
+        sOcclusionViewId = 0;
+    }
+}
+
+static void geo_update_occlusion_view(struct GraphNodeCamera *camera) {
+    struct GraphNodePerspective *f = gCurGraphNodeCamFrustum;
+    struct OcclusionView view;
+    vec3_copy(view.eye, camera->pos);
+    f32 s = sins(camera->rollScreen), c = coss(camera->rollScreen);
+    for (s32 i = 0; i < 3; i++) {
+        view.right[i] = c * gCameraTransform[i][0] - s * gCameraTransform[i][1];
+        view.up[i] = s * gCameraTransform[i][0] + c * gCameraTransform[i][1];
+        view.forward[i] = -gCameraTransform[i][2];
+    }
+    view.step[0] = (2.f / OCCLUSION_COLS) * f->sphereSlope[0];
+    view.step[1] = (2.f / OCCLUSION_ROWS) * f->sphereSlope[1];
+    view.near = f->near + 1.f;
+    view.far = f->far * 1.0625f;
+    // The sphere padding below covers subpixel jitter about the cached view.
+    Vec3f shift, turn, tilt;
+    vec3_diff(shift, view.eye, sOcclusionView.eye);
+    vec3_diff(turn, view.right, sOcclusionView.right);
+    vec3_diff(tilt, view.up, sOcclusionView.up);
+    f32 travelSq = vec3_sumsq(shift), turnSq = MAX(vec3_sumsq(turn), vec3_sumsq(tilt));
+    if (!sOcclusionViewId || sOcclusionFrame != gAreaUpdateCounter) {
+        sOcclusionFrame = gAreaUpdateCounter;
+        // Fill in the remaining rays as the camera settles. A fast pan gets a smaller budget.
+        sOcclusionRaysLeft = travelSq < 64.f && turnSq < .0001f ? 12 : 5;
+    }
+    if (sOcclusionViewId && view.near == sOcclusionView.near && view.far == sOcclusionView.far
+        && view.step[0] == sOcclusionView.step[0] && view.step[1] == sOcclusionView.step[1]
+        && travelSq < 1.f && turnSq < .000001f) return;
+    view.scale[0] = 1.f / view.step[0];
+    view.scale[1] = 1.f / view.step[1];
+    sOcclusionView = view;
+    sOcclusionViewId++;
+}
+
+// All actors share these screen-space rays. Reuse a clear ray briefly while the camera moves.
+static f32 geo_occlusion_depth(s32 x, s32 y) {
+    struct OcclusionRay *sample = &sOcclusionRays[y][x];
+    struct OcclusionView *view = &sOcclusionView;
+    if (sample->view == sOcclusionViewId) return sample->depth;
+    if (!sample->blocker && (!sOcclusionRaysLeft
+        || (sample->view && (u16)(gAreaUpdateCounter - sample->frame) < 8))) return view->far;
+    f32 u = (x - 0.5f * OCCLUSION_COLS) * view->step[0];
+    f32 v = (y - 0.5f * OCCLUSION_ROWS) * view->step[1];
+    Vec3f ray;
+    for (s32 i = 0; i < 3; i++) ray[i] = view->forward[i] + u * view->right[i] + v * view->up[i];
+    sample->depth = collision_occlusion_depth(view->eye, ray, view->near, view->far, &sample->blocker, &sOcclusionRaysLeft);
+    if (sample->depth < 0.f) {
+        sample->view = 0;
+        return view->far;
+    }
+    sample->view = sOcclusionViewId;
+    sample->frame = gAreaUpdateCounter;
+    return sample->depth;
+}
+
+s32 geo_sphere_is_occluded(const Vec3f center, f32 radius) {
+    if (!ACTOR_OCCLUSION_CULLING || !sOcclusionViewId || !gCurGraphNodeCamera || !gCurGraphNodeCamFrustum
+        || !gCurGraphNodeMasterList || !(gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER)
+        || gCurGraphNodeObject == &gMirrorMario || gCurGraphNodeHeldObject) return FALSE;
+#if SILHOUETTE
+    if (gCurGraphNodeObject && (gCurGraphNodeObject->node.flags & GRAPH_RENDER_SILHOUETTE)) return FALSE;
+#endif
+    struct OcclusionView *view = &sOcclusionView;
+    Vec3f to;
+    vec3_diff(to, center, view->eye);
+    f32 z = vec3_dot(to, view->forward);
+    if (z - radius <= view->near) return FALSE;
+    radius += 2.f + .003f * z;
+    f32 xy[2] = { vec3_dot(to, view->right), vec3_dot(to, view->up) };
+    f32 invZ = 1.f / z;
+    s32 lo[2], hi[2];
+    for (s32 axis = 0; axis < 2; axis++) {
+        s32 cells = axis ? OCCLUSION_ROWS : OCCLUSION_COLS;
+        f32 scale = invZ * view->scale[axis];
+        f32 mid = 0.5f * cells + xy[axis] * scale;
+        f32 extent = radius * gCurGraphNodeCamFrustum->sphereExtent[axis] * scale;
+#ifndef CULLING_ON_EMULATOR
+        if ((gEmulator & NO_CULLING_EMULATOR_WHITELIST) && (mid - extent < 0.f || mid + extent > cells)) return FALSE;
+#endif
+        if (mid + extent < 0.f || mid - extent > cells) return TRUE;
+        // Round out to enclose the visible silhouette, including on a diagonal wall edge.
+        lo[axis] = (s32)MAX(0.f, mid - extent);
+        hi[axis] = cells - (s32)MAX(0.f, cells - (mid + extent));
+    }
+    // The surface of the sphere recedes from its nearest point toward the silhouette.
+    f32 edgeDepth = z - 0.75f * radius;
+    return geo_occlusion_depth((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2) < z - radius
+        && geo_occlusion_depth(lo[0], lo[1]) < edgeDepth && geo_occlusion_depth(hi[0], lo[1]) < edgeDepth
+        && geo_occlusion_depth(lo[0], hi[1]) < edgeDepth && geo_occlusion_depth(hi[0], hi[1]) < edgeDepth;
 }
 
 void geo_process_camera(struct GraphNodeCamera *node) {
@@ -703,6 +820,7 @@ void geo_process_camera(struct GraphNodeCamera *node) {
     }
 
     mtxf_lookat(gCameraTransform, node->pos, node->focus, node->up);
+    if (ACTOR_OCCLUSION_CULLING && gCurGraphNodeCamFrustum) geo_update_occlusion_view(node);
 
     // Measure sprite roll in a level view, then carry that roll into the pitched view.
     sCameraVertical = node->fnNode.func == geo_camera_main ? node->config.camera->frame[1] : node->up;
@@ -761,70 +879,39 @@ void geo_process_camera(struct GraphNodeCamera *node) {
     }
 }
 
-/**
- * Process a translation / rotation node. A transformation matrix based
- * on the node's translation and rotation is created and pushed on both
- * the float and fixed point matrix stacks.
- * For the rest it acts as a normal display list node.
- */
 void geo_process_translation_rotation(struct GraphNodeTranslationRotation *node) {
     Vec3f translation;
 
     vec3s_to_vec3f(translation, node->translation);
     mtxf_rotate_zxy_and_translate_and_mul(node->rotation, translation, gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex]);
 
-    inc_mat_stack();
-    append_dl_and_return((struct GraphNodeDisplayList *)node);
+    geo_process_transformed_node((struct GraphNodeDisplayList *) node);
 }
 
-/**
- * Process a translation node. A transformation matrix based on the node's
- * translation is created and pushed on both the float and fixed point matrix stacks.
- * For the rest it acts as a normal display list node.
- */
 void geo_process_translation(struct GraphNodeTranslation *node) {
     Vec3f translation;
 
     vec3s_to_vec3f(translation, node->translation);
     mtxf_rotate_zxy_and_translate_and_mul(gVec3sZero, translation, gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex]);
 
-    inc_mat_stack();
-    append_dl_and_return((struct GraphNodeDisplayList *)node);
+    geo_process_transformed_node((struct GraphNodeDisplayList *) node);
 }
 
-/**
- * Process a rotation node. A transformation matrix based on the node's
- * rotation is created and pushed on both the float and fixed point matrix stacks.
- * For the rest it acts as a normal display list node.
- */
 void geo_process_rotation(struct GraphNodeRotation *node) {
     mtxf_rotate_zxy_and_translate_and_mul(node->rotation, gVec3fZero, gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex]);
 
-    inc_mat_stack();
-    append_dl_and_return(((struct GraphNodeDisplayList *)node));
+    geo_process_transformed_node((struct GraphNodeDisplayList *) node);
 }
 
-/**
- * Process a scaling node. A transformation matrix based on the node's
- * scale is created and pushed on both the float and fixed point matrix stacks.
- * For the rest it acts as a normal display list node.
- */
 void geo_process_scale(struct GraphNodeScale *node) {
     Vec3f scaleVec;
 
     vec3f_set(scaleVec, node->scale, node->scale, node->scale);
     mtxf_scale_vec3f(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], scaleVec);
 
-    inc_mat_stack();
-    append_dl_and_return((struct GraphNodeDisplayList *)node);
+    geo_process_transformed_node((struct GraphNodeDisplayList *) node);
 }
 
-/**
- * Process a billboard node. A transformation matrix is created that makes its
- * children face the camera, and it is pushed on the floating point and fixed
- * point matrix stacks.
- * For the rest it acts as a normal display list node.
- */
 void geo_process_billboard(struct GraphNodeBillboard *node) {
     Vec3f translation, axis;
     f32 *up = NULL;
@@ -855,8 +942,7 @@ void geo_process_billboard(struct GraphNodeBillboard *node) {
     }
     mtxf_billboard_generic(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex], up, translation, scale, node->isCylindrical);
 
-    inc_mat_stack();
-    append_dl_and_return((struct GraphNodeDisplayList *)node);
+    geo_process_transformed_node((struct GraphNodeDisplayList *) node);
 }
 
 /**
@@ -939,81 +1025,61 @@ void geo_process_animated_part(struct GraphNodeAnimatedPart *node) {
     Vec3s rotation = { 0, 0, 0 };
     Vec3f translation = { node->translation[0], node->translation[1], node->translation[2] };
 
-    if (gCurrAnimType == ANIM_TYPE_TRANSLATION) {
-        translation[0] += gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)]
-                          * gCurrAnimTranslationMultiplier;
-        translation[1] += gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)]
-                          * gCurrAnimTranslationMultiplier;
-        translation[2] += gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)]
-                          * gCurrAnimTranslationMultiplier;
-        gCurrAnimType = ANIM_TYPE_ROTATION;
-    } else {
-        if (gCurrAnimType == ANIM_TYPE_LATERAL_TRANSLATION) {
-            translation[0] +=
-                gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)]
-                * gCurrAnimTranslationMultiplier;
-            gCurrAnimAttribute += 2;
-            translation[2] +=
-                gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)]
-                * gCurrAnimTranslationMultiplier;
-            gCurrAnimType = ANIM_TYPE_ROTATION;
-        } else {
-            if (gCurrAnimType == ANIM_TYPE_VERTICAL_TRANSLATION) {
-                gCurrAnimAttribute += 2;
-                translation[1] +=
-                    gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)]
-                    * gCurrAnimTranslationMultiplier;
-                gCurrAnimAttribute += 2;
-                gCurrAnimType = ANIM_TYPE_ROTATION;
-            } else if (gCurrAnimType == ANIM_TYPE_NO_TRANSLATION) {
-                gCurrAnimAttribute += 6;
-                gCurrAnimType = ANIM_TYPE_ROTATION;
+    const u16 *attribute = sAnim.attribute;
+    if (attribute) {
+        if (sAnim.translationAxes != ANIM_ROTATION_ONLY) {
+            for (s32 axis = 0; axis < 3; axis++) {
+                if (sAnim.translationAxes & (1 << axis)) {
+                    translation[axis] += animation_value(sAnim.data, attribute + 2 * axis, sAnim.frame)
+                                       * sAnim.translationMultiplier;
+                }
             }
+            attribute += 6;
+            sAnim.translationAxes = ANIM_ROTATION_ONLY;
         }
-    }
-
-    if (gCurrAnimType == ANIM_TYPE_ROTATION) {
-        rotation[0] = gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)];
-        rotation[1] = gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)];
-        rotation[2] = gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &gCurrAnimAttribute)];
+        for (s32 axis = 0; axis < 3; axis++) {
+            rotation[axis] = animation_value(sAnim.data, attribute + 2 * axis, sAnim.frame);
+        }
+        sAnim.attribute = attribute + 6;
     }
 
     mtxf_rotate_xyz_and_translate_and_mul(rotation, translation, gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex]);
 
-    inc_mat_stack();
-    append_dl_and_return(((struct GraphNodeDisplayList *)node));
+    geo_process_transformed_node((struct GraphNodeDisplayList *) node);
 }
 
 /**
  * Initialize the animation-related global variables for the currently drawn
  * object's animation.
  */
-void geo_set_animation_globals(struct AnimInfo *node, s32 hasAnimation) {
+static void geo_set_animation_globals(struct GraphNodeObject *object, s32 visible) {
+    struct AnimInfo *node = &object->animInfo;
     struct Animation *anim = node->curAnim;
 
-    if (hasAnimation) {
+    if (object->node.flags & GRAPH_RENDER_HAS_ANIMATION) {
         node->animFrame = geo_update_animation_frame(node, &node->animFrameAccelAssist);
     }
     node->animTimer = gAreaUpdateCounter;
+    if (!visible) return;
     if (anim->flags & ANIM_FLAG_HOR_TRANS) {
-        gCurrAnimType = ANIM_TYPE_VERTICAL_TRANSLATION;
+        sAnim.translationAxes = ANIM_TRANSLATE_Y;
     } else if (anim->flags & ANIM_FLAG_VERT_TRANS) {
-        gCurrAnimType = ANIM_TYPE_LATERAL_TRANSLATION;
+        sAnim.translationAxes = ANIM_TRANSLATE_XZ;
     } else if (anim->flags & ANIM_FLAG_NO_TRANS) {
-        gCurrAnimType = ANIM_TYPE_NO_TRANSLATION;
+        sAnim.translationAxes = 0;
     } else {
-        gCurrAnimType = ANIM_TYPE_TRANSLATION;
+        sAnim.translationAxes = ANIM_TRANSLATE_XZ | ANIM_TRANSLATE_Y;
     }
 
-    gCurrAnimFrame = node->animFrame;
-    gCurrAnimEnabled = (anim->flags & ANIM_FLAG_DISABLED) == 0;
-    gCurrAnimAttribute = segmented_to_virtual((void *) anim->index);
-    gCurrAnimData = segmented_to_virtual((void *) anim->values);
+    sAnim.frame = node->animFrame;
+    sAnim.enabled = (anim->flags & ANIM_FLAG_DISABLED) == 0;
+    sAnim.attribute = segmented_to_virtual((void *) anim->index);
+    sAnim.data = segmented_to_virtual((void *) anim->values);
 
     if (anim->animYTransDivisor == 0) {
-        gCurrAnimTranslationMultiplier = 1.0f;
+        sAnim.translationMultiplier = 1.0f;
     } else {
-        gCurrAnimTranslationMultiplier = (f32) node->animYTrans / (f32) anim->animYTransDivisor;
+        sAnim.translationMultiplier = (f32) node->animYTrans / (f32) anim->animYTransDivisor;
     }
 }
 
@@ -1032,14 +1098,12 @@ void geo_process_shadow(struct GraphNodeShadow *node) {
         Vec3f pos;
         vec3_copy(pos, (*transform)[3]);
 
-        if (gCurrAnimEnabled && (gCurrAnimType == ANIM_TYPE_TRANSLATION || gCurrAnimType == ANIM_TYPE_LATERAL_TRANSLATION)) {
-            u16 *attr = gCurrAnimAttribute;
-            f32 x = gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &attr)];
-            attr += 2; // Skip the root's vertical translation.
-            f32 z = gCurrAnimData[retrieve_animation_index(gCurrAnimFrame, &attr)];
+        if (sAnim.attribute && sAnim.enabled && (sAnim.translationAxes & ANIM_TRANSLATE_XZ)) {
+            f32 x = animation_value(sAnim.data, sAnim.attribute, sAnim.frame);
+            f32 z = animation_value(sAnim.data, sAnim.attribute + 4, sAnim.frame);
             if (x != 0.0f || z != 0.0f) {
                 struct GraphNode *child = node->node.children;
-                f32 scale = gCurrAnimTranslationMultiplier;
+                f32 scale = sAnim.translationMultiplier;
                 if (child != NULL && child->type == GRAPH_NODE_TYPE_SCALE) scale *= ((struct GraphNodeScale *) child)->scale;
                 for (s32 i = 0; i < 3; i++) pos[i] += scale * (x * (*transform)[0][i] + z * (*transform)[2][i]);
             }
@@ -1057,7 +1121,7 @@ void geo_process_shadow(struct GraphNodeShadow *node) {
                 for (s32 i = 0; i < 3; i++) (*shadow)[i][0] = -(*shadow)[i][0];
                 (*shadow)[3][0] = 2.0f * CASTLE_MIRROR_X - (*shadow)[3][0];
             }
-            inc_mat_stack();
+            push_mat_stack();
             geo_append_material(dl_shadow_quad, LAYER_TRANSPARENT, round ? &circle : &square, 0xFFFFFF00 | opacity);
             gMatStackIndex--;
         }
@@ -1068,89 +1132,69 @@ void geo_process_shadow(struct GraphNodeShadow *node) {
     }
 }
 
-/**
- * Check whether an object is in view to determine whether if it should be drawn.
- * This is known as frustum culling.
- * It checks whether the object is far away, very close or behind the camera and 
- * vertically or horizontally out of view. 
- * The radius used is specified in DEFAULT_CULLING_RADIUS unless the object 
- * has a culling radius node that specifies another value.
- * 
- * The matrix parameter should be the top of the matrix stack, which is the
- * object's transformation matrix times the camera 'look-at' matrix. The math
- * is counter-intuitive, but it checks column 3 (translation vector) of this
- * matrix to determine where the origin (0,0,0) in object space will be once
- * transformed to camera space (x+ = right, y+ = up, z = 'coming out the screen').
- * 
- * In 3D graphics, you typically model the world as being moved in front of a
- * static camera instead of a moving camera through a static world, which in
- * this case simplifies calculations. Note that the perspective matrix is not
- * on the matrix stack, so there are still calculations with the fov to compute
- * the slope of the lines of the frustum, these are done once during geo_process_perspective.
- *
- *        z-
- *
- *  \     |     /
- *   \    |    /
- *    \   |   /
- *     \  |  /
- *      \ | /
- *       \|/
- *        C       x+
- *
- * Since (0,0,0) is unaffected by rotation, columns 0, 1 and 2 are ignored.
- */
-
-#define NO_CULLING_EMULATOR_WHITELIST (EMU_PROJECT64 | EMU_PARALLEL_LAUNCHER | EMU_MUPEN)
-
-s32 obj_is_in_view(struct GraphNodeObject *node) {
+static s32 obj_is_in_view(struct GraphNodeObject *node) {
     struct GraphNode *geo = node->sharedChild;
+    struct GraphNodePerspective *frustum = gCurGraphNodeCamFrustum;
+    f32 depth = -node->cameraToObject[2];
+    f32 radius = DEFAULT_CULLING_RADIUS;
+    s32 sphere = FALSE;
+    f32 near = 100.f, far = 20000.f;
 
-    s16 cullingRadius;
-
-    if (geo != NULL && geo->type == GRAPH_NODE_TYPE_CULLING_RADIUS) {
-        cullingRadius = ((struct GraphNodeCullingRadius *) geo)->cullingRadius;
-    } else {
-        cullingRadius = DEFAULT_CULLING_RADIUS;
+    if (geo && geo->type == GRAPH_NODE_TYPE_CULLING_RADIUS) {
+        struct GraphNodeCullingRadius *bounds = (struct GraphNodeCullingRadius *) geo;
+        if (bounds->cullingRadius < 0) return TRUE;
+        radius = bounds->cullingRadius + ABS(bounds->yOffset);
+        sphere = bounds->cullingFlags & (GEO_CULL_SPHERE | GEO_FRUSTUM_SPHERE);
+        if (sphere) {
+            // The local bound doesn't cover attachments or scale inherited from a parent.
+            if (node->node.children || (node->transformFlags & GRAPH_OBJ_PARENT)) return TRUE;
+            radius *= max_3f(absf(node->scale[0]), absf(node->scale[1]), absf(node->scale[2]));
+            // Some microcodes omit near clipping. Allow slack at the fixed-point far plane.
+            near = 0.f;
+            far = frustum->far * 1.0625f;
+        }
     }
 
-    // Check whether the object is not too far away or too close / behind the camera.
-    // This makes the HOLP not update when the camera is far away, and it
-    // makes PU travel safe when the camera is locked on the main map.
-    // If Mario were rendered with a depth over 65536 it would cause overflow
-    // when converting the transformation matrix to a fixed point matrix.
-    f32 cameraToObjectDepth = node->cameraToObject[2];
-
-    #define VALID_DEPTH_MIDDLE (-20100.f / 2.f)
-    #define VALID_DEPTH_RANGE (19900 / 2.f)
-    if (absf(cameraToObjectDepth - VALID_DEPTH_MIDDLE) >= VALID_DEPTH_RANGE + cullingRadius) {
-        return FALSE;
-    }
-
+    if (depth < near - radius || depth > far + radius) return FALSE;
 #ifndef CULLING_ON_EMULATOR
-    // If certain emulators are detected, skip any other culling.
-    if(gEmulator & NO_CULLING_EMULATOR_WHITELIST){
-        return TRUE;
-    }
+    if (gEmulator & NO_CULLING_EMULATOR_WHITELIST) return TRUE;
 #endif
-
+    f32 x = node->cameraToObject[0], y = node->cameraToObject[1];
+    if (sphere) {
+        s16 roll = gCurGraphNodeCamera ? gCurGraphNodeCamera->rollScreen : 0;
+        if (roll) {
+            f32 s = sins(roll), c = coss(roll);
+            f32 screenX = x * c - y * s;
+            y = x * s + y * c;
+            x = screenX;
+        }
+        // The side-plane normal has length sqrt(1 + slope^2) in camera space.
+        return absf(x) <= depth * frustum->sphereSlope[0] + radius * frustum->sphereExtent[0]
+            && absf(y) <= depth * frustum->sphereSlope[1] + radius * frustum->sphereExtent[1];
+    }
 #ifdef VERTICAL_CULLING
-    f32 vScreenEdge = -cameraToObjectDepth * gCurGraphNodeCamFrustum->halfFovVertical;
-
-    // Unlike with horizontal culling, we only check if the object is bellow the screen
-    // to prevent shadows from being culled.
-    if (node->cameraToObject[1] < -vScreenEdge - cullingRadius) {
-        return FALSE;
-    }
-
+    if (y < -depth * frustum->sphereSlope[1] - radius) return FALSE;
 #endif
-    
-    f32 hScreenEdge = -cameraToObjectDepth * gCurGraphNodeCamFrustum->halfFovHorizontal;
+    return absf(x) <= depth * frustum->halfFovHorizontal + radius;
+}
 
-    if (absf(node->cameraToObject[0]) > hScreenEdge + cullingRadius) {
-        return FALSE;
+static s32 geo_model_is_occluded(struct GraphNodeCullingRadius *bounds) {
+    struct GraphNodeObject *obj = gCurGraphNodeObject;
+    if (!obj || gMatStackIndex != sObjectMatrixIndex || (obj->transformFlags & GRAPH_OBJ_PARENT)) return FALSE;
+    Mat4 *world = &gMatStack[gMatStackIndex];
+    Vec3f center;
+    vec3_copy(center, (*world)[3]);
+    if (bounds->yOffset) {
+        for (s32 i = 0; i < 3; i++) center[i] += (*world)[1][i] * bounds->yOffset;
     }
-    return TRUE;
+    f32 radius = bounds->cullingRadius * max_3f(absf(obj->scale[0]), absf(obj->scale[1]), absf(obj->scale[2])) + 1.f;
+    return geo_sphere_is_occluded(center, radius);
+}
+
+static void geo_process_culling_radius(struct GraphNodeCullingRadius *bounds) {
+    if (!bounds->node.children) return;
+    if (ACTOR_OCCLUSION_CULLING && (bounds->cullingFlags & GEO_CULL_SPHERE) && geo_model_is_occluded(bounds)) return;
+    geo_process_node_and_siblings(bounds->node.children);
 }
 
 #ifdef VISUAL_DEBUG
@@ -1218,18 +1262,47 @@ static void geo_process_actor_model(struct Object *obj, struct GraphNode *model)
     gCurActorLight = previous;
 }
 
-/**
- * Process an object node.
- */
+static Mtx *geo_build_object_pose(struct GraphNodeObject *node, Mat4 world) {
+    s32 index = node->restPoseIndex;
+    if (!index || (node->transformFlags & GRAPH_OBJ_DYNAMIC_POSE) || !gCurrentArea->restPoses) {
+        obj_build_gfx_transform(node, world);
+        return NULL;
+    }
+
+    // Capture after spawn setup. The rest matrix stays immutable for queued RSP tasks.
+    struct ObjectRestPose *pose = &gCurrentArea->restPoses[ABS(index) - 1];
+    if (index < 0) {
+        obj_build_gfx_transform(node, pose->world);
+        mtxf_to_mtx(&pose->fixed, pose->world);
+        node->restPoseIndex = -index;
+    }
+    mtxf_copy(world, pose->world);
+    return &pose->fixed;
+}
+
 void geo_process_object(struct GraphNodeObject *node) {
-    if (node->areaIndex == gCurGraphNodeRoot->areaIndex) {
-        s32 isInvisible = node->node.flags & GRAPH_RENDER_INVISIBLE;
-        Mat4 *transform = &gMatStack[gMatStackIndex + 1];
-        if (isInvisible) {
-            // Sound still uses the camera-relative position of an invisible object.
-            mtxf_translate(*transform, node->pos);
-        } else if ((node->node.flags & GRAPH_RENDER_BILLBOARD) && node->rotation == NULL
-                && !(node->transformFlags & GRAPH_OBJ_PARENT)) {
+    if (node->areaIndex != gCurGraphNodeRoot->areaIndex) return;
+
+    s32 invisible = node->node.flags & GRAPH_RENDER_INVISIBLE;
+    s32 parented = node->transformFlags & GRAPH_OBJ_PARENT;
+    s32 billboard = !parented && !node->rotation && (node->node.flags & GRAPH_RENDER_BILLBOARD);
+    Mat4 *transform = &gMatStack[gMatStackIndex + 1];
+    const f32 *pos = node->pos;
+    if (!invisible && parented) {
+        // Only the composed parent transform gives the object's world position.
+        obj_build_gfx_transform(node, *transform);
+        pos = (*transform)[3];
+    } else if (!invisible && billboard) {
+        vec3_sum((*transform)[3], node->pos, gMatStack[gMatStackIndex][3]);
+        pos = (*transform)[3];
+    }
+    // Sound and animation timers also follow objects outside the frustum.
+    linear_mtxf_mul_vec3f_and_translate(gCameraTransform, node->cameraToObject, pos);
+    s32 visible = !invisible && (node->sharedChild || node->node.children) && obj_is_in_view(node);
+    if (node->animInfo.curAnim) geo_set_animation_globals(node, visible);
+    if (visible) {
+        Mtx *fixed = NULL;
+        if (billboard) {
             mtxf_billboard(*transform, gMatStack[gMatStackIndex], node->pos, node->scale);
             if (node->transformFlags & GRAPH_OBJ_BILLBOARD_ROLL) {
                 f32 sine = sins(node->angle[2]), cosine = coss(node->angle[2]);
@@ -1239,44 +1312,32 @@ void geo_process_object(struct GraphNodeObject *node) {
                     (*transform)[1][i] = node->scale[1] * (cosine * up - sine * right);
                 }
             }
-        } else {
-            obj_build_gfx_transform(node, *transform);
+        } else if (!parented) {
+            fixed = geo_build_object_pose(node, *transform);
         }
+        gMatStackFixed[++gMatStackIndex] = fixed;
 
-        gMatStackIndex++;
-        linear_mtxf_mul_vec3f_and_translate(gCameraTransform, node->cameraToObject, (*transform)[3]);
-
-        if (node->animInfo.curAnim != NULL) {
-            geo_set_animation_globals(&node->animInfo, (node->node.flags & GRAPH_RENDER_HAS_ANIMATION) != 0);
-        }
-
-        if (!isInvisible && obj_is_in_view(node)) {
-            gMatStackIndex--;
-            inc_mat_stack();
-
-            if (node->sharedChild != NULL) {
-                struct GraphNodeObject *previousObject = gCurGraphNodeObject;
-                s16 previousMatrixIndex = sObjectMatrixIndex;
+        if (node->sharedChild != NULL) {
+            struct GraphNodeObject *previousObject = gCurGraphNodeObject;
+            s16 previousMatrixIndex = sObjectMatrixIndex;
 #ifdef VISUAL_DEBUG
-                if (hitboxView && node != &gMirrorMario) visualise_object_hitbox((struct Object *) node);
+            if (hitboxView && node != &gMirrorMario) visualise_object_hitbox((struct Object *) node);
 #endif
-                gCurGraphNodeObject = node;
-                sObjectMatrixIndex = gMatStackIndex;
-                node->sharedChild->parent = &node->node;
-                struct Object *obj = node == &gMirrorMario ? gMarioState->marioObj : (struct Object *) node;
-                geo_process_actor_model(obj, node->sharedChild);
-                node->sharedChild->parent = NULL;
-                sObjectMatrixIndex = previousMatrixIndex;
-                gCurGraphNodeObject = previousObject;
-            }
-            if (node->node.children != NULL) {
-                geo_process_node_and_siblings(node->node.children);
-            }
+            gCurGraphNodeObject = node;
+            sObjectMatrixIndex = gMatStackIndex;
+            node->sharedChild->parent = &node->node;
+            struct Object *obj = node == &gMirrorMario ? gMarioState->marioObj : (struct Object *) node;
+            geo_process_actor_model(obj, node->sharedChild);
+            node->sharedChild->parent = NULL;
+            sObjectMatrixIndex = previousMatrixIndex;
+            gCurGraphNodeObject = previousObject;
         }
-
+        if (node->node.children != NULL) {
+            geo_process_node_and_siblings(node->node.children);
+        }
         gMatStackIndex--;
-        gCurrAnimType = ANIM_TYPE_NONE;
     }
+    sAnim.attribute = NULL;
 }
 
 /**
@@ -1317,27 +1378,17 @@ void geo_process_held_object(struct GraphNodeHeldObject *node) {
             node->fnNode.func(GEO_CONTEXT_HELD_OBJ, &node->fnNode.node, (struct AllocOnlyPool *) gMatStack[gMatStackIndex + 1]);
         }
 
-        inc_mat_stack();
-        gGeoTempState.type = gCurrAnimType;
-        gGeoTempState.enabled = gCurrAnimEnabled;
-        gGeoTempState.frame = gCurrAnimFrame;
-        gGeoTempState.translationMultiplier = gCurrAnimTranslationMultiplier;
-        gGeoTempState.attribute = gCurrAnimAttribute;
-        gGeoTempState.data = gCurrAnimData;
-        gCurrAnimType = ANIM_TYPE_NONE;
+        push_mat_stack();
+        struct GeoAnimState savedAnim = sAnim;
+        sAnim.attribute = NULL;
         gCurGraphNodeHeldObject = (void *) node;
         if (node->objNode->header.gfx.animInfo.curAnim != NULL) {
-            geo_set_animation_globals(&node->objNode->header.gfx.animInfo, (node->objNode->header.gfx.node.flags & GRAPH_RENDER_HAS_ANIMATION) != 0);
+            geo_set_animation_globals(&node->objNode->header.gfx, TRUE);
         }
 
         geo_process_actor_model(node->objNode, node->objNode->header.gfx.sharedChild);
         gCurGraphNodeHeldObject = NULL;
-        gCurrAnimType = gGeoTempState.type;
-        gCurrAnimEnabled = gGeoTempState.enabled;
-        gCurrAnimFrame = gGeoTempState.frame;
-        gCurrAnimTranslationMultiplier = gGeoTempState.translationMultiplier;
-        gCurrAnimAttribute = gGeoTempState.attribute;
-        gCurrAnimData = gGeoTempState.data;
+        sAnim = savedAnim;
         gMatStackIndex--;
     }
 
@@ -1378,36 +1429,31 @@ static GeoProcessFunc GeoProcessJumpTable[] = {
     [GRAPH_NODE_TYPE_GENERATED_LIST      ] = (GeoProcessFunc) geo_process_generated_list,
     [GRAPH_NODE_TYPE_BACKGROUND          ] = (GeoProcessFunc) geo_process_background,
     [GRAPH_NODE_TYPE_HELD_OBJ            ] = (GeoProcessFunc) geo_process_held_object,
-    [GRAPH_NODE_TYPE_CULLING_RADIUS      ] = (GeoProcessFunc) geo_try_process_children,
+    [GRAPH_NODE_TYPE_CULLING_RADIUS      ] = (GeoProcessFunc) geo_process_culling_radius,
     [GRAPH_NODE_TYPE_ROOT                ] = (GeoProcessFunc) geo_try_process_children,
     [GRAPH_NODE_TYPE_START               ] = (GeoProcessFunc) geo_try_process_children,
 };
 
-/**
- * Process a generic geo node and its siblings.
- * The first argument is the start node, and all its siblings will
- * be iterated over.
- */
-void geo_process_node_and_siblings(struct GraphNode *firstNode) {
-    s32 iterateChildren = TRUE;
-    struct GraphNode *curGraphNode = firstNode;
-    struct GraphNode *parent = curGraphNode->parent;
-
-    // In the case of a switch node, exactly one of the children of the node is
-    // processed instead of all children like usual
-    if (parent != NULL) {
-        iterateChildren = (parent->type != GRAPH_NODE_TYPE_SWITCH_CASE);
-    }
-
-    do {
-        if (curGraphNode->flags & GRAPH_RENDER_ACTIVE) {
-            if (curGraphNode->flags & GRAPH_RENDER_CHILDREN_FIRST) {
-                geo_try_process_children(curGraphNode);
-            } else {
-                GeoProcessJumpTable[curGraphNode->type](curGraphNode);
-            }
+static void geo_process_node(struct GraphNode *node) {
+    if (!(node->flags & GRAPH_RENDER_ACTIVE)) return;
+    if (node->flags & GRAPH_RENDER_CHILDREN_FIRST) {
+        if (node->type == GRAPH_NODE_TYPE_SWITCH_CASE) {
+            // Bypassing a switch skips its selector and visits only its first case.
+            if (node->children) geo_process_node(node->children);
+        } else {
+            geo_try_process_children(node);
         }
-    } while (iterateChildren && (curGraphNode = curGraphNode->next) != firstNode);
+    } else {
+        GeoProcessJumpTable[node->type](node);
+    }
+}
+
+void geo_process_node_and_siblings(struct GraphNode *firstNode) {
+    struct GraphNode *node = firstNode;
+    do {
+        geo_process_node(node);
+        node = node->next;
+    } while (node != firstNode);
 }
 
 /**
@@ -1417,16 +1463,14 @@ void geo_process_node_and_siblings(struct GraphNode *firstNode) {
  */
 void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) {
     if (node->node.flags & GRAPH_RENDER_ACTIVE) {
-        Mtx *initialMatrix;
         Vp *viewport = alloc_display_list(sizeof(*viewport));
 
         gDisplayListHeap = alloc_only_pool_init(main_pool_available() - sizeof(struct AllocOnlyPool), MEMORY_POOL_LEFT);
-        initialMatrix = alloc_display_list(sizeof(*initialMatrix));
         gCurLookAt = (LookAt*)alloc_display_list(sizeof(LookAt));
         bzero(gCurLookAt, sizeof(LookAt));
 
         gMatStackIndex = 0;
-        gCurrAnimType = ANIM_TYPE_NONE;
+        sAnim.attribute = NULL;
         vec3s_set(viewport->vp.vtrans, node->x * 4, node->y * 4, 511);
         vec3s_set(viewport->vp.vscale, node->width * 4, node->height * 4, 511);
 
@@ -1442,8 +1486,7 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
         }
 
         mtxf_identity(gMatStack[gMatStackIndex]);
-        mtxf_to_mtx(initialMatrix, gMatStack[gMatStackIndex]);
-        gMatStackFixed[gMatStackIndex] = initialMatrix;
+        gMatStackFixed[gMatStackIndex] = &identityMatrixWorldScale;
         gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(viewport));
         gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(gMatStackFixed[gMatStackIndex]),
                   G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);

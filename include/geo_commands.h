@@ -490,12 +490,24 @@ enum GeoLayoutCommands {
     CMD_HH(0x0000, 0x0000)
 
 /**
- * 0x20: Create a scene graph node that specifies for an object the radius that
- * is used for frustum culling.
- *   0x01: unused
+ * 0x20: Set an object's culling radius. With GEO_CULL_SPHERE, the local
+ * sphere also bounds every draw in this subtree for occlusion.
+ *   0x01: culling flags
  *   0x02: s16 cullingRadius
+ *   0x04: s16 local Y offset, present with GEO_CULL_OFFSET_Y
  */
-#define GEO_CULLING_RADIUS(cullingRadius) \
-    CMD_BBH(GEO_CMD_NODE_CULLING_RADIUS, 0x00, cullingRadius)
+enum GeoCullingFlags {
+    GEO_CACHE_REST_POSE = 1 << 0, // Set GRAPH_OBJ_DYNAMIC_POSE while the instance moves.
+    GEO_CULL_SPHERE = 1 << 1, // Opt in to occlusion for models of 10+ triangles. Enclose the entire subtree.
+    GEO_CULL_OFFSET_Y = 1 << 2, // A second command word gives the local Y of the sphere center.
+    GEO_FRUSTUM_SPHERE = 1 << 3, // Use the scaled sphere at the screen edges only.
+};
+
+#define GEO_CULLING_RADIUS_FLAGS(radius, flags) CMD_BBH(GEO_CMD_NODE_CULLING_RADIUS, flags, radius)
+#define GEO_CULLING_RADIUS(radius) GEO_CULLING_RADIUS_FLAGS(radius, 0)
+// Put this at the model root to send short-lived geometry directly to the RSP.
+#define GEO_NO_CULLING() GEO_CULLING_RADIUS(-1)
+#define GEO_CULLING_SPHERE(radius, yOffset) \
+    GEO_CULLING_RADIUS_FLAGS(radius, GEO_CULL_SPHERE | GEO_CULL_OFFSET_Y), CMD_HH(yOffset, 0)
 
 #endif // GEO_COMMANDS_H

@@ -436,6 +436,8 @@ void move_mario_head_c_up(UNUSED struct Camera *c);
 void transition_next_state(UNUSED struct Camera *c, s16 frames);
 void set_camera_mode(struct Camera *c, s16 mode, s16 frames);
 void update_camera(struct Camera *c);
+void start_rail_camera(const struct RailCameraShot *shots, s32 count);
+void tick_rail_camera(const Vec3f target, const Quat *frame, s32 onRail);
 s16 camera_control_yaw(const struct Object *obj, const s16 *heldYaw);
 void reset_camera(struct Camera *c);
 void pan_camera_after_warp(struct Camera *c);

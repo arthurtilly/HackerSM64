@@ -17,12 +17,31 @@ struct ZoneTable {
 #define DECLARE_ZONE_BANK(level, area) extern u8 _##level##_area_##area##SegmentRomStart[], _##level##_area_##area##SegmentRomEnd[]
 #define ZONE_BANK(level, area) { _##level##_area_##area##SegmentRomStart, _##level##_area_##area##SegmentRomEnd }
 
-// One 30 Hz sample in planet-local coordinates. The last displacement is the release velocity.
-struct GalaxyFlyInFrame {
-    Vec3s pos, angle;
-    Vec3s eye, focus;
-    Vec3c up; // Unit camera up, scaled by 127.
-    u8 animation, animFrame, handState;
+struct ZoneRailPoint {
+    Vec3f pos;
+    Vec3f incoming, outgoing; // Bezier handles relative to pos, in zone axes.
+    f32 distance; // Cumulative rail distance, filled when the zone loads.
+};
+
+struct ZoneRail {
+    u16 id, pointCount;
+    const struct ZoneRailPoint *points;
+};
+
+#define ZONE_RAIL(id, points) { (id), ARRAY_COUNT(points), (points) }
+
+struct RailCameraShot {
+    Vec3f point; // Zone-space focus for POINT_FIX or eye for EYEPOS_FIX.
+    f32 pitch, yaw, distance; // Radians in the zone or OBJ_PARALLEL target frame.
+    u16 duration, blend; // Galaxy's evfrm and camint, in 60 Hz ticks.
+    u8 type;
+};
+
+struct GalaxyFlyIn {
+    struct ZoneTable shots;
+    u16 railId, flightTicks;
+    s16 initialYaw;
+    u16 musicLeadTicks;
 };
 
 struct LevelZone {
@@ -34,9 +53,9 @@ struct LevelZone {
     struct { u8 *start, *end; } modelBank;
     const Gfx *skybox; // Camera-relative shell authored in galaxy axes.
     struct ZoneTable lights;
+    struct ZoneTable rails;
     u16 hudCounters; // Currency counters shown even with an empty wallet.
-    u16 flyInMusicFrame;
-    struct ZoneTable flyIn;
+    struct GalaxyFlyIn flyIn;
 };
 
 enum ZoneLightShape {
@@ -125,6 +144,8 @@ enum ZoneCameraType {
     CAM_TYPE_TOWER,
     CAM_TYPE_EYEPOS_FIX,
     CAM_TYPE_XZ_PARA,
+    CAM_TYPE_POINT_FIX,
+    CAM_TYPE_OBJ_PARALLEL,
 };
 
 enum CameraEyeUp {

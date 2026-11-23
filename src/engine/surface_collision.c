@@ -10,12 +10,32 @@
 #include "surface_load.h"
 #include "game/puppyprint.h"
 
-static ALWAYS_INLINE s32 accepts_surface(const struct Surface *s, s32 flags) {
-    if (flags & COLLISION_FLAG_WATER_ONLY) return s->type == SURFACE_NEW_WATER;
-    if (SURFACE_IS_NEW_WATER(s->type)) return FALSE;
-    if (s->type == SURFACE_INTANGIBLE && !(flags & COLLISION_FLAG_INCLUDE_INTANGIBLE)) return FALSE;
-    return (flags & COLLISION_FLAG_CAMERA) ? !(s->flags & SURFACE_FLAG_NO_CAM_COLLISION)
-                                          : s->type != SURFACE_CAMERA_BOUNDARY;
+static s32 surface_query_mask(s32 flags) {
+    if (flags & COLLISION_FLAG_OCCLUDER) return SURFACE_FLAG_OCCLUDER;
+    if (flags & COLLISION_FLAG_WATER_ONLY) return SURFACE_FLAG_WATER;
+    s32 mask = flags & COLLISION_FLAG_CAMERA ? SURFACE_FLAG_CAMERA : SURFACE_FLAG_ACTOR;
+    if (flags & COLLISION_FLAG_INCLUDE_INTANGIBLE) mask |= SURFACE_FLAG_INTANGIBLE;
+    return mask;
+}
+
+s32 next_surface_leaf(struct SurfaceIterator *it, const struct SurfaceBounds *bounds) {
+    while (it->tree != NULL) {
+        while (it->node < it->tree->numNodes) {
+            struct SurfaceBvhNode *node = &it->tree->nodes[it->node++];
+            if (node->max[0] < bounds->min[0] || node->min[0] > bounds->max[0]
+             || node->max[2] < bounds->min[2] || node->min[2] > bounds->max[2]
+             || node->max[1] < bounds->min[1] || node->min[1] > bounds->max[1]) {
+                if (node->count == 0) it->node = node->offset;
+            } else if (node->count != 0) {
+                it->surface = it->tree->surfaces + node->offset;
+                it->end = it->surface + node->count;
+                return TRUE;
+            }
+        }
+        it->tree = it->tree->next;
+        it->node = 0;
+    }
+    return FALSE;
 }
 
 static ALWAYS_INLINE void set_contact(struct SurfaceContact *hit, struct Surface *s) {
@@ -57,17 +77,18 @@ static s32 inside_triangle_3d(const struct Surface *s, const Vec3f p) {
 }
 
 // A vertical ray only needs an XZ point-in-triangle test. Flat faces also avoid a divide.
-static ALWAYS_INLINE f32 vertical_ray(f32 x, f32 y, f32 z, f32 end, s32 upward, f32 minFacing,
-                                      s32 flags, struct Surface **source) {
+static f32 vertical_ray(f32 x, f32 y, f32 z, f32 end, s32 upward, f32 minFacing,
+                        s32 flags, struct Surface **source) {
     struct SurfaceBounds bounds = { { x, MIN(y, end), z }, { x, MAX(y, end), z } };
     f32 best = end;
+    s32 mask = surface_query_mask(flags);
     *source = NULL;
     for (s32 dynamic = !(flags & COLLISION_FLAG_EXCLUDE_DYNAMIC); dynamic >= 0; dynamic--) {
         struct SurfaceIterator it = { .tree = dynamic ? gDynamicSurfaceIndex.first : gStaticSurfaceIndex.first };
         while (next_surface_leaf(&it, &bounds)) {
             for (struct Surface *s = it.surface; s < it.end; s++) {
                 if (s->lowerY > bounds.max[1] || s->upperY < bounds.min[1]) continue;
-                if ((upward ? -s->normal.y : s->normal.y) <= minFacing || !accepts_surface(s, flags)) continue;
+                if (!(s->flags & mask) || (upward ? -s->normal.y : s->normal.y) <= minFacing) continue;
                 if (!inside_projection(s, 2, 0, z, x, upward ? -1.0f : 1.0f)) continue;
                 f32 h = s->lowerY == s->upperY ? s->lowerY : get_surface_height_at_location(x, z, s);
                 if (upward ? (h < y || h > best) : (h > y || h < best)) continue;
@@ -111,6 +132,7 @@ f32 collision_raycast(const Vec3f origin, const Vec3f dir, f32 length, f32 minFa
         length = absf(h - origin[1]);
     } else {
         Vec3f invDir;
+        s32 mask = surface_query_mask(flags);
         for (s32 i = 0; i < 3; i++) invDir[i] = dir[i] == 0.0f ? 0.0f : 1.0f / dir[i];
         for (s32 dynamic = !(flags & COLLISION_FLAG_EXCLUDE_DYNAMIC); dynamic >= 0; dynamic--) {
             struct SurfaceTree *tree = dynamic ? gDynamicSurfaceIndex.first : gStaticSurfaceIndex.first;
@@ -125,7 +147,7 @@ f32 collision_raycast(const Vec3f origin, const Vec3f dir, f32 length, f32 minFa
                         struct Surface *s = &tree->surfaces[node->offset + j];
                         f32 facing = -normal_dot(&s->normal, dir);
                         if (((flags & COLLISION_FLAG_TWO_SIDED) ? absf(facing) : facing) <= minFacing
-                            || !accepts_surface(s, flags)) continue;
+                            || !(s->flags & mask)) continue;
                         f32 d = normal_dot(&s->normal, origin) + s->originOffset;
                         if (facing < 0.f) {
                             facing = -facing;
@@ -146,6 +168,33 @@ done:
     set_contact(hit, nearest);
     profiler_collision_update(first);
     return nearest != NULL ? length : -1.0f;
+}
+
+// The ray advances one unit of view depth per step. Try last frame's triangle first.
+f32 collision_occlusion_depth(const Vec3f eye, const Vec3f ray, f32 near, f32 far,
+                             struct Surface **blocker, s32 *raysLeft) {
+    struct Surface *s = *blocker;
+    if (s) {
+        f32 facing = -normal_dot(&s->normal, ray);
+        f32 d = normal_dot(&s->normal, eye) + s->originOffset;
+        if (facing > 0.f && d > near * facing && d < far * facing) {
+            d /= facing;
+            Vec3f p = { eye[0] + ray[0] * d, eye[1] + ray[1] * d, eye[2] + ray[2] * d };
+            if (inside_triangle_3d(s, p)) return d;
+        }
+    }
+    *blocker = NULL;
+    if (!*raysLeft) return -1.f;
+    (*raysLeft)--;
+    Vec3f start, dir;
+    f32 length = vec3_mag(ray);
+    vec3_scale_dest(dir, ray, 1.f / length);
+    for (s32 i = 0; i < 3; i++) start[i] = eye[i] + ray[i] * near;
+    struct SurfaceContact hit;
+    f32 d = collision_raycast(start, dir, (far - near) * length, 0.f,
+                              COLLISION_FLAG_OCCLUDER | COLLISION_FLAG_EXCLUDE_DYNAMIC, &hit);
+    *blocker = hit.surface;
+    return d < 0.f ? far : near + d / length;
 }
 
 static f32 cast_floor(f32 x, f32 y, f32 z, f32 minFacing, s32 flags, struct Surface **source) {
@@ -326,12 +375,13 @@ s32 sweep_actor(const Vec3f pos, const Vec3f move, const Vec3f up, const struct 
     hit->face.surface = NULL;
     s32 flags = gCollisionFlags;
     s32 passGrates = can_pass_grates(flags);
+    s32 mask = surface_query_mask(flags);
     s32 worldUp = up[1] == 1.0f;
     for (s32 dynamic = !(flags & COLLISION_FLAG_EXCLUDE_DYNAMIC); dynamic >= 0; dynamic--) {
         struct SurfaceIterator it = { .tree = dynamic ? gDynamicSurfaceIndex.first : gStaticSurfaceIndex.first };
         while (next_surface_leaf(&it, &bounds)) {
             for (struct Surface *s = it.surface; s < it.end; s++) {
-                if (s->lowerY > bounds.max[1] || s->upperY < bounds.min[1] || !accepts_surface(s, flags)) continue;
+                if (s->lowerY > bounds.max[1] || s->upperY < bounds.min[1] || !(s->flags & mask)) continue;
                 f32 normalUp = worldUp ? s->normal.y : normal_dot(&s->normal, up);
                 f32 approach = -normal_dot(&s->normal, move);
                 if (shape->height == 0.0f || absf(normalUp) <= WALL_MAX_UP) {
@@ -409,13 +459,14 @@ s32 resolve_wall_sphere(Vec3f pos, const Vec3f up, f32 offset, f32 radius,
     struct SurfaceBounds bounds;
     sphere_bounds(&bounds, center, radius);
     s32 passGrates = can_pass_grates(flags);
+    s32 mask = surface_query_mask(flags);
     for (s32 dynamic = !(flags & COLLISION_FLAG_EXCLUDE_DYNAMIC); dynamic >= 0; dynamic--) {
         struct SurfaceIterator it = { .tree = dynamic ? gDynamicSurfaceIndex.first : gStaticSurfaceIndex.first };
         while (next_surface_leaf(&it, &bounds)) {
             for (struct Surface *s = it.surface; s < it.end; s++) {
                 if (s->lowerY > bounds.max[1] || s->upperY < bounds.min[1]) continue;
                 f32 normalUp = worldUp ? s->normal.y : normal_dot(&s->normal, up);
-                if (absf(normalUp) > WALL_MAX_UP || !accepts_surface(s, flags)) continue;
+                if (absf(normalUp) > WALL_MAX_UP || !(s->flags & mask)) continue;
                 if (passGrates && s->type == SURFACE_VANISH_CAP_WALLS) continue;
                 s32 contact = push_sphere(center, up, radius, s, normalUp, maxContactUp, push);
                 if (contact == SPHERE_MISS) continue;

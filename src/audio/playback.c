@@ -11,6 +11,22 @@
 
 void note_set_resampling_rate(struct Note *note, f32 resamplingRateInput);
 
+#if defined(VERSION_JP) || defined(VERSION_US)
+// Entry i names the first occupied voice at or after i. The final entry is always 0xff.
+u8 gNextActiveNote[MAX_SIMULTANEOUS_NOTES + 1];
+
+void set_note_active(struct Note *note, s32 active) {
+    s32 i = note - gNotes;
+    u8 old = gNextActiveNote[i];
+    u8 next = active ? i : gNextActiveNote[i + 1];
+    if (old != next) {
+        do {
+            gNextActiveNote[i--] = next;
+        } while (i >= 0 && gNextActiveNote[i] == old);
+    }
+}
+#endif
+
 #if defined(VERSION_EU) || defined(VERSION_SH)
 #ifdef VERSION_SH
 void note_set_vel_pan_reverb(struct Note *note, struct ReverbInfo *reverbInfo) {
@@ -376,7 +392,11 @@ void process_notes(void) {
          ? it                                                                                          \
          : (it->prev->next = it->next, it->next->prev = it->prev, it->prev = NULL, it))
 
+#if defined(VERSION_JP) || defined(VERSION_US)
+    FOR_EACH_ACTIVE_NOTE(i) {
+#else
     for (i = 0; i < gMaxSimultaneousNotes; i++) {
+#endif
         note = &gNotes[i];
 #if defined(VERSION_EU) || defined(VERSION_SH)
         playbackState = (struct NotePlaybackState *) &note->priority;
@@ -548,9 +568,10 @@ void process_notes(void) {
                         note_disable2(note);
                         if (note->wantedParentLayer->seqChannel != NULL) {
                             if (note_init_for_layer(note, note->wantedParentLayer) == TRUE) {
-                                note_disable2(note);
                                 POP(&note->listItem);
                                 PREPEND(&note->listItem, &gNoteFreeLists.disabled);
+                                note->wantedParentLayer = NO_LAYER;
+                                continue;
                             } else {
                                 note_vibrato_init(note);
                                 audio_list_push_back(&note->listItem.pool->active,
@@ -835,52 +856,22 @@ s32 build_synthetic_wave(struct Note *note, struct SequenceChannelLayer *seqLaye
 
 #else
 void build_synthetic_wave(struct Note *note, struct SequenceChannelLayer *seqLayer) {
-    s32 i;
-    s32 j;
-    s32 pos;
-    s32 stepSize;
-    s32 offset;
-    u8 lim;
-    u8 origSampleCount = note->sampleCount;
-
+    s32 band;
     if (seqLayer->freqScale < 1.0f) {
-        note->sampleCount = 64;
         seqLayer->freqScale *= 1.0465f;
-        stepSize = 1;
+        band = 0;
     } else if (seqLayer->freqScale < 2.0f) {
-        note->sampleCount = 32;
         seqLayer->freqScale *= 0.52325f;
-        stepSize = 2;
+        band = 1;
     } else if (seqLayer->freqScale < 4.0f) {
-        note->sampleCount = 16;
         seqLayer->freqScale *= 0.26263f;
-        stepSize = 4;
+        band = 2;
     } else {
-        note->sampleCount = 8;
         seqLayer->freqScale *= 0.13081f;
-        stepSize = 8;
+        band = 3;
     }
-
-    if (note->sampleCount == origSampleCount && seqLayer->seqChannel->instOrWave == note->instOrWave) {
-        return;
-    }
-
-    // Load wave sample
-    note->instOrWave = (u8) seqLayer->seqChannel->instOrWave;
-    for (i = -1, pos = 0; pos < 0x40; pos += stepSize) {
-        i++;
-        note->synthesisBuffers->samples[i] = gWaveSamples[seqLayer->seqChannel->instOrWave - 0x80][pos];
-    }
-
-    // Repeat sample
-    for (offset = note->sampleCount; offset < 0x40; offset += note->sampleCount) {
-        lim = note->sampleCount;
-        for (j = 0; j < lim; j++) {
-            note->synthesisBuffers->samples[offset + j] = note->synthesisBuffers->samples[j];
-        }
-    }
-
-    osWritebackDCache(note->synthesisBuffers->samples, sizeof(note->synthesisBuffers->samples));
+    note->sampleCount = 64 >> band;
+    note->waveSamples = gWaveSamples[seqLayer->seqChannel->instOrWave - 0x80] + band * 64;
 }
 #endif
 
@@ -1142,13 +1133,13 @@ void note_init_for_layer(struct Note *note, struct SequenceChannelLayer *seqLaye
 }
 #else
 s32 note_init_for_layer(struct Note *note, struct SequenceChannelLayer *seqLayer) {
-    note->prevParentLayer = NO_LAYER;
-    note->parentLayer = seqLayer;
-    note->priority = seqLayer->seqChannel->notePriority;
     if (!IS_BANK_LOAD_COMPLETE(seqLayer->seqChannel->bankId)) {
         return TRUE;
     }
 
+    note->prevParentLayer = NO_LAYER;
+    note->parentLayer = seqLayer;
+    note->priority = seqLayer->seqChannel->notePriority;
     note->bankId = seqLayer->seqChannel->bankId;
 #ifdef ENABLE_STEREO_HEADSET_EFFECTS
     note->stereoHeadsetEffects = seqLayer->seqChannel->stereoHeadsetEffects;
@@ -1363,7 +1354,7 @@ void reclaim_notes(void) {
     s32 i;
     s32 cond;
 
-    for (i = 0; i < gMaxSimultaneousNotes; i++) {
+    FOR_EACH_ACTIVE_NOTE(i) {
         note = &gNotes[i];
         if (note->parentLayer != NO_LAYER) {
             cond = FALSE;
@@ -1400,6 +1391,11 @@ void note_init_all(void) {
     struct Note *note;
     s32 i;
 
+#if defined(VERSION_JP) || defined(VERSION_US)
+    for (i = 0; i < ARRAY_COUNT(gNextActiveNote); i++) {
+        gNextActiveNote[i] = 0xff;
+    }
+#endif
     for (i = 0; i < gMaxSimultaneousNotes; i++) {
         note = &gNotes[i];
 #if defined(VERSION_EU) || defined(VERSION_SH)
@@ -1427,7 +1423,6 @@ void note_init_all(void) {
         note->reverbVol = 0;
         note->initFullVelocity = FALSE;
         note->sampleCount = 0;
-        note->instOrWave = 0;
         note->targetVolLeft = 0;
         note->targetVolRight = 0;
         note->frequency = 0.0f;
@@ -1443,8 +1438,6 @@ void note_init_all(void) {
         note->synthesisState.synthesisBuffers = sound_alloc_uninitialized(&gNotesAndBuffersPool, sizeof(struct NoteSynthesisBuffers));
 #elif defined(VERSION_EU)
         note->synthesisState.synthesisBuffers = soundAlloc(&gNotesAndBuffersPool, ALIGN16(sizeof(struct NoteSynthesisBuffers)));
-#else
-        note->synthesisBuffers = soundAlloc(&gNotesAndBuffersPool, ALIGN16(sizeof(struct NoteSynthesisBuffers)));
 #endif
     }
 }

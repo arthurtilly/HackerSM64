@@ -1,25 +1,59 @@
 #ifndef BEHAVIOR_SCRIPT_H
 #define BEHAVIOR_SCRIPT_H
 
-#include <PR/ultratypes.h>
-
-enum BhvProc {
-    BHV_PROC_CONTINUE,
-    BHV_PROC_BREAK
+enum BehaviorCommands {
+    BHV_CMD_BEGIN = 0x00,
+    BHV_CMD_DELAY = 0x01,
+    BHV_CMD_CALL = 0x02,
+    BHV_CMD_RETURN = 0x03,
+    BHV_CMD_GOTO = 0x04,
+    BHV_CMD_BEGIN_REPEAT = 0x05,
+    BHV_CMD_END_REPEAT = 0x06,
+    BHV_CMD_END_REPEAT_CONTINUE = 0x07,
+    BHV_CMD_BEGIN_LOOP = 0x08,
+    BHV_CMD_END_LOOP = 0x09,
+    BHV_CMD_BREAK = 0x0A,
+    BHV_CMD_CALL_NATIVE = 0x0C,
+    BHV_CMD_ADD_FLOAT = 0x0D,
+    BHV_CMD_SET_FLOAT = 0x0E,
+    BHV_CMD_ADD_INT = 0x0F,
+    BHV_CMD_SET_INT = 0x10,
+    BHV_CMD_OR_INT = 0x11,
+    BHV_CMD_OR_LONG = 0x12,
+    BHV_CMD_BIT_CLEAR = 0x13,
+    BHV_CMD_SET_INT_RAND_RSHIFT = 0x14,
+    BHV_CMD_SET_RANDOM_FLOAT = 0x15,
+    BHV_CMD_SET_RANDOM_INT = 0x16,
+    BHV_CMD_ADD_RANDOM_FLOAT = 0x17,
+    BHV_CMD_ADD_INT_RAND_RSHIFT = 0x18,
+    BHV_CMD_SET_MODEL = 0x1B,
+    BHV_CMD_SPAWN_CHILD = 0x1C,
+    BHV_CMD_DEACTIVATE = 0x1D,
+    BHV_CMD_DROP_TO_FLOOR = 0x1E,
+    BHV_CMD_SUM_FLOAT = 0x1F,
+    BHV_CMD_SUM_INT = 0x20,
+    BHV_CMD_BILLBOARD = 0x21,
+    BHV_CMD_HIDE = 0x22,
+    BHV_CMD_SET_HITBOX = 0x23,
+    BHV_CMD_DELAY_VAR = 0x25,
+    BHV_CMD_LOAD_ANIMATIONS = 0x27,
+    BHV_CMD_ANIMATE = 0x28,
+    BHV_CMD_SPAWN_CHILD_WITH_PARAM = 0x29,
+    BHV_CMD_LOAD_COLLISION_DATA = 0x2A,
+    BHV_CMD_SET_INTERACTION_VOLUME = 0x2B,
+    BHV_CMD_SPAWN_OBJ = 0x2C,
+    BHV_CMD_SET_HOME = 0x2D,
+    BHV_CMD_SET_HURTBOX = 0x2E,
+    BHV_CMD_SET_INTERACT_TYPE = 0x2F,
+    BHV_CMD_SET_OBJ_PHYSICS = 0x30,
+    BHV_CMD_SET_INTERACT_SUBTYPE = 0x31,
+    BHV_CMD_SCALE = 0x32,
+    BHV_CMD_PARENT_BIT_CLEAR = 0x33,
+    BHV_CMD_ANIMATE_TEXTURE = 0x34,
+    BHV_CMD_DISABLE_RENDERING = 0x35,
+    BHV_CMD_SPAWN_WATER_DROPLET = 0x37,
+    BHV_CMD_LOOP_NATIVE = 0x38,
 };
-
-#define cur_obj_get_int(offset) gCurrentObject->OBJECT_FIELD_S32(offset)
-#define cur_obj_get_float(offset) gCurrentObject->OBJECT_FIELD_F32(offset)
-
-#define cur_obj_add_float(offset, value) gCurrentObject->OBJECT_FIELD_F32(offset) += (f32)(value)
-#define cur_obj_set_float(offset, value) gCurrentObject->OBJECT_FIELD_F32(offset) = (f32)(value)
-#define cur_obj_add_int(offset, value) gCurrentObject->OBJECT_FIELD_S32(offset) += (s32)(value)
-#define cur_obj_set_int(offset, value) gCurrentObject->OBJECT_FIELD_S32(offset) = (s32)(value)
-#define cur_obj_or_int(offset, value)  gCurrentObject->OBJECT_FIELD_S32(offset) |= (s32)(value)
-#define cur_obj_and_int(offset, value) gCurrentObject->OBJECT_FIELD_S32(offset) &= (s32)(value)
-#define cur_obj_set_vptr(offset, value) gCurrentObject->OBJECT_FIELD_VPTR(offset) = (void *)(value)
-
-#define obj_and_int(object, offset, value) object->OBJECT_FIELD_S32(offset) &= (s32)(value)
 
 void cur_obj_update(void);
 

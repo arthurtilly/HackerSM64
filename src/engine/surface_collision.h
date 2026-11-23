@@ -33,6 +33,7 @@ enum CollisionFlags {
     COLLISION_FLAG_EXCLUDE_DYNAMIC    = (1 << 4),
     COLLISION_FLAG_WATER_ONLY         = (1 << 5),
     COLLISION_FLAG_TWO_SIDED          = (1 << 6),
+    COLLISION_FLAG_OCCLUDER           = (1 << 7),
 };
 
 // On a miss surface is NULL. The remaining fields describe a successful hit.
@@ -67,6 +68,8 @@ s32 sweep_actor(const Vec3f pos, const Vec3f move, const Vec3f up, const struct 
 // minFacing is the minimum dot with the reverse ray, in absolute value for two-sided casts.
 f32 collision_raycast(const Vec3f origin, const Vec3f direction, f32 length, f32 minFacing,
                       s32 flags, struct SurfaceContact *hit);
+f32 collision_occlusion_depth(const Vec3f eye, const Vec3f ray, f32 near, f32 far,
+                             struct Surface **blocker, s32 *raysLeft);
 f32 find_actor_floor(const struct Object *obj, const Vec3f pos, f32 offset, struct SurfaceContact *hit);
 f32 find_actor_ceil(const struct Object *obj, const Vec3f pos, f32 floorHeight, f32 clearance, struct SurfaceContact *hit);
 

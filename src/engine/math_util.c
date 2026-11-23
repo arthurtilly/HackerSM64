@@ -146,6 +146,16 @@ void quat_nlerp(Quat *dest, const Quat *a, const Quat *b, f32 t) {
     quat_normalize(dest);
 }
 
+void quat_slerp(Quat *dest, const Quat *a, const Quat *b, f32 t) {
+    f32 dot = absf(a->x * b->x + a->y * b->y + a->z * b->z + a->w * b->w);
+    if (dot < .9995f) {
+        f32 angle = atan2f(dot, sqrtf(1.f - dot * dot));
+        f32 weight = sinf(t * angle);
+        t = weight / (sinf((1.f - t) * angle) + weight);
+    }
+    quat_nlerp(dest, a, b, t);
+}
+
 void quat_from_zxy(Quat *dest, const Vec3s angle) {
     if (angle[0] == 0 && angle[2] == 0) {
         quat_from_yaw(dest, angle[1]);

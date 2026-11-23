@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from collections import namedtuple, OrderedDict
 from json import JSONDecoder
+from pathlib import Path
 import os
 import re
 import struct
@@ -208,24 +209,52 @@ def parse_aifc_book(data):
     return Book(order, npredictors, table)
 
 
-def parse_aifc(data, name, fname):
+def iff_sections(data, form):
     validate(data[:4] == b"FORM", "must start with FORM")
-    validate(data[8:12] == b"AIFC", "format must be AIFC")
+    validate(data[8:12] == form, "format must be " + form.decode())
     i = 12
-    sections = []
     while i < len(data):
-        tp = data[i : i + 4]
-        (le,) = struct.unpack(">I", data[i + 4 : i + 8])
+        tag, size = struct.unpack_from(">4sI", data, i)
         i += 8
-        sections.append((tp, data[i : i + le]))
-        i = align(i + le, 2)
+        validate(i + size <= len(data), "truncated IFF section")
+        yield tag, data[i : i + size]
+        i = align(i + size, 2)
 
+
+def iff_chunk(tag, data):
+    return struct.pack(">4sI", tag, len(data)) + data + bytes(len(data) % 2)
+
+
+def split_stereo(source, left, right):
+    metadata = b"AIFF"
+    frames = pcm = None
+    for tag, body in iff_sections(Path(source).read_bytes(), b"AIFF"):
+        if tag == b"COMM":
+            channels, frames, bits = struct.unpack_from(">HIH", body)
+            validate(channels == 2 and bits == 16, "expected 16-bit stereo AIFF")
+            metadata += iff_chunk(tag, b"\x00\x01" + body[2:])
+        elif tag in (b"MARK", b"INST"):
+            metadata += iff_chunk(tag, body)
+        elif tag == b"SSND":
+            offset, = struct.unpack_from(">I", body)
+            validate(8 + offset <= len(body), "invalid SSND offset")
+            pcm = memoryview(body)[8 + offset:]
+
+    validate(frames is not None and pcm is not None and len(pcm) == 4 * frames,
+             "AIFF frame count does not match SSND")
+    samples = pcm.cast("H")
+    for side, path in enumerate((left, right)):
+        sound = iff_chunk(b"SSND", bytes(8) + samples[side::2].tobytes())
+        Path(path).write_bytes(iff_chunk(b"FORM", metadata + sound))
+
+
+def parse_aifc(data, name, fname):
     audio_data = None
     vadpcm_codes = None
     vadpcm_loops = None
     sample_rate = None
 
-    for (tp, data) in sections:
+    for tp, data in iff_sections(data, b"AIFC"):
         if tp == b"APPL" and data[:4] == b"stoc":
             plen = data[4]
             tp = data[5 : 5 + plen]
@@ -999,6 +1028,11 @@ def main():
     global ENDIAN_MARKER
     global WORD_BYTES
     global VERBOSE
+    if sys.argv[1:2] == ["--split-stereo"]:
+        if len(sys.argv) != 5:
+            fail("--split-stereo requires a source AIFF and two output paths")
+        split_stereo(*sys.argv[2:])
+        return
     need_help = False
     skip_next = 0
     cpp_command = None
@@ -1088,7 +1122,8 @@ def main():
             " [-D <symbol>]"
             " [--stack-trace]"
             " | --sequences <out sequence .bin> <out Shindou sequence header .bin> "
-            "<out bank sets .bin> <sound bank dir> <sequences.json> <inputs...>".format(
+            "<out bank sets .bin> <sound bank dir> <sequences.json> <inputs...>"
+            " | --split-stereo <stereo AIFF> <left AIFF> <right AIFF>".format(
                 sys.argv[0]
             )
         )

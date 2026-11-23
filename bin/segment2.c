@@ -4,6 +4,7 @@
 #include "config.h"
 #include "macros.h"
 #include "types.h"
+#include "game/hud.h"
 #include "game/ingame_menu.h"
 #include "game/puppyprint.h"
 
@@ -1665,12 +1666,20 @@ ALIGNED8 static const Texture texture_hud_char_eye[] = {
 #include "textures/segment2/galaxy_eye.rgba32.inc.c"
 };
 
-ALIGNED8 static const Texture texture_hud_char_dpad[] = {
-#include "textures/segment2/galaxy_dpad.rgba32.inc.c"
+ALIGNED8 static const Texture texture_hud_char_lakitu[] = {
+#include "textures/segment2/galaxy_lakitu.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_no_camera[] = {
 #include "textures/segment2/galaxy_camera_fixed.rgba32.inc.c"
+};
+
+ALIGNED8 static const Texture texture_hud_char_arrow_up[] = {
+#include "textures/segment2/galaxy_zoom_up.rgba32.inc.c"
+};
+
+ALIGNED8 static const Texture texture_hud_char_arrow_down[] = {
+#include "textures/segment2/galaxy_zoom_down.rgba32.inc.c"
 };
 
 ALIGNED8 static const Texture texture_hud_char_star_bit[] = {
@@ -1875,9 +1884,14 @@ const Texture *const main_credits_font_lut[] = {
     texture_credits_char_period,
 };
 
-// HUD camera table 0x020087CC-0x020087E3
 const Texture *const main_hud_camera_lut[] = {
-    texture_hud_char_camera, texture_hud_char_eye, texture_hud_char_dpad, texture_hud_char_no_camera,
+    [GLYPH_CAM_CAMERA]      = texture_hud_char_camera,
+    [GLYPH_CAM_EYE]         = texture_hud_char_eye,
+    [GLYPH_CAM_MARIO_HEAD]  = texture_hud_char_mario_head,
+    [GLYPH_CAM_LAKITU_HEAD] = texture_hud_char_lakitu,
+    [GLYPH_CAM_FIXED]       = texture_hud_char_no_camera,
+    [GLYPH_CAM_ARROW_UP]    = texture_hud_char_arrow_up,
+    [GLYPH_CAM_ARROW_DOWN]  = texture_hud_char_arrow_down,
 };
 
 // If you change the language here, the following Makefile rule also needs to

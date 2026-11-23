@@ -796,8 +796,8 @@ endif
 # Sound File Generation                                                        #
 #==============================================================================#
 
-$(BUILD_DIR)/%_left.aiff $(BUILD_DIR)/%_right.aiff: %.stereo.aif tools/split_stereo_aiff.py
-	$(V)$(PYTHON) tools/split_stereo_aiff.py $< $(BUILD_DIR)/$*_left.aiff $(BUILD_DIR)/$*_right.aiff
+$(BUILD_DIR)/%_left.aiff $(BUILD_DIR)/%_right.aiff: %.stereo.aif $(TOOLS_DIR)/assemble_sound.py
+	$(V)$(PYTHON) $(TOOLS_DIR)/assemble_sound.py --split-stereo $< $(BUILD_DIR)/$*_left.aiff $(BUILD_DIR)/$*_right.aiff
 
 # Stereo voices use generated AIFFs. Stock samples are already mono.
 sample_aiff = $(if $(filter $*,$(SOUND_STEREO_VOICES)),$(BUILD_DIR)/)$*.aiff

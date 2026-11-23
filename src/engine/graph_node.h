@@ -122,32 +122,16 @@ struct GraphNodeOrthoProjection {
  */
 struct GraphNodePerspective {
     /*0x00*/ struct FnGraphNode fnNode;
-    /*0x18*/ f32 fov;   // horizontal field of view in degrees
+    /*0x18*/ f32 fov;   // vertical field of view in degrees
     /*0x1C*/ u16 near;  // near clipping plane
     /*0x1E*/ u16 far;   // far clipping plane
     /*0x20*/ f32 halfFovHorizontal;
-#ifdef VERTICAL_CULLING
-    /*0x24*/ f32 halfFovVertical;
-#endif
-};
-
-/** An entry in the master list. It is a linked list of display lists
- *  carrying a transformation matrix.
- */
-struct DisplayListNode {
-    Mtx *transform;
-    const void *displayList;
-    struct DisplayListNode *next;
-    union {
-        const Color *actorLight;
-        RGBA32 envColor;
-    };
-    const struct GeoMaterial *material;
+    Vec2f sphereSlope;
+    Vec2f sphereExtent;
 };
 
 struct DisplayListLayer {
-    struct DisplayListNode *head, *tail;
-    struct MaterialBatch *batches;
+    struct DisplayListBatch *head, *lastRun;
 };
 
 /** GraphNode that manages the 8 top-level display lists that will be drawn
@@ -348,15 +332,13 @@ struct GraphNodeHeldObject {
     /*0x20*/ Vec3s translation;
 };
 
-/** A node that allows an object to specify a different culling radius than the
- *  default one of 300. For this to work, it needs to be a direct child of the
- *  object node. Used for very large objects, such as shock wave rings that Bowser
- *  creates, tornadoes, the big eel.
- */
+/** The root radius bounds the object for frustum culling. GEO_CULL_SPHERE
+ *  also uses the local sphere to test the subtree for occlusion. */
 struct GraphNodeCullingRadius {
     /*0x00*/ struct GraphNode node;
-    /*0x14*/ s16 cullingRadius; // specifies the 'sphere radius' for purposes of frustum culling
-    // u8 filler[2];
+    /*0x14*/ s16 cullingRadius;
+    u8 cullingFlags;
+    s16 yOffset;
 };
 
 extern struct GraphNodeMasterList  *gCurGraphNodeMasterList;
@@ -386,7 +368,7 @@ struct GraphNodeTranslation         *init_graph_node_translation         (struct
 struct GraphNodeRotation            *init_graph_node_rotation            (struct AllocOnlyPool *pool, struct GraphNodeRotation            *graphNode, s32 drawingLayer, void *displayList, Vec3s rotation);
 struct GraphNodeScale               *init_graph_node_scale               (struct AllocOnlyPool *pool, struct GraphNodeScale               *graphNode, s32 drawingLayer, void *displayList, f32 scale);
 struct GraphNodeObject              *init_graph_node_object              (struct AllocOnlyPool *pool, struct GraphNodeObject              *graphNode, struct GraphNode *sharedChild, Vec3f pos, Vec3s angle, Vec3f scale);
-struct GraphNodeCullingRadius       *init_graph_node_culling_radius      (struct AllocOnlyPool *pool, struct GraphNodeCullingRadius       *graphNode, s16 radius);
+struct GraphNodeCullingRadius       *init_graph_node_culling_radius      (struct AllocOnlyPool *pool, struct GraphNodeCullingRadius       *graphNode, s16 radius, u8 flags, s16 yOffset);
 struct GraphNodeAnimatedPart        *init_graph_node_animated_part       (struct AllocOnlyPool *pool, struct GraphNodeAnimatedPart        *graphNode, s32 drawingLayer, void *displayList, Vec3s translation);
 struct GraphNodeBillboard           *init_graph_node_billboard           (struct AllocOnlyPool *pool, struct GraphNodeBillboard           *graphNode, s32 drawingLayer, void *displayList, Vec3s translation, Vec3s axis, u8 isCylindrical);
 struct GraphNodeDisplayList         *init_graph_node_display_list        (struct AllocOnlyPool *pool, struct GraphNodeDisplayList         *graphNode, s32 drawingLayer, void *displayList);
@@ -407,7 +389,10 @@ void geo_obj_init_spawninfo(struct GraphNodeObject *graphNode, struct SpawnInfo 
 void geo_obj_init_animation(struct GraphNodeObject *graphNode, struct Animation **animPtrAddr);
 void geo_obj_init_animation_accel(struct GraphNodeObject *graphNode, struct Animation **animPtrAddr, u32 animAccel);
 
-s32  retrieve_animation_index(s32 frame, u16 **attributes);
+// Each channel stores its sample count and its first offset into the values array.
+static inline s16 animation_value(const s16 *values, const u16 *channel, s32 frame) {
+    return values[channel[1] + (frame < channel[0] ? frame : channel[0] - 1)];
+}
 
 s32  geo_update_animation_frame(struct AnimInfo *obj, s32 *accelAssist);
 void geo_retreive_animation_translation(struct GraphNodeObject *obj, Vec3f position);

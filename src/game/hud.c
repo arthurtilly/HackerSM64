@@ -248,7 +248,7 @@ static struct {
     struct HudCounter stars, coins, bits, lives;
     u8 initialized, idleFrames, groupVisible, groupHold;
     u8 health, lifeFrame, lifeHold, damageFrames;
-    u8 cameraFrame, cameraHold, eyeFrame, blockedFrames;
+    u8 cameraFrame, cameraHold, blockedFrames;
 #ifdef BREATH_METER
     u8 airFrame, airHold;
 #endif
@@ -346,7 +346,6 @@ static void update_hud_animation(void) {
     s32 pressed = gPlayer1Controller->buttonPressed & (U_CBUTTONS | D_CBUTTONS | L_CBUTTONS | R_CBUTTONS | R_TRIG);
     if (eye || pressed) sHud.cameraHold = HUD_CAMERA_HOLD;
     else if (sHud.cameraFrame == HUD_FADE_FRAMES && sHud.cameraHold) sHud.cameraHold--;
-    sHud.eyeFrame = sHud.cameraFrame ? advance_fade(sHud.eyeFrame, eye) : (eye ? HUD_FADE_FRAMES : 0);
     sHud.cameraFrame = advance_fade(sHud.cameraFrame, sHud.cameraHold && sCameraStatus);
     if (sHud.blockedFrames && sHud.cameraFrame == HUD_FADE_FRAMES) sHud.blockedFrames--;
 
@@ -413,7 +412,7 @@ static void draw_life_meter(void) {
     s32 alpha = frame * frame * (30 - 2 * frame) * 255 / 1000;
     s32 x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(43) + (255 - alpha) * 26 / 255;
     s32 y = 47;
-    s32 size = 51;
+    const s32 size = 51;
     if (sHud.damageFrames) {
         static const s8 shake[13][2] = {
             {0,0}, {4,4}, {0,8}, {-4,4}, {-1,0}, {3,3}, {0,5},
@@ -421,9 +420,6 @@ static void draw_life_meter(void) {
         };
         x += shake[13 - sHud.damageFrames][0];
         y += shake[13 - sHud.damageFrames][1];
-    } else if (hp > 0 && hp < MARIO_MAX_HP) {
-        s32 period = hp == 1 ? 6 : 12;
-        size += (s32)(2.5f * (1.f - coss((gGlobalTimer % period) * 0x10000 / period)));
     }
     hud_tint(255, alpha);
     draw_hud_image(x - size * 46 / 96, y - size * 46 / 96, size, size,
@@ -441,35 +437,31 @@ static void draw_life_meter(void) {
 }
 
 static void draw_camera_status(void) {
-    s32 frame = sHud.cameraFrame;
-    if (!frame) return;
+    s32 alpha = sCameraAlpha[sHud.cameraFrame];
+    if (!alpha) return;
+    s32 mode;
+    switch (sCameraStatus & CAM_STATUS_MODE_GROUP) {
+        case CAM_STATUS_LAKITU: mode = GLYPH_CAM_LAKITU_HEAD; break;
+        case CAM_STATUS_MARIO:  mode = GLYPH_CAM_MARIO_HEAD;  break;
+        case CAM_STATUS_FIXED:  mode = GLYPH_CAM_FIXED;       break;
+        default: return;
+    }
     const Texture *const *icons = segmented_to_virtual(main_hud_camera_lut);
-    s32 alpha = sCameraAlpha[frame], eye = sHud.eyeFrame;
-    s32 x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(38) + (255 - alpha) * 18 / 255;
-    s32 y = SCREEN_HEIGHT / 2 - 8;
-    s32 blend = eye * eye * (30 - 2 * eye);
+    s32 centerX = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(38) + (255 - alpha) * 18 / 255;
+    s32 centerY = SCREEN_HEIGHT / 2 - 8;
+    s32 up = sCameraStatus & CAM_STATUS_C_UP;
+    s32 blocked = (sHud.blockedFrames >= 6 && sHud.blockedFrames <= 8)
+               || (sHud.blockedFrames >= 1 && sHud.blockedFrames <= 3);
     for (s32 shadow = 1; shadow >= 0; shadow--) {
-        s32 dx = x + shadow * 2, dy = y + shadow * 2;
-        s32 opacity = shadow ? alpha * 2 / 5 : alpha;
-        s32 color = shadow ? 0 : 255;
-        if (eye < HUD_FADE_FRAMES) {
-            hud_tint(color, opacity * (1000 - blend) / 1000);
-            draw_hud_tile(dx - 12, dy - 12 + 21 * blend / 1000, icons[GLYPH_CAM_CAMERA], 32, 25);
+        f32 dx = centerX - 8 + shadow * 1.5f, dy = centerY - 8 + shadow * 1.5f;
+        hud_tint(shadow ? 0 : 255, shadow ? alpha * 2 / 5 : alpha);
+        draw_hud_tile(dx, dy, icons[up ? GLYPH_CAM_EYE : GLYPH_CAM_CAMERA], 32, 16);
+        draw_hud_tile(dx + 16, dy, icons[mode], 32, 16);
+        if (sCameraStatus & CAM_STATUS_C_MODE_GROUP) {
+            draw_hud_tile(dx + 4, dy + (up ? -8 : 16), icons[up ? GLYPH_CAM_ARROW_UP : GLYPH_CAM_ARROW_DOWN], 32, 8);
         }
-        if (eye) {
-            hud_tint(color, opacity * blend / 1000);
-            draw_hud_tile(dx - 11, dy - 28 + 20 * blend / 1000, icons[GLYPH_CAM_EYE], 32, 23);
-        }
-        s32 pad = 0;
-        if (frame == HUD_FADE_FRAMES) {
-            pad = eye == HUD_FADE_FRAMES ? 4 : ((sCameraStatus & CAM_STATUS_FIXED) ? 0 : 1)
-                                                   + ((gMarioState->action & ACT_FLAG_ALLOW_FIRST_PERSON) ? 2 : 0);
-        }
-        hud_tint(color, opacity);
-        draw_hud_tile(dx, dy + 3, icons[GLYPH_CAM_DPAD] + pad * HUD_TILE_BYTES, 32, 25);
-        if ((sHud.blockedFrames >= 6 && sHud.blockedFrames <= 8)
-            || (sHud.blockedFrames >= 1 && sHud.blockedFrames <= 3)) {
-            draw_hud_tile(dx + 4, dy + 7, icons[GLYPH_CAM_FIXED], 32, 17);
+        if (blocked) {
+            draw_hud_tile(dx + 2, dy + 2, icons[GLYPH_CAM_FIXED], 32, 12);
         }
     }
 }

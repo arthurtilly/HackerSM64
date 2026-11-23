@@ -33,7 +33,9 @@ extern struct AudioListItem gLayerFreeList;
 extern struct NotePool gNoteFreeLists;
 
 extern OSMesgQueue gCurrAudioFrameDmaQueue;
+#ifdef VERSION_SH
 extern u32 gSampleDmaNumListItems;
+#endif
 extern ALSeqFile *gAlCtlHeader;
 extern ALSeqFile *gAlTbl;
 extern ALSeqFile *gSeqFileHeader;
@@ -81,13 +83,14 @@ extern struct UnkStructSH8034EC88 D_SH_8034EC88[0x80];
 #endif
 
 void audio_dma_partial_copy_async(uintptr_t *devAddr, u8 **vAddr, ssize_t *remaining, OSMesgQueue *queue, OSIoMesg *mesg);
-void decrease_sample_dma_ttls(void);
 #ifdef VERSION_SH
+void decrease_sample_dma_ttls(void);
+void init_sample_dma_buffers(void);
 void *dma_sample_data(uintptr_t devAddr, u32 size, s32 arg2, u8 *dmaIndexRef, s32 medium);
 #else
-void *dma_sample_data(uintptr_t devAddr, u32 size, s32 arg2, u8 *dmaIndexRef);
+void wait_for_sample_dmas(void);
+u8 *dma_sample_data(const struct AudioBankSample *sample, u32 offset, u32 size);
 #endif
-void init_sample_dma_buffers();
 #if defined(VERSION_SH)
 void patch_audio_bank(s32 bankId, struct AudioBank *mem, struct PatchStruct *patchInfo);
 #else

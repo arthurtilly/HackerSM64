@@ -123,14 +123,14 @@ static void reorder_surfaces(struct Surface *surfaces, u16 *indices, u32 count) 
 }
 
 static void build_surface_tree(struct SurfaceIndex *index, struct SurfaceBatch *batch) {
-    u32 used = batch->count * sizeof(struct Surface);
+    u32 used = ALIGN16(batch->count * sizeof(struct Surface));
     for (u32 first = 0; first < batch->count;) {
         u32 count = MIN(batch->count - first, 0x10000u);
         u32 leaves = (count + SURFACES_PER_LEAF - 1) / SURFACES_PER_LEAF;
         u32 nodes = 2 * leaves - 1;
         struct SurfaceTree *tree = (struct SurfaceTree *)((u8 *)batch->surfaces + used);
         u16 *indices = (u16 *)(tree->nodes + nodes);
-        used = ALIGN8(used + sizeof(*tree) + nodes * sizeof(*tree->nodes));
+        used = ALIGN16(used + sizeof(*tree) + nodes * sizeof(*tree->nodes));
         aggressf(used + count * sizeof(*indices) <= batch->capacity, "Collision tree exceeds surface pool");
 
         tree->surfaces = batch->surfaces + first;
@@ -212,26 +212,32 @@ static s32 surface_has_force(s32 surfaceType) {
 }
 #endif
 
-/**
- * Returns whether a surface should have the
- * SURFACE_FLAG_NO_CAM_COLLISION flag.
- */
-static s32 surf_has_no_cam_collision(s32 surfaceType) {
-    s32 flags = SURFACE_FLAGS_NONE;
-
+// Classify a whole run of triangles once, before it goes into the collision tree.
+static s32 surface_query_flags(s32 surfaceType) {
     switch (surfaceType) {
         case SURFACE_NO_CAM_COLLISION:
         case SURFACE_NO_CAM_COLLISION_77: // Unused
         case SURFACE_NO_CAM_COL_VERY_SLIPPERY:
+        case SURFACE_NO_CAM_COL_SLIPPERY:
         case SURFACE_SWITCH:
-            flags = SURFACE_FLAG_NO_CAM_COLLISION;
-            break;
-
+            return SURFACE_FLAG_ACTOR;
+        case SURFACE_CAMERA_BOUNDARY:
+            return SURFACE_FLAG_CAMERA;
+        case SURFACE_INTANGIBLE:
+            return SURFACE_FLAG_INTANGIBLE;
+        case SURFACE_NEW_WATER:
+            return SURFACE_FLAG_WATER;
+        case SURFACE_NEW_WATER_BOTTOM:
+            return 0;
+        case SURFACE_DEATH_PLANE:
+        case SURFACE_VERTICAL_WIND:
+        case SURFACE_WATER:
+        case SURFACE_FLOWING_WATER:
+        case SURFACE_VANISH_CAP_WALLS:
+            return SURFACE_FLAG_ACTOR | SURFACE_FLAG_CAMERA;
         default:
-            break;
+            return SURFACE_FLAG_ACTOR | SURFACE_FLAG_CAMERA | SURFACE_FLAG_OCCLUDER;
     }
-
-    return flags;
 }
 
 /**
@@ -249,7 +255,7 @@ static void load_surfaces(struct SurfaceBatch *batch, TerrainData **data, Terrai
     struct Object *object = rooms == NULL ? o : NULL;
     // The DDD warp moves after loading and needs its destination room.
     RoomData room = object && object->behavior == segmented_to_virtual(bhvDddWarp) ? 5 : 0;
-    flags |= surf_has_no_cam_collision(surfaceType);
+    flags |= surface_query_flags(surfaceType);
     if (SURFACE_IS_NEW_WATER(surfaceType) && !(flags & SURFACE_FLAG_DYNAMIC)) {
         gStaticSurfaceIndex.hasWater = TRUE;
     }
@@ -260,7 +266,7 @@ static void load_surfaces(struct SurfaceBatch *batch, TerrainData **data, Terrai
         if (surface != NULL) {
             surface->room = room;
             surface->type = surfaceType;
-            surface->flags = flags;
+            surface->flags = object || room ? flags & ~SURFACE_FLAG_OCCLUDER : flags;
             surface->object = object;
             surface->force = hasForce ? (*data)[3] : 0;
         }

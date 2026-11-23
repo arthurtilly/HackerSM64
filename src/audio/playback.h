@@ -19,6 +19,11 @@ enum NoteAlloc {
 };
 
 void process_notes(void);
+#if defined(VERSION_JP) || defined(VERSION_US)
+extern u8 gNextActiveNote[MAX_SIMULTANEOUS_NOTES + 1];
+#define FOR_EACH_ACTIVE_NOTE(i) for ((i) = gNextActiveNote[0]; (i) != 0xff; (i) = gNextActiveNote[(i) + 1])
+void set_note_active(struct Note *note, s32 active);
+#endif
 void seq_channel_layer_note_decay(struct SequenceChannelLayer *seqLayer);
 void seq_channel_layer_note_release(struct SequenceChannelLayer *seqLayer);
 void init_synthetic_wave(struct Note *note, struct SequenceChannelLayer *seqLayer);

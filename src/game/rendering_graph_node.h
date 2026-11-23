@@ -19,26 +19,14 @@ extern LookAt *gCurLookAt;
 extern u16 gAreaUpdateCounter;
 extern Vec3f globalLightDirection;
 extern Mat4 gSkyboxTransform; // Sky mesh to area coordinates, including camera parallax.
+void geo_reset_occlusion(void);
+s32 geo_sphere_is_occluded(const Vec3f center, f32 radius);
 
 // Plane used to reflect Mario, Lakitu, and their shadows in the castle mirror.
 #define CASTLE_MIRROR_X 4331.53f
 
 #define GRAPH_ROOT_PERSP 0
 #define GRAPH_ROOT_ORTHO 1
-
-enum AnimType {
-    // after processing an object, the type is reset to this
-    ANIM_TYPE_NONE,
-    // Not all parts have full animation: to save space, some animations only
-    // have xz, y, or no translation at all. All animations have rotations though
-    ANIM_TYPE_TRANSLATION,
-    ANIM_TYPE_VERTICAL_TRANSLATION,
-    ANIM_TYPE_LATERAL_TRANSLATION,
-    ANIM_TYPE_NO_TRANSLATION,
-    // Every animation includes rotation, after processing any of the above
-    // translation types the type is set to this
-    ANIM_TYPE_ROTATION
-};
 
 #define IS_LAYER_ZB(    layer) (((layer) >= LAYER_ZB_FIRST    ) || ((layer) <= LAYER_ZB_LAST))
 #define IS_LAYER_NON_ZB(layer) (((layer) >= LAYER_NON_ZB_FIRST) || ((layer) <= LAYER_LAST   ))

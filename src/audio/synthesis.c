@@ -5,6 +5,7 @@
 #include "heap.h"
 #include "data.h"
 #include "load.h"
+#include "playback.h"
 #include "seqplayer.h"
 #include "internal.h"
 #include "external.h"
@@ -80,8 +81,13 @@ u64 *process_envelope(u64 *cmd, struct Note *note, s32 nSamples, u16 inBuf);
 
 struct SynthesisReverb gSynthesisReverb;
 
-f32 *currentRampingTableLeft;
-f32 *currentRampingTableRight;
+// These RSP parameters persist between commands within one audio task.
+static s16 *sLoadedAdpcmBook;
+static s32 sMixerReverbVol;
+// The intermediate high-pitch resamples always use A_INIT and never read this state back.
+static ALIGNED16 s16 sDiscardedResampleState[0x10];
+
+static const struct VolumeRamp *sCurrentVolumeRamp;
 
 #ifdef BETTER_REVERB
 static void reverb_samples(s16 *start, s16 *end, s16 *downsampleBuffer, s32 channel) {
@@ -330,6 +336,11 @@ u64 *synthesis_execute(u64 *cmdBuf, s32 *writtenCmds, s16 *aiBuf, s32 bufLen) {
     s32 v0;
 
     aSegment(cmdBuf, 0, 0);
+    sLoadedAdpcmBook = NULL;
+    sMixerReverbVol = -1;
+#ifndef ENABLE_STEREO_HEADSET_EFFECTS
+    aSetBuffer(cmd++, A_AUX, DMEM_ADDR_RIGHT_CH, DMEM_ADDR_WET_LEFT_CH, DMEM_ADDR_WET_RIGHT_CH);
+#endif
 
 #ifdef BETTER_REVERB
     s32 filterCountDiv3 = reverbFilterCount / 3;
@@ -395,6 +406,7 @@ u64 *synthesis_execute(u64 *cmdBuf, s32 *writtenCmds, s16 *aiBuf, s32 bufLen) {
     }
     gSynthesisReverb.curFrame ^= 1;
     *writtenCmds = cmd - cmdBuf;
+    wait_for_sample_dmas();
     return cmd;
 }
 
@@ -482,14 +494,12 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
     struct Note *note;                       // s7
     struct AudioBankSample *audioBookSample; // sp164, sp138
     struct AdpcmLoop *loopInfo;              // sp160, sp134
-    s16 *curLoadedBook = NULL;               // sp154, sp130
     s32 noteFinished;                        // 150 t2, sp124
     s32 restart;                             // 14c t3, sp120
     s32 flags;                               // sp148, sp11C
     s32 sp130 = 0;  //sp128, sp104
     s32 nAdpcmSamplesProcessed; // signed required for US
     s32 t0;
-    u8 *sampleAddr;                          // sp120, spF4
     s32 s6;
 
     // Might have been used to store (samplesLenFixedPoint >> 16), but doing so causes strange
@@ -522,27 +532,25 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
 
     switch (bufLen) {
         case (128 * 2):
-            currentRampingTableLeft = gVolRampingLhs128;
-            currentRampingTableRight = gVolRampingRhs128;
+            sCurrentVolumeRamp = gVolumeRamps[0];
             break;
         case (144 * 2):
-            currentRampingTableLeft = gVolRampingLhs144;
-            currentRampingTableRight = gVolRampingRhs144;
+            sCurrentVolumeRamp = gVolumeRamps[2];
             break;
         case (136 * 2):
         default:
-            currentRampingTableLeft = gVolRampingLhs136;
-            currentRampingTableRight = gVolRampingRhs136;
+            sCurrentVolumeRamp = gVolumeRamps[1];
             break;
     }
 
-    for (noteIndex = 0; noteIndex < gMaxSimultaneousNotes; noteIndex++) {
+    FOR_EACH_ACTIVE_NOTE(noteIndex) {
         note = &gNotes[noteIndex];
-        //! This function requires note->enabled to be volatile, but it breaks other functions like note_enable.
-        //! Casting to a struct with just the volatile bitfield works, but there may be a better way to match.
-        if (((struct vNote *)note)->enabled && !IS_BANK_LOAD_COMPLETE(note->bankId)) {
+        if (!note->enabled) {
+            continue;
+        }
+        if (!IS_BANK_LOAD_COMPLETE(note->bankId)) {
             gAudioErrorFlags = (note->bankId << 8) + noteIndex + 0x1000000;
-        } else if (((struct vNote *)note)->enabled) {
+        } else {
             flags = 0;
 
             if (note->needsInit == TRUE) {
@@ -583,8 +591,12 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
                 audioBookSample = note->sound->sample;
 
                 loopInfo = audioBookSample->loop;
+                if (sLoadedAdpcmBook != audioBookSample->book->book) {
+                    u32 nEntries = audioBookSample->book->order * audioBookSample->book->npredictors * 16U;
+                    sLoadedAdpcmBook = audioBookSample->book->book;
+                    aLoadADPCM(cmd++, nEntries, VIRTUAL_TO_PHYSICAL2(sLoadedAdpcmBook));
+                }
                 endPos = loopInfo->end;
-                sampleAddr = audioBookSample->sampleAddr;
                 resampledTempLen = 0;
                 for (curPart = 0; curPart < nParts; curPart++) {
                     nAdpcmSamplesProcessed = 0; // s8
@@ -597,13 +609,6 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
                     }
                     else {
                         samplesLenAdjusted = (samplesLenFixedPoint >> 16);
-                    }
-
-                    if (curLoadedBook != audioBookSample->book->book) {
-                        u32 nEntries; // v1
-                        curLoadedBook = audioBookSample->book->book;
-                        nEntries = audioBookSample->book->order * audioBookSample->book->npredictors * 16U;
-                        aLoadADPCM(cmd++, nEntries, VIRTUAL_TO_PHYSICAL2(curLoadedBook));
                     }
 
                     while (nAdpcmSamplesProcessed != samplesLenAdjusted) {
@@ -647,9 +652,7 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
             
                             AUDIO_PROFILER_SWITCH(PROFILER_TIME_SUB_AUDIO_SYNTHESIS_PROCESSING, PROFILER_TIME_SUB_AUDIO_SYNTHESIS_DMA);
 
-                            v0_2 = dma_sample_data(
-                                (uintptr_t) (sampleAddr + temp * 9),
-                                t0 * 9, flags, &note->sampleDmaIndex);
+                            v0_2 = dma_sample_data(audioBookSample, temp * 9, t0 * 9);
 
                             AUDIO_PROFILER_SWITCH(PROFILER_TIME_SUB_AUDIO_SYNTHESIS_DMA, PROFILER_TIME_SUB_AUDIO_SYNTHESIS_PROCESSING);
 
@@ -670,12 +673,12 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
                         nSamplesInThisIteration = s0 + s6 - s3;
                         if (nAdpcmSamplesProcessed == 0) {
                             aSetBuffer(cmd++, 0, DMEM_ADDR_COMPRESSED_ADPCM_DATA + a3, DMEM_ADDR_UNCOMPRESSED_NOTE, s0 * 2);
-                            aADPCMdec(cmd++, flags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->adpcmdecState));
+                            aADPCMdec(cmd++, flags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.adpcmdecState));
                             sp130 = s2 * 2;
                         } else {
                             s5Aligned = ALIGN32(s5);
                             aSetBuffer(cmd++, 0, DMEM_ADDR_COMPRESSED_ADPCM_DATA + a3, DMEM_ADDR_UNCOMPRESSED_NOTE + s5Aligned, s0 * 2);
-                            aADPCMdec(cmd++, flags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->adpcmdecState));
+                            aADPCMdec(cmd++, flags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.adpcmdecState));
                             aDMEMMove(cmd++, DMEM_ADDR_UNCOMPRESSED_NOTE + s5Aligned + (s2 * 2), DMEM_ADDR_UNCOMPRESSED_NOTE + s5, (nSamplesInThisIteration) * 2);
                         }
 
@@ -711,7 +714,7 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
                                          (samplesLenAdjusted - nAdpcmSamplesProcessed) * 2);
                             note->samplePosInt = 0;
                             note->finished = TRUE;
-                            ((struct vNote *)note)->enabled = 0;
+                            note->enabled = FALSE;
                             break;
                         }
 
@@ -732,7 +735,7 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
                             switch (curPart) {
                                 case 0:
                                     aSetBuffer(cmd++, 0, DMEM_ADDR_UNCOMPRESSED_NOTE + sp130, DMEM_ADDR_RESAMPLED, samplesLenAdjusted + 4);
-                                    aResample(cmd++, A_INIT, 0xff60, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->dummyResampleState));
+                                    aResample(cmd++, A_INIT, 0xff60, VIRTUAL_TO_PHYSICAL(sDiscardedResampleState));
                                     resampledTempLen = samplesLenAdjusted + 4;
                                     noteSamplesDmemAddrBeforeResampling = DMEM_ADDR_RESAMPLED + 4;
                                     if (note->finished) {
@@ -744,9 +747,7 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
                                     aSetBuffer(cmd++, 0, DMEM_ADDR_UNCOMPRESSED_NOTE + sp130,
                                                DMEM_ADDR_RESAMPLED2,
                                                samplesLenAdjusted + 8);
-                                    aResample(cmd++, A_INIT, 0xff60,
-                                              VIRTUAL_TO_PHYSICAL2(
-                                                  note->synthesisBuffers->dummyResampleState));
+                                    aResample(cmd++, A_INIT, 0xff60, VIRTUAL_TO_PHYSICAL(sDiscardedResampleState));
                                     aDMEMMove(cmd++, DMEM_ADDR_RESAMPLED2 + 4,
                                               DMEM_ADDR_RESAMPLED + resampledTempLen,
                                               samplesLenAdjusted + 4);
@@ -768,7 +769,7 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
 
             // final resample
             aSetBuffer(cmd++, /*flags*/ 0, noteSamplesDmemAddrBeforeResampling, /*dmemout*/ DMEM_ADDR_TEMP, bufLen);
-            aResample(cmd++, flags, resamplingRateFixedPoint, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->finalResampleState));
+            aResample(cmd++, flags, resamplingRateFixedPoint, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.finalResampleState));
 
 #ifdef ENABLE_STEREO_HEADSET_EFFECTS
             if (note->headsetPanRight != 0 || note->prevHeadsetPanRight != 0) {
@@ -803,23 +804,14 @@ u64 *synthesis_process_notes(s16 *aiBuf, u32 bufLen, u64 *cmd) {
 }
 
 u64 *load_wave_samples(u64 *cmd, struct Note *note, s32 nSamplesToLoad) {
-    s32 a3;
-    s32 repeats;
-    s32 i;
-    aSetBuffer(cmd++, /*flags*/ 0, /*dmemin*/ DMEM_ADDR_UNCOMPRESSED_NOTE, /*dmemout*/ 0,
-               /*count*/ sizeof(note->synthesisBuffers->samples));
-    aLoadBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->samples));
+    const s32 tileSamples = 64;
+    const s32 tileBytes = tileSamples * sizeof(s16);
+    aSetBuffer(cmd++, 0, DMEM_ADDR_UNCOMPRESSED_NOTE, 0, tileBytes);
+    aLoadBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->waveSamples));
 
     note->samplePosInt &= (note->sampleCount - 1);
-    a3 = 64 - note->samplePosInt;
-    if (a3 < nSamplesToLoad) {
-        repeats = (nSamplesToLoad - a3 + 63) / 64;
-        for (i = 0; i < repeats; i++) {
-            aDMEMMove(cmd++,
-                      /*dmemin*/ DMEM_ADDR_UNCOMPRESSED_NOTE,
-                      /*dmemout*/ DMEM_ADDR_UNCOMPRESSED_NOTE + (1 + i) * sizeof(note->synthesisBuffers->samples),
-                      /*count*/ sizeof(note->synthesisBuffers->samples));
-        }
+    for (s32 pos = tileSamples; pos < note->samplePosInt + nSamplesToLoad; pos += tileSamples) {
+        aDMEMMove(cmd++, DMEM_ADDR_UNCOMPRESSED_NOTE, DMEM_ADDR_UNCOMPRESSED_NOTE + pos * sizeof(s16), tileBytes);
     }
     return cmd;
 }
@@ -893,7 +885,6 @@ u64 *process_envelope(u64 *cmd, struct Note *note, s32 nSamples, u16 inBuf) {
     }
 #else
     aSetBuffer(cmd++, 0, inBuf, DMEM_ADDR_LEFT_CH, nSamples);
-    aSetBuffer(cmd++, A_AUX, DMEM_ADDR_RIGHT_CH, DMEM_ADDR_WET_LEFT_CH, DMEM_ADDR_WET_RIGHT_CH);
 #endif
 
     if (vol.targetLeft == vol.sourceLeft && vol.targetRight == vol.sourceRight
@@ -905,21 +896,26 @@ u64 *process_envelope(u64 *cmd, struct Note *note, s32 nSamples, u16 inBuf) {
         // volume ramping
         // This roughly computes 2^16 * (targetVol / sourceVol) ^ (8 / arg2),
         // but with discretizations of targetVol, sourceVol and arg2.
-        rampLeft = currentRampingTableLeft[vol.targetLeft >> (15 - VOL_RAMPING_EXPONENT)] * currentRampingTableRight[vol.sourceLeft >> (15 - VOL_RAMPING_EXPONENT)];
-        rampRight = currentRampingTableLeft[vol.targetRight >> (15 - VOL_RAMPING_EXPONENT)] * currentRampingTableRight[vol.sourceRight >> (15 - VOL_RAMPING_EXPONENT)];
+        rampLeft = sCurrentVolumeRamp[vol.targetLeft >> (15 - VOL_RAMPING_EXPONENT)].target
+                 * sCurrentVolumeRamp[vol.sourceLeft >> (15 - VOL_RAMPING_EXPONENT)].source;
+        rampRight = sCurrentVolumeRamp[vol.targetRight >> (15 - VOL_RAMPING_EXPONENT)].target
+                  * sCurrentVolumeRamp[vol.sourceRight >> (15 - VOL_RAMPING_EXPONENT)].source;
 
         // The operation's parameters change meanings depending on flags
         aSetVolume(cmd++, A_VOL | A_LEFT, vol.sourceLeft, 0, 0);
         aSetVolume(cmd++, A_VOL | A_RIGHT, vol.sourceRight, 0, 0);
         aSetVolume32(cmd++, A_RATE | A_LEFT, vol.targetLeft, rampLeft);
         aSetVolume32(cmd++, A_RATE | A_RIGHT, vol.targetRight, rampRight);
-        aSetVolume(cmd++, A_AUX, gVolume, 0, note->reverbVol << 8);
+        if (sMixerReverbVol != note->reverbVol) {
+            sMixerReverbVol = note->reverbVol;
+            aSetVolume(cmd++, A_AUX, gVolume, 0, note->reverbVol << 8);
+        }
     }
 
 #ifdef ENABLE_STEREO_HEADSET_EFFECTS
     if (gSynthesisReverb.useReverb && note->reverbVol != 0) {
         aEnvMixer(cmd++, mixerFlags | A_AUX,
-                  VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->mixEnvelopeState));
+                  VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.mixEnvelopeState));
         if (note->stereoStrongRight) {
             aSetBuffer(cmd++, 0, 0, 0, nSamples);
             // 0x8000 is -100%, so subtract sound instead of adding...
@@ -931,7 +927,7 @@ u64 *process_envelope(u64 *cmd, struct Note *note, s32 nSamples, u16 inBuf) {
             aMix(cmd++, 0, /*gain*/ 0x8000, /*in*/ DMEM_ADDR_STEREO_STRONG_TEMP_WET, /*out*/ DMEM_ADDR_WET_RIGHT_CH);
         }
     } else {
-        aEnvMixer(cmd++, mixerFlags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->mixEnvelopeState));
+        aEnvMixer(cmd++, mixerFlags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.mixEnvelopeState));
         if (note->stereoStrongRight) {
             aSetBuffer(cmd++, 0, 0, 0, nSamples);
             aMix(cmd++, 0, /*gain*/ 0x8000, /*in*/ DMEM_ADDR_STEREO_STRONG_TEMP_DRY,
@@ -946,7 +942,7 @@ u64 *process_envelope(u64 *cmd, struct Note *note, s32 nSamples, u16 inBuf) {
     if (gSynthesisReverb.useReverb && note->reverbVol != 0) {
         mixerFlags |= A_AUX;
     }
-    aEnvMixer(cmd++, mixerFlags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->mixEnvelopeState));
+    aEnvMixer(cmd++, mixerFlags, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.mixEnvelopeState));
 #endif
     return cmd;
 }
@@ -988,11 +984,11 @@ u64 *note_apply_headset_pan_effects(u64 *cmd, struct Note *note, s32 bufLen, s32
                       16); // No idea, result seems to be overwritten later
 
             aSetBuffer(cmd++, 0, 0, DMEM_ADDR_TEMP, 32);
-            aSaveBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->panResampleState));
+            aSaveBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.panResampleState));
 
             pitch = (bufLen << 0xf) / (bufLen + panShift - prevPanShift + 8);
             aSetBuffer(cmd++, 0, DMEM_ADDR_NOTE_PAN_TEMP + 8, DMEM_ADDR_TEMP, panShift + bufLen - prevPanShift);
-            aResample(cmd++, 0, pitch, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->panResampleState));
+            aResample(cmd++, 0, pitch, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.panResampleState));
         } else {
             if (panShift == 0) {
                 pitch = (bufLen << 0xf) / (bufLen - prevPanShift - 4);
@@ -1001,12 +997,12 @@ u64 *note_apply_headset_pan_effects(u64 *cmd, struct Note *note, s32 bufLen, s32
             }
 
             aSetBuffer(cmd++, 0, DMEM_ADDR_NOTE_PAN_TEMP, DMEM_ADDR_TEMP, panShift + bufLen - prevPanShift);
-            aResample(cmd++, 0, pitch, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->panResampleState));
+            aResample(cmd++, 0, pitch, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.panResampleState));
         }
 
         if (prevPanShift != 0) {
             aSetBuffer(cmd++, 0, DMEM_ADDR_NOTE_PAN_TEMP, 0, prevPanShift);
-            aLoadBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->panSamplesBuffer));
+            aLoadBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.panSamplesBuffer));
             aDMEMMove(cmd++, DMEM_ADDR_TEMP, DMEM_ADDR_NOTE_PAN_TEMP + prevPanShift, panShift + bufLen - prevPanShift);
         } else {
             aDMEMMove(cmd++, DMEM_ADDR_TEMP, DMEM_ADDR_NOTE_PAN_TEMP, panShift + bufLen - prevPanShift);
@@ -1021,7 +1017,7 @@ u64 *note_apply_headset_pan_effects(u64 *cmd, struct Note *note, s32 bufLen, s32
     if (panShift) {
         // Save excessive samples for next iteration
         aSetBuffer(cmd++, 0, 0, DMEM_ADDR_NOTE_PAN_TEMP + bufLen, panShift);
-        aSaveBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers->panSamplesBuffer));
+        aSaveBuffer(cmd++, VIRTUAL_TO_PHYSICAL2(note->synthesisBuffers.panSamplesBuffer));
     }
 
     aSetBuffer(cmd++, 0, 0, 0, bufLen);
@@ -1109,6 +1105,7 @@ void note_set_frequency(struct Note *note, f32 frequency) {
 }
 
 void note_enable(struct Note *note) {
+    set_note_active(note, TRUE);
     note->enabled = TRUE;
     note->needsInit = TRUE;
     note->restart = FALSE;
@@ -1126,6 +1123,7 @@ void note_enable(struct Note *note) {
 }
 
 void note_disable(struct Note *note) {
+    set_note_active(note, FALSE);
     if (note->needsInit) {
         note->needsInit = FALSE;
     } else {

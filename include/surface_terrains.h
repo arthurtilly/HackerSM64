@@ -237,9 +237,12 @@ enum SurfaceClass {
 };
 
 enum SurfaceFlags {
-    SURFACE_FLAGS_NONE            = (0 << 0), // 0x0000
-    SURFACE_FLAG_DYNAMIC          = (1 << 0), // 0x0001
-    SURFACE_FLAG_NO_CAM_COLLISION = (1 << 1), // 0x0002
+    SURFACE_FLAG_DYNAMIC    = (1 << 0),
+    SURFACE_FLAG_ACTOR      = (1 << 1),
+    SURFACE_FLAG_CAMERA     = (1 << 2),
+    SURFACE_FLAG_INTANGIBLE = (1 << 3),
+    SURFACE_FLAG_WATER      = (1 << 4),
+    SURFACE_FLAG_OCCLUDER   = (1 << 5), // Opaque, unowned area terrain.
 };
 
 // These are effectively unique "surface" types like those defined higher

@@ -11,6 +11,7 @@
 #include "game/object_helpers.h"
 #include "game/debug.h"
 #include "menu/file_select.h"
+#include "engine/behavior_script.h"
 #include "engine/surface_load.h"
 
 #include "actors/common0.h"
@@ -70,67 +71,7 @@
 #define BC_PTR(a) ((uintptr_t)(a))
 #define BC_BPTR(a, b) (_SHIFTL(a, 24, 8) + OS_K0_TO_PHYSICAL(b))
 
-enum BehaviorCommands {
-    /*0x00*/ BHV_CMD_BEGIN,
-    /*0x01*/ BHV_CMD_DELAY,
-    /*0x02*/ BHV_CMD_CALL,
-    /*0x03*/ BHV_CMD_RETURN,
-    /*0x04*/ BHV_CMD_GOTO,
-    /*0x05*/ BHV_CMD_BEGIN_REPEAT,
-    /*0x06*/ BHV_CMD_END_REPEAT,
-    /*0x07*/ BHV_CMD_END_REPEAT_CONTINUE,
-    /*0x08*/ BHV_CMD_BEGIN_LOOP,
-    /*0x09*/ BHV_CMD_END_LOOP,
-    /*0x0A*/ BHV_CMD_BREAK,
-    /*0x0B*/ BHV_CMD_BREAK_UNUSED,
-    /*0x0C*/ BHV_CMD_CALL_NATIVE,
-    /*0x0D*/ BHV_CMD_ADD_FLOAT,
-    /*0x0E*/ BHV_CMD_SET_FLOAT,
-    /*0x0F*/ BHV_CMD_ADD_INT,
-    /*0x10*/ BHV_CMD_SET_INT,
-    /*0x11*/ BHV_CMD_OR_INT,
-    /*0x12*/ BHV_CMD_OR_LONG,
-    /*0x13*/ BHV_CMD_BIT_CLEAR,
-    /*0x14*/ BHV_CMD_SET_INT_RAND_RSHIFT,
-    /*0x15*/ BHV_CMD_SET_RANDOM_FLOAT,
-    /*0x16*/ BHV_CMD_SET_RANDOM_INT,
-    /*0x17*/ BHV_CMD_ADD_RANDOM_FLOAT,
-    /*0x18*/ BHV_CMD_ADD_INT_RAND_RSHIFT,
-    /*0x19*/ BHV_CMD_NOP_1,
-    /*0x1A*/ BHV_CMD_NOP_2,
-    /*0x1B*/ BHV_CMD_SET_MODEL,
-    /*0x1C*/ BHV_CMD_SPAWN_CHILD,
-    /*0x1D*/ BHV_CMD_DEACTIVATE,
-    /*0x1E*/ BHV_CMD_DROP_TO_FLOOR,
-    /*0x1F*/ BHV_CMD_SUM_FLOAT,
-    /*0x20*/ BHV_CMD_SUM_INT,
-    /*0x21*/ BHV_CMD_BILLBOARD,
-    /*0x22*/ BHV_CMD_HIDE,
-    /*0x23*/ BHV_CMD_SET_HITBOX,
-    /*0x24*/ BHV_CMD_NOP_4,
-    /*0x25*/ BHV_CMD_DELAY_VAR,
-    /*0x26*/ BHV_CMD_BEGIN_REPEAT_UNUSED,
-    /*0x27*/ BHV_CMD_LOAD_ANIMATIONS,
-    /*0x28*/ BHV_CMD_ANIMATE,
-    /*0x29*/ BHV_CMD_SPAWN_CHILD_WITH_PARam,
-    /*0x2A*/ BHV_CMD_LOAD_COLLISION_DATA,
-    /*0x2B*/ BHV_CMD_SET_INTERACTION_VOLUME,
-    /*0x2C*/ BHV_CMD_SPAWN_OBJ,
-    /*0x2D*/ BHV_CMD_SET_HOME,
-    /*0x2E*/ BHV_CMD_SET_HURTBOX,
-    /*0x2F*/ BHV_CMD_SET_INTERACT_TYPE,
-    /*0x30*/ BHV_CMD_SET_OBJ_PHYSICS,
-    /*0x31*/ BHV_CMD_SET_INTERACT_SUBTYPE,
-    /*0x32*/ BHV_CMD_SCALE,
-    /*0x33*/ BHV_CMD_PARENT_BIT_CLEAR,
-    /*0x34*/ BHV_CMD_ANIMATE_TEXTURE,
-    /*0x35*/ BHV_CMD_DISABLE_RENDERING,
-    /*0x36*/ BHV_CMD_SET_INT_UNUSED,
-    /*0x37*/ BHV_CMD_SPAWN_WATER_DROPLET,
-};
-
 // Defines the start of the behavior script as well as the object list the object belongs to.
-// Has some special behavior for certain objects.
 #define BEGIN(objList) \
     BC_BB(BHV_CMD_BEGIN, objList)
 
@@ -177,13 +118,13 @@ enum BehaviorCommands {
 #define BREAK() \
     BC_B(BHV_CMD_BREAK)
 
-// Exits the behavior script, unused.
-#define BREAK_UNUSED() \
-    BC_B(BHV_CMD_BREAK_UNUSED)
-
 // Executes a native game function.
 #define CALL_NATIVE(func) \
     BC_BPTR(BHV_CMD_CALL_NATIVE, func)
+
+// Run one native function on every update, starting this frame.
+#define LOOP_NATIVE(func) \
+    BC_BPTR(BHV_CMD_LOOP_NATIVE, func)
 
 // Adds a float to the specified field.
 #define ADD_FLOAT(field, value) \
@@ -243,14 +184,6 @@ enum BehaviorCommands {
     BC_BBH(BHV_CMD_ADD_INT_RAND_RSHIFT, field, min), \
     BC_H(rshift)
 
-// No operation. Unused.
-#define CMD_NOP_1(field) \
-    BC_BB(BHV_CMD_NOP_1, field)
-
-// No operation. Unused.
-#define CMD_NOP_2(field) \
-    BC_BB(BHV_CMD_NOP_2, field)
-
 // Sets the current model ID of the object.
 #define SET_MODEL(modelID) \
     BC_B0H(BHV_CMD_SET_MODEL, modelID)
@@ -291,18 +224,9 @@ enum BehaviorCommands {
     BC_B(BHV_CMD_SET_HITBOX), \
     BC_HH(radius, offset)
 
-// No operation. Unused.
-#define CMD_NOP_4(field, value) \
-    BC_BBH(BHV_CMD_NOP_4, field, value)
-
 // Delays the behavior script for the number of frames given by the value of the specified field.
 #define DELAY_VAR(field) \
     BC_BB(BHV_CMD_DELAY_VAR, field)
-
-// Unused. Marks the start of a loop that will repeat a certain number of times.
-// Uses a u8 as the argument, instead of a s16 like the other version does.
-#define BEGIN_REPEAT_UNUSED(count) \
-    BC_BB(BHV_CMD_BEGIN_REPEAT_UNUSED, count)
 
 #define SET_PTR(field, value) \
     BC_BB(BHV_CMD_LOAD_ANIMATIONS, field), \
@@ -316,7 +240,7 @@ enum BehaviorCommands {
 
 // Spawns a child object with the specified model and behavior, plus a behavior param.
 #define SPAWN_CHILD_WITH_PARAM(bhvParam, modelID, behavior) \
-    BC_B0H(BHV_CMD_SPAWN_CHILD_WITH_PARam, bhvParam), \
+    BC_B0H(BHV_CMD_SPAWN_CHILD_WITH_PARAM, bhvParam), \
     BC_W(modelID), \
     BC_PTR(behavior)
 
@@ -357,7 +281,7 @@ enum BehaviorCommands {
     BC_HH(gravity, bounciness), \
     BC_HH(dragStrength, buoyancy)
 
-// Sets the object's interaction subtype. Unused.
+// Sets the object's interaction subtype.
 #define SET_INTERACT_SUBTYPE(subtype) \
     BC_B(BHV_CMD_SET_INTERACT_SUBTYPE), \
     BC_W(subtype)
@@ -379,11 +303,6 @@ enum BehaviorCommands {
 // Disables rendering for the object.
 #define DISABLE_RENDERING() \
     BC_B(BHV_CMD_DISABLE_RENDERING)
-
-// Unused. Sets the specified field to an integer. Wastes 4 bytes of space for no reason at all.
-#define SET_INT_UNUSED(field, value) \
-    BC_BB(BHV_CMD_SET_INT_UNUSED, field), \
-    BC_HH(0, value)
 
 // Spawns a water droplet with the given parameters.
 #define SPAWN_WATER_DROPLET(dropletParams) \
@@ -416,18 +335,14 @@ const BehaviorScript bhvMrI[] = {
     SET_MODEL(MODEL_MR_I_BODY),
     BILLBOARD(),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_mr_i_body_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_mr_i_body_loop),
 };
 
 const BehaviorScript bhvMrIIris[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_mr_i_iris_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_mr_i_iris_loop),
 };
 
 const BehaviorScript bhvMrIParticle[] = {
@@ -440,9 +355,7 @@ const BehaviorScript bhvMrIParticle[] = {
     SET_INT(oInteractType, INTERACT_DAMAGE),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ 0, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 0),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_mr_i_particle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_mr_i_particle_loop),
 };
 
 const BehaviorScript bhvPurpleParticle[] = {
@@ -462,9 +375,7 @@ const BehaviorScript bhvGiantPole[] = {
     SET_INTERACTION_VOLUME(47, 0, 2100),
     SET_HOME(),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_giant_pole_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_giant_pole_loop),
 };
 
 const BehaviorScript bhvPoleGrabbing[] = {
@@ -474,35 +385,27 @@ const BehaviorScript bhvPoleGrabbing[] = {
     SET_INTERACTION_VOLUME(47, 0, 1500),
     CALL_NATIVE(bhv_pole_init),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pole_base_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pole_base_loop),
 };
 
 const BehaviorScript bhvThiHugeIslandTop[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_COLLISION_DATA(thi_seg7_collision_top_trap),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_thi_huge_island_top_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_thi_huge_island_top_loop),
 };
 
 const BehaviorScript bhvThiTinyIslandTop[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_thi_tiny_island_top_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_thi_tiny_island_top_loop),
 };
 
 const BehaviorScript bhvCapSwitchBase[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_COLLISION_DATA(capswitch_collision_05003448),
-    BEGIN_LOOP(),
-        CALL_NATIVE(load_object_collision_model),
-    END_LOOP(),
+    LOOP_NATIVE(load_object_collision_model),
 };
 
 const BehaviorScript bhvCapSwitch[] = {
@@ -528,9 +431,7 @@ const BehaviorScript bhvKingBobomb[] = {
     SPAWN_OBJ(/*Model*/ MODEL_NONE, /*Behavior*/ bhvBobombAnchorMario),
     SET_INT(oHealth, 3),
     SET_INT(oDamageOrCoinValue, 1),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_king_bobomb_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_king_bobomb_loop),
 };
 
 const BehaviorScript bhvBobombAnchorMario[] = {
@@ -539,9 +440,7 @@ const BehaviorScript bhvBobombAnchorMario[] = {
     BILLBOARD(),
     SET_FLOAT(oParentRelativePosX, 100),
     SET_FLOAT(oParentRelativePosZ, 150),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bobomb_anchor_mario_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bobomb_anchor_mario_loop),
 };
 
 const BehaviorScript bhvBetaChestBottom[] = {
@@ -549,18 +448,14 @@ const BehaviorScript bhvBetaChestBottom[] = {
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DROP_TO_FLOOR(),
     CALL_NATIVE(bhv_beta_chest_bottom_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_beta_chest_bottom_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_beta_chest_bottom_loop),
 };
 
 const BehaviorScript bhvBetaChestLid[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_beta_chest_lid_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_beta_chest_lid_loop),
 };
 
 const BehaviorScript bhvBubbleParticleSpawner[] = {
@@ -632,9 +527,7 @@ const BehaviorScript bhvWaterAirBubble[] = {
     SET_INT(oDamageOrCoinValue, 5),
     CALL_NATIVE(bhv_water_air_bubble_init),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_air_bubble_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_air_bubble_loop),
 };
 
 const BehaviorScript bhvSmallParticle[] = {
@@ -680,9 +573,7 @@ const BehaviorScript bhvSmallParticleBubbles[] = {
 
 const BehaviorScript bhvFishGroup[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_fish_group_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_fish_group_loop),
 };
 
 const BehaviorScript bhvCannon[] = {
@@ -694,18 +585,14 @@ const BehaviorScript bhvCannon[] = {
     SET_HOME(),
     SET_HITBOX(125, 65),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_cannon_base_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_cannon_base_loop),
 };
 
 const BehaviorScript bhvCannonBarrel[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DROP_TO_FLOOR(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_cannon_barrel_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_cannon_barrel_loop),
 };
 
 const BehaviorScript bhvCannonBaseUnused[] = {
@@ -732,9 +619,7 @@ const BehaviorScript bhvChuckya[] = {
     SET_INT(oNumLootCoins, 5),
     SET_INT(oIntangibleTimer, 0),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_chuckya_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_chuckya_loop),
 };
 
 const BehaviorScript bhvChuckyaAnchorMario[] = {
@@ -743,9 +628,7 @@ const BehaviorScript bhvChuckyaAnchorMario[] = {
     BILLBOARD(),
     SET_FLOAT(oParentRelativePosY, -60),
     SET_FLOAT(oParentRelativePosZ, 150),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_chuckya_anchor_mario_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_chuckya_anchor_mario_loop),
 };
 
 const BehaviorScript bhvRotatingPlatform[] = {
@@ -802,9 +685,7 @@ const BehaviorScript bhvKickableBoard[] = {
     SET_INTERACTION_VOLUME(67, 0, 1200),
     SET_FLOAT(oCollisionDistance, 1500),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_kickable_board_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_kickable_board_loop),
 };
 
 const BehaviorScript bhvTowerDoor[] = {
@@ -837,9 +718,7 @@ const BehaviorScript bhvWfRotatingWoodenPlatform[] = {
 const BehaviorScript bhvKoopaShellUnderwater[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_LONG(oFlags, (OBJ_FLAG_HOLDABLE | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE | OBJ_FLAG_SILHOUETTE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_koopa_shell_underwater_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_koopa_shell_underwater_loop),
 };
 
 const BehaviorScript bhvExitPodiumWarp[] = {
@@ -864,9 +743,7 @@ const BehaviorScript bhvFadingWarp[] = {
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_INT(oInteractType, INTERACT_WARP),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_fading_warp_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_fading_warp_loop),
 };
 
 const BehaviorScript bhvWarp[] = {
@@ -874,9 +751,7 @@ const BehaviorScript bhvWarp[] = {
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_INT(oInteractType, INTERACT_WARP),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_warp_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_warp_loop),
 };
 
 const BehaviorScript bhvWarpPipe[] = {
@@ -885,18 +760,14 @@ const BehaviorScript bhvWarpPipe[] = {
     LOAD_COLLISION_DATA(warp_pipe_collision),
     SET_FLOAT(oDrawingDistance, 16000),
     CALL_NATIVE(bhv_warp_pipe_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_warp_pipe_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_warp_pipe_loop),
 };
 
 const BehaviorScript bhvWhitePuffExplosion[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_white_puff_exploding_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_white_puff_exploding_loop),
 };
 
 const BehaviorScript bhvSpawnedStar[] = {
@@ -912,9 +783,7 @@ const BehaviorScript bhvSpawnedStarNoLevelExit[] = {
     // Spawned star - common:
     SET_HOME(),
     CALL_NATIVE(bhv_spawned_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_spawned_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_spawned_star_loop),
 };
 
 const BehaviorScript bhvMrIBlueCoin[] = {
@@ -927,9 +796,7 @@ const BehaviorScript bhvMrIBlueCoin[] = {
     CALL_NATIVE(bhv_coin_init),
     SET_INT(oDamageOrCoinValue, 5),
     SET_HITBOX(92, 14),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_coin_loop),
 };
 
 const BehaviorScript bhvCoinInsideBoo[] = {
@@ -939,27 +806,21 @@ const BehaviorScript bhvCoinInsideBoo[] = {
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_coin_inside_boo_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_coin_inside_boo_loop),
 };
 
 const BehaviorScript bhvCoinFormationSpawnedCoin[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_coin_formation_spawned_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_coin_formation_spawned_coin_loop),
 };
 
 const BehaviorScript bhvCoinFormation[] = {
     BEGIN(OBJ_LIST_SPAWNER),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_coin_formation_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_coin_formation_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_coin_formation_loop),
 };
 
 const BehaviorScript bhvOneCoin[] = {
@@ -972,18 +833,14 @@ const BehaviorScript bhvStarBit[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_star_bit_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_star_bit_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_star_bit_loop),
 };
 
 const BehaviorScript bhvShootingStar[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_shooting_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_shooting_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_shooting_star_loop),
 };
 
 const BehaviorScript bhvStarBitSparkle[] = {
@@ -991,9 +848,7 @@ const BehaviorScript bhvStarBitSparkle[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
     SET_INT(oAnimState, 9), // Blue-white frame of the SM64 sparkle.
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_star_bit_sparkle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_star_bit_sparkle_loop),
 };
 
 const BehaviorScript bhvCrystalCage[] = {
@@ -1005,9 +860,7 @@ const BehaviorScript bhvCrystalCage[] = {
                                          | INT_FAST_ATTACK_OR_SHELL | BREAK_FROM_TWIRL | BREAK_FROM_DIVE)),
     SET_INT(oIntangibleTimer, 0),
     CALL_NATIVE(bhv_crystal_cage_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_crystal_cage_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_crystal_cage_loop),
 };
 
 const BehaviorScript bhvGoodEggCrystalCage[] = {
@@ -1019,9 +872,7 @@ const BehaviorScript bhvGoodEggCrystalCage[] = {
 const BehaviorScript bhvCrystalChunk[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_crystal_chunk_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_crystal_chunk_loop),
 };
 
 const BehaviorScript bhvGalaxyCoinDrop[] = {
@@ -1032,9 +883,7 @@ const BehaviorScript bhvGalaxyCoinDrop[] = {
     SET_INT(oDamageOrCoinValue, 1),
     SET_INT(oIntangibleTimer, 15),
     CALL_NATIVE(bhv_galaxy_coin_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_galaxy_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_galaxy_coin_loop),
 };
 
 const BehaviorScript bhvYellowCoin[] = {
@@ -1043,9 +892,7 @@ const BehaviorScript bhvYellowCoin[] = {
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_yellow_coin_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_yellow_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_yellow_coin_loop),
 };
 
 const BehaviorScript bhvTemporaryYellowCoin[] = {
@@ -1053,9 +900,7 @@ const BehaviorScript bhvTemporaryYellowCoin[] = {
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_yellow_coin_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_temp_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_temp_coin_loop),
 };
 
 const BehaviorScript bhvSingleCoinGetsSpawned[] = {
@@ -1063,9 +908,7 @@ const BehaviorScript bhvSingleCoinGetsSpawned[] = {
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_coin_init),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_coin_loop),
 };
 
 const BehaviorScript bhvCoinSparkles[] = {
@@ -1137,9 +980,7 @@ const BehaviorScript bhvPunchTinyTriangle[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_punch_tiny_triangle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_punch_tiny_triangle_loop),
 };
 
 const BehaviorScript bhvTriangleParticleSpawner[] = {
@@ -1171,9 +1012,7 @@ const BehaviorScript bhvDoor[] = {
     SET_FLOAT(oCollisionDistance, 1000),
     SET_HOME(),
     CALL_NATIVE(bhv_door_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_door_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_door_loop),
 };
 
 const BehaviorScript bhvGrindel[] = {
@@ -1233,9 +1072,7 @@ const BehaviorScript bhvWfTumblingBridge[] = {
     BEGIN(OBJ_LIST_SPAWNER),
     OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tumbling_bridge_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tumbling_bridge_loop),
 };
 
 const BehaviorScript bhvBbhTumblingBridge[] = {
@@ -1243,9 +1080,7 @@ const BehaviorScript bhvBbhTumblingBridge[] = {
     OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
     SET_INT(oBehParams2ndByte, TUMBLING_BRIDGE_BP_BBH),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tumbling_bridge_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tumbling_bridge_loop),
 };
 
 const BehaviorScript bhvLllTumblingBridge[] = {
@@ -1253,9 +1088,7 @@ const BehaviorScript bhvLllTumblingBridge[] = {
     OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
     SET_INT(oBehParams2ndByte, TUMBLING_BRIDGE_BP_LLL),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tumbling_bridge_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tumbling_bridge_loop),
 };
 
 const BehaviorScript bhvFlame[] = {
@@ -1319,9 +1152,7 @@ const BehaviorScript bhvWaterMist[] = {
     SET_FLOAT(oForwardVel, 20),
     SET_FLOAT(oVelY, -8),
     ADD_FLOAT(oPosY, 62),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_mist_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_mist_loop),
 };
 
 const BehaviorScript bhvBreathParticleSpawner[] = {
@@ -1349,9 +1180,7 @@ const BehaviorScript bhvWaterMist2[] = {
     SET_HOME(),
     SET_INT(oFaceAnglePitch, 0xC000),
     SCALE(/*Unused*/ 0, /*Field*/ 2100),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_mist_2_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_mist_2_loop),
 };
 
 const BehaviorScript bhvMistCircParticleSpawner[] = {
@@ -1381,9 +1210,7 @@ const BehaviorScript bhvSnowParticleSpawner[] = {
 const BehaviorScript bhvWind[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_wind_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_wind_loop),
 };
 
 const BehaviorScript bhvEndToad[] = {
@@ -1391,9 +1218,7 @@ const BehaviorScript bhvEndToad[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_ANIMATIONS(oAnimations, toad_seg6_anims_0600FB58),
     ANIMATE(TOAD_ANIM_WEST_WAVE_THEN_TURN),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_end_toad_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_end_toad_loop),
 };
 
 const BehaviorScript bhvEndPeach[] = {
@@ -1401,9 +1226,7 @@ const BehaviorScript bhvEndPeach[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_ANIMATIONS(oAnimations, peach_seg5_anims_0501C41C),
     ANIMATE(PEACH_ANIM_0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_end_peach_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_end_peach_loop),
 };
 
 const BehaviorScript bhvUnusedParticleSpawn[] = {
@@ -1412,9 +1235,7 @@ const BehaviorScript bhvUnusedParticleSpawn[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     SET_INT(oIntangibleTimer, 0),
     SET_HITBOX(30, 15),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_unused_particle_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_unused_particle_spawn_loop),
 };
 
 const BehaviorScript bhvUkiki[] = {
@@ -1430,9 +1251,7 @@ const BehaviorScript bhvUkiki[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 200),
     SET_HOME(),
     CALL_NATIVE(bhv_ukiki_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_ukiki_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_ukiki_loop),
 };
 
 const BehaviorScript bhvUkikiCageChild[] = {
@@ -1448,9 +1267,7 @@ const BehaviorScript bhvUkikiCageStar[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_ukiki_cage_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_ukiki_cage_star_loop),
 };
 
 const BehaviorScript bhvUkikiCage[] = {
@@ -1462,9 +1279,7 @@ const BehaviorScript bhvUkikiCage[] = {
     SPAWN_CHILD(/*Model*/ MODEL_NONE, /*Behavior*/ bhvUkikiCageChild),
     SET_FLOAT(oCollisionDistance, 20000),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_ukiki_cage_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_ukiki_cage_loop),
 };
 
 const BehaviorScript bhvBitfsSinkingPlatforms[] = {
@@ -1534,9 +1349,7 @@ const BehaviorScript bhvCutOutObject[] = {
 };
 
 const BehaviorScript bhvBetaMovingFlamesSpawn[] = {
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_beta_moving_flames_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_beta_moving_flames_spawn_loop),
 };
 
 const BehaviorScript bhvBetaMovingFlames[] = {
@@ -1565,9 +1378,7 @@ const BehaviorScript bhvFlamethrower[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_flamethrower_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_flamethrower_loop),
 };
 
 const BehaviorScript bhvFlamethrowerFlame[] = {
@@ -1589,9 +1400,7 @@ const BehaviorScript bhvBouncingFireball[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DISABLE_RENDERING(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bouncing_fireball_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bouncing_fireball_spawner_loop),
 };
 
 const BehaviorScript bhvBouncingFireballFlame[] = {
@@ -1612,9 +1421,7 @@ const BehaviorScript bhvBowserShockWave[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_INT(oOpacity, 255),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_shock_wave_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_shock_wave_loop),
 };
 
 const BehaviorScript bhvFireParticleSpawner[] = {
@@ -1636,9 +1443,7 @@ const BehaviorScript bhvBlackSmokeMario[] = {
     SET_FLOAT(oGraphYOffset, 50),
 #ifdef BURN_SMOKE_FIX
     SET_INT(oOpacity, 255),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_black_smoke_mario_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_black_smoke_mario_loop),
 #else
     BEGIN_REPEAT(8),
         CALL_NATIVE(bhv_black_smoke_mario_loop),
@@ -1676,9 +1481,7 @@ const BehaviorScript bhvBetaFishSplashSpawner[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DISABLE_RENDERING(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_beta_fish_splash_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_beta_fish_splash_spawner_loop),
 };
 
 const BehaviorScript bhvSpindrift[] = {
@@ -1689,9 +1492,7 @@ const BehaviorScript bhvSpindrift[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 200),
     SET_HOME(),
     SET_INT(oInteractionSubtype, INT_SUBTYPE_TWIRL_BOUNCE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_spindrift_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_spindrift_loop),
 };
 
 const BehaviorScript bhvTowerPlatformGroup[] = {
@@ -1700,9 +1501,7 @@ const BehaviorScript bhvTowerPlatformGroup[] = {
     DISABLE_RENDERING(),
     ADD_FLOAT(oPosY, 300),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tower_platform_group_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tower_platform_group_loop),
 };
 
 const BehaviorScript bhvWfSlidingTowerPlatform[] = {
@@ -1747,17 +1546,13 @@ const BehaviorScript bhvTreeSnow[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, (OBJ_FLAG_MOVE_XZ_USING_FVEL | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tree_snow_or_leaf_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tree_snow_or_leaf_loop),
 };
 
 const BehaviorScript bhvTreeLeaf[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, (OBJ_FLAG_MOVE_XZ_USING_FVEL | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tree_snow_or_leaf_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tree_snow_or_leaf_loop),
 };
 
 const BehaviorScript bhvAnotherTiltingPlatform[] = {
@@ -1776,18 +1571,14 @@ const BehaviorScript bhvSquarishPathMoving[] = {
     OR_INT(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_COLLISION_DATA(bitdw_seg7_collision_moving_pyramid),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_squarish_path_moving_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_squarish_path_moving_loop),
 };
 
 const BehaviorScript bhvPiranhaPlantBubble[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_piranha_plant_bubble_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_piranha_plant_bubble_loop),
 };
 
 const BehaviorScript bhvPiranhaPlantWakingBubbles[] = {
@@ -1833,9 +1624,7 @@ const BehaviorScript bhvHiddenObject[] = {
     OR_INT(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_COLLISION_DATA(breakable_box_seg8_collision),
     SET_FLOAT(oCollisionDistance, 300),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_hidden_object_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_hidden_object_loop),
 };
 
 const BehaviorScript bhvBreakableBox[] = {
@@ -1875,26 +1664,20 @@ const BehaviorScript bhvHeaveHo[] = {
     SET_HITBOX(96, 45),
     SET_HOME(),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_heave_ho_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_heave_ho_loop),
 };
 
 const BehaviorScript bhvHeaveHoThrowMario[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_heave_ho_throw_mario_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_heave_ho_throw_mario_loop),
 };
 
 const BehaviorScript bhvCcmTouchedStarSpawn[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, (OBJ_FLAG_PERSISTENT_RESPAWN | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_ccm_touched_star_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_ccm_touched_star_spawn_loop),
 };
 
 const BehaviorScript bhvUnusedPoundablePlatform[] = {
@@ -1902,9 +1685,7 @@ const BehaviorScript bhvUnusedPoundablePlatform[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_COLLISION_DATA(sl_seg7_collision_pound_explodes),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_unused_poundable_platform),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_unused_poundable_platform),
 };
 
 const BehaviorScript bhvBetaTrampolineTop[] = {
@@ -1922,18 +1703,14 @@ const BehaviorScript bhvBetaTrampolineSpring[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_beta_trampoline_spring_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_beta_trampoline_spring_loop),
 };
 
 const BehaviorScript bhvJumpingBox[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_HOLDABLE | OBJ_FLAG_COMPUTE_DIST_TO_MARIO  | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 600),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_jumping_box_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_jumping_box_loop),
 };
 
 const BehaviorScript bhvBooCage[] = {
@@ -1941,9 +1718,7 @@ const BehaviorScript bhvBooCage[] = {
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_FLOAT(oGraphYOffset, 10),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_boo_cage_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_boo_cage_loop),
 };
 
 const BehaviorScript bhvStub[] = {
@@ -1969,9 +1744,7 @@ const BehaviorScript bhvBowserKey[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_key_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_key_loop),
 };
 
 const BehaviorScript bhvGrandStar[] = {
@@ -1981,9 +1754,7 @@ const BehaviorScript bhvGrandStar[] = {
     SET_INT(oInteractionSubtype, INT_SUBTYPE_GRAND_STAR),
     SET_HITBOX(130, 45),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_grand_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_grand_star_loop),
 };
 
 const BehaviorScript bhvBetaBooKey[] = {
@@ -1991,9 +1762,7 @@ const BehaviorScript bhvBetaBooKey[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(28, 30),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_beta_boo_key_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_beta_boo_key_loop),
 };
 
 const BehaviorScript bhvAlphaBooKey[] = {
@@ -2001,9 +1770,7 @@ const BehaviorScript bhvAlphaBooKey[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(28, 30),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_alpha_boo_key_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_alpha_boo_key_loop),
 };
 
 const BehaviorScript bhvBulletBill[] = {
@@ -2017,9 +1784,7 @@ const BehaviorScript bhvBulletBill[] = {
     SET_INT(oIntangibleTimer, 0),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ 0, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 0),
     CALL_NATIVE(bhv_bullet_bill_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bullet_bill_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bullet_bill_loop),
 };
 
 const BehaviorScript bhvWhitePuffSmoke[] = {
@@ -2040,9 +1805,7 @@ const BehaviorScript bhvBowserTailAnchor[] = {
     SET_HITBOX(72, 72),
     SET_INT(oIntangibleTimer, 0),
     DISABLE_RENDERING(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_tail_anchor_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_tail_anchor_loop),
 };
 
 const BehaviorScript bhvBowser[] = {
@@ -2061,9 +1824,7 @@ const BehaviorScript bhvBowser[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 0, /*Gravity*/ -400, /*Bounciness*/ -70, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     SET_HOME(),
     CALL_NATIVE(bhv_bowser_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_loop),
 };
 
 const BehaviorScript bhvBowserBodyAnchor[] = {
@@ -2075,18 +1836,14 @@ const BehaviorScript bhvBowserBodyAnchor[] = {
     DISABLE_RENDERING(),
     SET_INT(oDamageOrCoinValue, 2),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_body_anchor_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_body_anchor_loop),
 };
 
 const BehaviorScript bhvBowserFlameSpawn[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_MODEL(MODEL_NONE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_flame_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_flame_spawn_loop),
 };
 
 const BehaviorScript bhvTiltingBowserLavaPlatform[] = {
@@ -2146,9 +1903,7 @@ const BehaviorScript bhvBlueFlamesGroup[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_INTERACT_TYPE(INTERACT_FLAME),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_blue_flames_group_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_blue_flames_group_loop),
 };
 
 const BehaviorScript bhvFlameBouncing[] = {
@@ -2208,18 +1963,14 @@ const BehaviorScript bhvBlueFish[] = {
     SET_HOME(),
     LOAD_ANIMATIONS(oAnimations, blue_fish_seg3_anims_0301C2B0),
     ANIMATE(FISH_ANIM_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_blue_fish_movement_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_blue_fish_movement_loop),
 };
 
 const BehaviorScript bhvTankFishGroup[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tank_fish_group_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tank_fish_group_loop),
 };
 
 const BehaviorScript bhvCheckerboardElevatorGroup[] = {
@@ -2236,27 +1987,21 @@ const BehaviorScript bhvCheckerboardPlatformSub[] = {
     LOAD_COLLISION_DATA(checkerboard_platform_seg8_collision_platform),
     CALL_NATIVE(bhv_checkerboard_platform_init),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_checkerboard_platform_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_checkerboard_platform_loop),
 };
 
 const BehaviorScript bhvBowserKeyUnlockDoor[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     LOAD_ANIMATIONS(oAnimations, bowser_key_seg3_anims_list),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_key_unlock_door_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_key_unlock_door_loop),
 };
 
 const BehaviorScript bhvBowserKeyCourseExit[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     LOAD_ANIMATIONS(oAnimations, bowser_key_seg3_anims_list),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_key_course_exit_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_key_course_exit_loop),
 };
 
 const BehaviorScript bhvInvisibleObjectsUnderBridge[] = {
@@ -2294,9 +2039,7 @@ const BehaviorScript bhvMoatGrills[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_COLLISION_DATA(castle_grounds_seg7_collision_moat_grills),
     SET_FLOAT(oCollisionDistance, 30000),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_moat_grills_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_moat_grills_loop),
 #endif
 };
 
@@ -2312,9 +2055,7 @@ const BehaviorScript bhvClockHourHand[] = {
     // Clock hand - common:
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_rotating_clock_arm_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_rotating_clock_arm_loop),
 };
 
 const BehaviorScript bhvLllRotatingHexagonalPlatform[] = {
@@ -2361,9 +2102,7 @@ const BehaviorScript bhvLllRotatingBlockWithFireBars[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_COLLISION_DATA(lll_seg7_collision_rotating_fire_bars),
     SET_FLOAT(oCollisionDistance, 4000),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_lll_rotating_block_fire_bars_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_lll_rotating_block_fire_bars_loop),
 };
 
 const BehaviorScript bhvLllRotatingHexFlame[] = {
@@ -2394,9 +2133,7 @@ const BehaviorScript bhvLllFloatingWoodBridge[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_MODEL(MODEL_NONE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_lll_floating_wood_bridge_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_lll_floating_wood_bridge_loop),
 };
 
 const BehaviorScript bhvVolcanoFlames[] = {
@@ -2461,9 +2198,7 @@ const BehaviorScript bhvKoopaShell[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_LONG(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE | OBJ_FLAG_SILHOUETTE)), //! Silhouette doesn't show up in-game, due to combiner modes.
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_koopa_shell_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_koopa_shell_loop),
 };
 
 const BehaviorScript bhvKoopaShellFlame[] = {
@@ -2484,9 +2219,7 @@ const BehaviorScript bhvToxBox[] = {
     ADD_FLOAT(oPosY, 256),
     SET_FLOAT(oDrawingDistance, 8000),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tox_box_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tox_box_loop),
 };
 
 const BehaviorScript bhvPiranhaPlant[] = {
@@ -2503,9 +2236,7 @@ const BehaviorScript bhvPiranhaPlant[] = {
     SPAWN_CHILD(/*Model*/ MODEL_BUBBLE, /*Behavior*/ bhvPiranhaPlantBubble),
     SET_FLOAT(oDrawingDistance, 2000),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_piranha_plant_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_piranha_plant_loop),
 };
 
 const BehaviorScript bhvLllBowserPuzzlePiece[] = {
@@ -2524,9 +2255,7 @@ const BehaviorScript bhvLllBowserPuzzle[] = {
     BEGIN(OBJ_LIST_SPAWNER),
     DISABLE_RENDERING(),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_lll_bowser_puzzle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_lll_bowser_puzzle_loop),
 };
 
 const BehaviorScript bhvTuxiesMother[] = {
@@ -2539,9 +2268,7 @@ const BehaviorScript bhvTuxiesMother[] = {
     SET_INTERACT_TYPE(INTERACT_TEXT),
     SET_HITBOX(173, 142),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tuxies_mother_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tuxies_mother_loop),
 };
 
 const BehaviorScript bhvPenguinBaby[] = {
@@ -2566,9 +2293,7 @@ const BehaviorScript bhvSmallPenguin[] = {
     SET_INT(oIntangibleTimer, 0),
     SET_HITBOX(32, 18),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_small_penguin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_small_penguin_loop),
 };
 
 const BehaviorScript bhvManyBlueFishSpawner[] = {
@@ -2588,18 +2313,14 @@ const BehaviorScript bhvFishSpawner[] = {
     // Fish Spawner - common:
     DISABLE_RENDERING(),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_fish_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_fish_spawner_loop),
 };
 
 const BehaviorScript bhvFish[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_fish_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_fish_loop),
 };
 
 const BehaviorScript bhvWdwExpressElevator[] = {
@@ -2618,9 +2339,7 @@ const BehaviorScript bhvWdwExpressElevatorPlatform[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_COLLISION_DATA(wdw_seg7_collision_express_elevator_platform),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(load_object_collision_model),
-    END_LOOP(),
+    LOOP_NATIVE(load_object_collision_model),
 };
 
 const BehaviorScript bhvBubSpawner[] = {
@@ -2628,9 +2347,7 @@ const BehaviorScript bhvBubSpawner[] = {
     SET_INT(oCheepCheepSpawnerSpawnAmount, 1),
     DISABLE_RENDERING(),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bub_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bub_spawner_loop),
 };
 
 const BehaviorScript bhvBub[] = {
@@ -2643,9 +2360,7 @@ const BehaviorScript bhvBub[] = {
     SET_INT(oDamageOrCoinValue, 1),
     SET_HOME(),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bub_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bub_loop),
 };
 
 const BehaviorScript bhvExclamationBox[] = {
@@ -2658,9 +2373,7 @@ const BehaviorScript bhvExclamationBox[] = {
     SET_HITBOX(100, 100),
     SET_HOME(),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_exclamation_box_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_exclamation_box_loop),
 };
 
 const BehaviorScript bhvSoundSpawner[] = {
@@ -2676,9 +2389,7 @@ const BehaviorScript bhvRockSolid[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_COLLISION_DATA(jrb_seg7_collision_rock_solid),
-    BEGIN_LOOP(),
-        CALL_NATIVE(load_object_collision_model),
-    END_LOOP(),
+    LOOP_NATIVE(load_object_collision_model),
 };
 
 const BehaviorScript bhvBowserSubDoor[] = {
@@ -2709,9 +2420,7 @@ const BehaviorScript bhvSushiShark[] = {
     SET_HOME(),
     ANIMATE(SUSHI_ANIM_SWIM),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_sushi_shark_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_sushi_shark_loop),
 };
 
 const BehaviorScript bhvJrbSlidingBox[] = {
@@ -2729,9 +2438,7 @@ const BehaviorScript bhvShipPart3[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_ship_part_3_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_ship_part_3_loop),
 };
 
 const BehaviorScript bhvInSunkenShip3[] = {
@@ -2752,9 +2459,7 @@ const BehaviorScript bhvSunkenShipPart[] = {
     OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SCALE(/*Unused*/ 0, /*Field*/ 50),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_sunken_ship_part_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_sunken_ship_part_loop),
 };
 
 const BehaviorScript bhvSunkenShipSetRotation[] = {
@@ -2788,9 +2493,7 @@ const BehaviorScript bhvInSunkenShip2[] = {
     SET_FLOAT(oDrawingDistance, 4000),
     SET_FLOAT(oCollisionDistance, 4000),
     CALL(bhvSunkenShipSetRotation),
-    BEGIN_LOOP(),
-        CALL_NATIVE(load_object_collision_model),
-    END_LOOP(),
+    LOOP_NATIVE(load_object_collision_model),
 };
 
 const BehaviorScript bhvMistParticleSpawner[] = {
@@ -2808,9 +2511,7 @@ const BehaviorScript bhvWhitePuff1[] = {
     PARENT_BIT_CLEAR(oActiveParticleFlags, ACTIVE_PARTICLE_DUST),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_white_puff_1_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_white_puff_1_loop),
 };
 
 const BehaviorScript bhvWhitePuff2[] = {
@@ -2848,9 +2549,7 @@ const BehaviorScript bhvBlueCoinSwitch[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_COLLISION_DATA(blue_coin_switch_seg8_collision_08000E98),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_blue_coin_switch_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_blue_coin_switch_loop),
 };
 
 const BehaviorScript bhvHiddenBlueCoin[] = {
@@ -2860,9 +2559,7 @@ const BehaviorScript bhvHiddenBlueCoin[] = {
     SET_HITBOX(76, 14),
     SET_INT(oDamageOrCoinValue, 5),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_hidden_blue_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_hidden_blue_coin_loop),
 };
 
 const BehaviorScript bhvOpenableCageDoor[] = {
@@ -2877,9 +2574,7 @@ const BehaviorScript bhvOpenableCageDoor[] = {
 const BehaviorScript bhvOpenableGrill[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_openable_grill_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_openable_grill_loop),
 };
 
 const BehaviorScript bhvWaterLevelDiamond[] = {
@@ -2888,25 +2583,19 @@ const BehaviorScript bhvWaterLevelDiamond[] = {
     SET_HITBOX(54, 10),
     SET_FLOAT(oCollisionDistance, 200),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_level_diamond_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_level_diamond_loop),
 };
 
 const BehaviorScript bhvInitializeChangingWaterLevel[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_init_changing_water_level_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_init_changing_water_level_loop),
 };
 
 const BehaviorScript bhvTweesterSandParticle[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, (OBJ_FLAG_MOVE_XZ_USING_FVEL | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tweester_sand_particle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tweester_sand_particle_loop),
 };
 
 const BehaviorScript bhvTweester[] = {
@@ -2915,17 +2604,13 @@ const BehaviorScript bhvTweester[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 200),
     DROP_TO_FLOOR(),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_tweester_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_tweester_loop),
 };
 
 const BehaviorScript bhvMerryGoRoundBooManager[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_merry_go_round_boo_manager_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_merry_go_round_boo_manager_loop),
 };
 
 const BehaviorScript bhvAnimatedTexture[] = {
@@ -2947,9 +2632,7 @@ const BehaviorScript bhvBooInCastle[] = {
     SET_FLOAT(oGraphYOffset, 60),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ 0, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_boo_in_castle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_boo_in_castle_loop),
 };
 
 const BehaviorScript bhvBooWithCage[] = {
@@ -2963,9 +2646,7 @@ const BehaviorScript bhvBooWithCage[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ 0, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     CALL_NATIVE(bhv_boo_with_cage_init),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_boo_with_cage_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_boo_with_cage_loop),
 };
 
 const BehaviorScript bhvBalconyBigBoo[] = {
@@ -2991,9 +2672,7 @@ const BehaviorScript bhvGhostHuntBigBoo[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ 0, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_boo_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_big_boo_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_big_boo_loop),
 };
 
 const BehaviorScript bhvCourtyardBooTriplet[] = {
@@ -3029,9 +2708,7 @@ const BehaviorScript bhvGhostHuntBoo[] = {
     SPAWN_CHILD(/*Model*/ MODEL_YELLOW_COIN, /*Behavior*/ bhvCoinInsideBoo),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ 0, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     CALL_NATIVE(bhv_boo_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_boo_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_boo_loop),
 };
 
 const BehaviorScript bhvHiddenStaircaseStep[] = {
@@ -3041,9 +2718,7 @@ const BehaviorScript bhvHiddenStaircaseStep[] = {
     SET_INT(oRoom, 1),
     SET_FLOAT(oCollisionDistance, 1000),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(load_object_collision_model),
-    END_LOOP(),
+    LOOP_NATIVE(load_object_collision_model),
 };
 
 const BehaviorScript bhvBooStaircase[] = {
@@ -3112,9 +2787,7 @@ const BehaviorScript bhvMerryGoRound[] = {
 const BehaviorScript bhvPlaysMusicTrackWhenTouched[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_play_music_track_when_touched_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_play_music_track_when_touched_loop),
 };
 
 const BehaviorScript bhvBetaBowserAnchor[] = {
@@ -3167,9 +2840,7 @@ const BehaviorScript bhvPlantHintSparkle[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
     SET_INT(oAnimState, 10), // Centered yellow sparkle.
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_plant_hint_sparkle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_plant_hint_sparkle_loop),
 };
 
 const BehaviorScript bhvGoodEggDeadTree[] = {
@@ -3184,9 +2855,7 @@ const BehaviorScript bhvCastleFloorTrap[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     DISABLE_RENDERING(),
     CALL_NATIVE(bhv_castle_floor_trap_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_castle_floor_trap_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_castle_floor_trap_loop),
 };
 
 const BehaviorScript bhvFloorTrapInCastle[] = {
@@ -3206,9 +2875,7 @@ const BehaviorScript bhvTree[] = {
     SET_INT(oInteractType, INTERACT_POLE),
     SET_INTERACTION_VOLUME(47, 0, 500),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pole_base_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pole_base_loop),
 };
 
 const BehaviorScript bhvSparkle[] = {
@@ -3225,9 +2892,7 @@ const BehaviorScript bhvSparkle[] = {
 const BehaviorScript bhvSparkleSpawn[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_sparkle_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_sparkle_spawn_loop),
 };
 
 const BehaviorScript bhvSparkleParticleSpawner[] = {
@@ -3258,17 +2923,13 @@ const BehaviorScript bhvScuttlebug[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 80, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 200),
     SET_HOME(),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_scuttlebug_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_scuttlebug_loop),
 };
 
 const BehaviorScript bhvScuttlebugSpawn[] = {
     BEGIN(OBJ_LIST_SPAWNER),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_scuttlebug_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_scuttlebug_spawn_loop),
 };
 
 const BehaviorScript bhvWhompKingBoss[] = {
@@ -3288,9 +2949,7 @@ const BehaviorScript bhvSmallWhomp[] = {
     ANIMATE(WHOMP_ANIM_WALK),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 0, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 200),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_whomp_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_whomp_loop),
 };
 
 // The large splash Mario makes when he jumps into a pool of water.
@@ -3318,9 +2977,7 @@ const BehaviorScript bhvWaterDroplet[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_MOVE_XZ_USING_FVEL | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_droplet_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_droplet_loop),
 };
 
 // Small splashes that are seen when a water droplet lands back into the water.
@@ -3432,9 +3089,7 @@ const BehaviorScript bhvTinyStrongWindParticle[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_strong_wind_particle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_strong_wind_particle_loop),
 };
 
 // Strong wind particles generated by the Snowman and Fwoosh that blow Mario back and knock his cap off.
@@ -3442,9 +3097,7 @@ const BehaviorScript bhvStrongWindParticle[] = {
     BEGIN(OBJ_LIST_POLELIKE),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_strong_wind_particle_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_strong_wind_particle_loop),
 };
 
 // The handler for the strong wind blown by the Snowman in SL. Triggers dialog and then aims towards Mario.
@@ -3452,9 +3105,7 @@ const BehaviorScript bhvSLSnowmanWind[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_sl_snowman_wind_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_sl_snowman_wind_loop),
 };
 
 // The penguin that walks erratically along the ice bridge in front of the Snowman in SL.
@@ -3510,18 +3161,14 @@ const BehaviorScript bhvToadMessage[] = {
     SET_INT(oIntangibleTimer, 0),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_toad_message_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_toad_message_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_toad_message_loop),
 };
 
 const BehaviorScript bhvUnlockDoorStar[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_unlock_door_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_unlock_door_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_unlock_door_star_loop),
 };
 
 const BehaviorScript bhvInstantActiveWarp[] = {
@@ -3630,18 +3277,14 @@ const BehaviorScript bhvActSelectorStarType[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_act_selector_star_type_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_act_selector_star_type_loop),
 };
 
 const BehaviorScript bhvActSelector[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_act_selector_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_act_selector_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_act_selector_loop),
 };
 
 const BehaviorScript bhvMovingYellowCoin[] = {
@@ -3652,9 +3295,7 @@ const BehaviorScript bhvMovingYellowCoin[] = {
     SET_INT(oIntangibleTimer, 0),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -300, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 150),
     SET_INT(oDamageOrCoinValue, 1),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_moving_yellow_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_moving_yellow_coin_loop),
 };
 
 const BehaviorScript bhvMovingBlueCoin[] = {
@@ -3665,9 +3306,7 @@ const BehaviorScript bhvMovingBlueCoin[] = {
     SET_HITBOX(76, 14),
     SET_INTERACT_TYPE(INTERACT_COIN),
     SET_INT(oDamageOrCoinValue, 5),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_moving_blue_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_moving_blue_coin_loop),
 };
 
 const BehaviorScript bhvBlueCoinSliding[] = {
@@ -3678,9 +3317,7 @@ const BehaviorScript bhvBlueCoinSliding[] = {
     SET_HITBOX(76, 14),
     SET_INTERACT_TYPE(INTERACT_COIN),
     SET_INT(oDamageOrCoinValue, 5),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_blue_coin_sliding_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_blue_coin_sliding_loop),
 };
 
 const BehaviorScript bhvBlueCoinJumping[] = {
@@ -3691,9 +3328,7 @@ const BehaviorScript bhvBlueCoinJumping[] = {
     SET_HITBOX(76, 14),
     SET_INTERACT_TYPE(INTERACT_COIN),
     SET_INT(oDamageOrCoinValue, 5),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_blue_coin_jumping_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_blue_coin_jumping_loop),
 };
 
 const BehaviorScript bhvSeaweed[] = {
@@ -3725,9 +3360,7 @@ const BehaviorScript bhvBobomb[] = {
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 65, /*Gravity*/ -250, /*Bounciness*/ -50, /*Drag strength*/ 250, /*Buoyancy*/ 175),
     SET_INT(oInteractionSubtype, INT_SUBTYPE_KICKABLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bobomb_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bobomb_loop),
 };
 
 const BehaviorScript bhvBobombFuseSmoke[] = {
@@ -3784,17 +3417,13 @@ const BehaviorScript bhvWhirlpool[] = {
     BEGIN(OBJ_LIST_POLELIKE),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_whirlpool_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_whirlpool_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_whirlpool_loop),
 };
 
 const BehaviorScript bhvJetStream[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_jet_stream_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_jet_stream_loop),
 };
 
 const BehaviorScript bhvMessagePanel[] = {
@@ -3836,9 +3465,7 @@ const BehaviorScript bhvHomingAmp[] = {
     SET_INT(oIntangibleTimer, 0),
     SET_FLOAT(oWallHitboxRadius, 40),
     CALL_NATIVE(bhv_homing_amp_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_homing_amp_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_homing_amp_loop),
 };
 
 const BehaviorScript bhvCirclingAmp[] = {
@@ -3849,9 +3476,7 @@ const BehaviorScript bhvCirclingAmp[] = {
     SET_FLOAT(oGraphYOffset, 40),
     SET_INT(oIntangibleTimer, 0),
     CALL_NATIVE(bhv_circling_amp_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_circling_amp_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_circling_amp_loop),
 };
 
 const BehaviorScript bhvButterfly[] = {
@@ -3861,9 +3486,7 @@ const BehaviorScript bhvButterfly[] = {
     SET_FLOAT(oDrawingDistance, 5000),
     SET_HOME(),
     CALL_NATIVE(bhv_butterfly_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_butterfly_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_butterfly_loop),
 };
 
 const BehaviorScript bhvHoot[] = {
@@ -3873,9 +3496,7 @@ const BehaviorScript bhvHoot[] = {
     SET_INT(oInteractType, INTERACT_HOOT),
     SET_HITBOX(55, 34),
     CALL_NATIVE(bhv_hoot_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_hoot_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_hoot_loop),
 };
 
 const BehaviorScript bhvBetaHoldableObject[] = {
@@ -3972,9 +3593,7 @@ const BehaviorScript bhvBobombExplosionBubble3600[] = {
 const BehaviorScript bhvRespawner[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_respawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_respawner_loop),
 };
 
 const BehaviorScript bhvSmallBully[] = {
@@ -4013,9 +3632,7 @@ const BehaviorScript bhvBigBullyWithMinions[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 115, /*Gravity*/ -500, /*Bounciness*/ -50, /*Drag strength*/ 200, /*Buoyancy*/ 350),
     CALL_NATIVE(bhv_big_bully_init),
     CALL_NATIVE(bhv_big_bully_with_minions_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_big_bully_with_minions_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_big_bully_with_minions_loop),
 };
 
 const BehaviorScript bhvSmallChillBully[] = {
@@ -4051,9 +3668,7 @@ const BehaviorScript bhvBigChillBully[] = {
 const BehaviorScript bhvJetStreamRingSpawner[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     HIDE(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_jet_stream_ring_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_jet_stream_ring_spawner_loop),
 };
 
 const BehaviorScript bhvJetStreamWaterRing[] = {
@@ -4110,9 +3725,7 @@ const BehaviorScript bhvBowserBombExplosion[] = {
     BILLBOARD(),
     SET_FLOAT(oGraphYOffset, -288),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_bomb_explosion_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_bomb_explosion_loop),
 };
 
 const BehaviorScript bhvBowserBombSmoke[] = {
@@ -4122,18 +3735,14 @@ const BehaviorScript bhvBowserBombSmoke[] = {
     SET_FLOAT(oGraphYOffset, -288),
     SET_INT(oOpacity, 255),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_bomb_smoke_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_bomb_smoke_loop),
 };
 
 const BehaviorScript bhvCelebrationStar[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_celebration_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_celebration_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_celebration_star_loop),
 };
 
 const BehaviorScript bhvCelebrationStarSparkle[] = {
@@ -4153,17 +3762,13 @@ const BehaviorScript bhvStarKeyCollectionPuffSpawner[] = {
     BILLBOARD(),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oAnimState, OBJ_ANIM_STATE_INIT_ANIM),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_star_key_collection_puff_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_star_key_collection_puff_spawner_loop),
 };
 
 const BehaviorScript bhvLllDrawbridgeSpawner[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     HIDE(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_lll_drawbridge_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_lll_drawbridge_spawner_loop),
 };
 
 const BehaviorScript bhvLllDrawbridge[] = {
@@ -4219,9 +3824,7 @@ const BehaviorScript bhvMoneybag[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 120, /*Gravity*/ -300, /*Bounciness*/ -50, /*Drag strength*/ 200, /*Buoyancy*/ 0),
     ANIMATE(0),
     SET_INT(oOpacity, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_moneybag_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_moneybag_loop),
 };
 
 const BehaviorScript bhvMoneybagHidden[] = {
@@ -4243,9 +3846,7 @@ const BehaviorScript bhvPitBowlingBall[] = {
     BILLBOARD(),
     SET_FLOAT(oGraphYOffset, 130),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -1200, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bob_pit_bowling_ball_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bob_pit_bowling_ball_loop),
 };
 
 const BehaviorScript bhvFreeBowlingBall[] = {
@@ -4255,9 +3856,7 @@ const BehaviorScript bhvFreeBowlingBall[] = {
     SET_FLOAT(oGraphYOffset, 130),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -550, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 0),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_free_bowling_ball_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_free_bowling_ball_loop),
 };
 
 const BehaviorScript bhvBowlingBall[] = {
@@ -4266,9 +3865,7 @@ const BehaviorScript bhvBowlingBall[] = {
     BILLBOARD(),
     SET_FLOAT(oGraphYOffset, 130),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ -550, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowling_ball_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowling_ball_loop),
 };
 
 const BehaviorScript bhvTtmBowlingBallSpawner[] = {
@@ -4276,9 +3873,7 @@ const BehaviorScript bhvTtmBowlingBallSpawner[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oBBallSpawnerPeriodMinus1, 63),
     CALL_NATIVE(bhv_generic_bowling_ball_spawner_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_generic_bowling_ball_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_generic_bowling_ball_spawner_loop),
 };
 
 const BehaviorScript bhvBobBowlingBallSpawner[] = {
@@ -4286,26 +3881,20 @@ const BehaviorScript bhvBobBowlingBallSpawner[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oBBallSpawnerPeriodMinus1, 127),
     CALL_NATIVE(bhv_generic_bowling_ball_spawner_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_generic_bowling_ball_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_generic_bowling_ball_spawner_loop),
 };
 
 const BehaviorScript bhvThiBowlingBallSpawner[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_thi_bowling_ball_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_thi_bowling_ball_spawner_loop),
 };
 
 const BehaviorScript bhvRrCruiserWing[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_rr_cruiser_wing_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_rr_cruiser_wing_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_rr_cruiser_wing_loop),
 };
 
 const BehaviorScript bhvSpindel[] = {
@@ -4348,9 +3937,7 @@ const BehaviorScript bhvPyramidElevatorTrajectoryMarkerBall[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pyramid_elevator_trajectory_marker_ball_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pyramid_elevator_trajectory_marker_ball_loop),
 };
 
 const BehaviorScript bhvPyramidTop[] = {
@@ -4371,9 +3958,7 @@ const BehaviorScript bhvPyramidTopFragment[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_pyramid_top_fragment_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pyramid_top_fragment_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pyramid_top_fragment_loop),
 };
 
 const BehaviorScript bhvPyramidPillarTouchDetector[] = {
@@ -4381,23 +3966,17 @@ const BehaviorScript bhvPyramidPillarTouchDetector[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(35, 20),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pyramid_pillar_touch_detector_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pyramid_pillar_touch_detector_loop),
 };
 
 const BehaviorScript bhvWaterfallSoundLoop[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_waterfall_sound_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_waterfall_sound_loop),
 };
 
 const BehaviorScript bhvVolcanoSoundLoop[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_volcano_sound_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_volcano_sound_loop),
 };
 
 const BehaviorScript bhvCastleFlagWaving[] = {
@@ -4412,9 +3991,7 @@ const BehaviorScript bhvCastleFlagWaving[] = {
 
 const BehaviorScript bhvBirdsSoundLoop[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_birds_sound_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_birds_sound_loop),
 };
 
 const BehaviorScript bhvAmbientSounds[] = {
@@ -4426,9 +4003,7 @@ const BehaviorScript bhvAmbientSounds[] = {
 
 const BehaviorScript bhvSandSoundLoop[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_sand_sound_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_sand_sound_loop),
 };
 
 const BehaviorScript bhvHiddenAt120Stars[] = {
@@ -4440,9 +4015,7 @@ const BehaviorScript bhvHiddenAt120Stars[] = {
     LOAD_COLLISION_DATA(castle_grounds_seg7_collision_cannon_grill),
     SET_FLOAT(oCollisionDistance, 4000),
     CALL_NATIVE(bhv_castle_cannon_grate_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(load_object_collision_model),
-    END_LOOP(),
+    LOOP_NATIVE(load_object_collision_model),
 #endif
 };
 
@@ -4453,9 +4026,7 @@ const BehaviorScript bhvSnowmansBottom[] = {
     SET_INT(oIntangibleTimer, 0),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 84, /*Gravity*/ -1000, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 0),
     CALL_NATIVE(bhv_snowmans_bottom_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_snowmans_bottom_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_snowmans_bottom_loop),
 };
 
 const BehaviorScript bhvSnowmansHead[] = {
@@ -4465,17 +4036,13 @@ const BehaviorScript bhvSnowmansHead[] = {
     SET_FLOAT(oGraphYOffset, 110),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 50, /*Gravity*/ -500, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 0),
     CALL_NATIVE(bhv_snowmans_head_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_snowmans_head_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_snowmans_head_loop),
 };
 
 const BehaviorScript bhvSnowmansBodyCheckpoint[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_snowmans_body_checkpoint_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_snowmans_body_checkpoint_loop),
 };
 
 const BehaviorScript bhvBigSnowmanWhole[] = {
@@ -4504,9 +4071,7 @@ const BehaviorScript bhvBigBoulder[] = {
 const BehaviorScript bhvBigBoulderGenerator[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_big_boulder_generator_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_big_boulder_generator_loop),
 };
 
 const BehaviorScript bhvWingCap[] = {
@@ -4514,9 +4079,7 @@ const BehaviorScript bhvWingCap[] = {
     OR_LONG(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE | OBJ_FLAG_SILHOUETTE)),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 80, /*Gravity*/ -120, /*Bounciness*/ -50, /*Drag strength*/ 50, /*Buoyancy*/ 132),
     SET_INT(oOpacity, 255),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_powerup_cap_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_powerup_cap_loop),
 };
 
 const BehaviorScript bhvMetalCap[] = {
@@ -4524,9 +4087,7 @@ const BehaviorScript bhvMetalCap[] = {
     OR_LONG(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE | OBJ_FLAG_SILHOUETTE)),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 80, /*Gravity*/ -240, /*Bounciness*/ -50, /*Drag strength*/ 200, /*Buoyancy*/ 120),
     SET_INT(oOpacity, 255),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_powerup_cap_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_powerup_cap_loop),
 };
 
 const BehaviorScript bhvNormalCap[] = {
@@ -4545,9 +4106,7 @@ const BehaviorScript bhvVanishCap[] = {
     OR_LONG(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE | OBJ_FLAG_SILHOUETTE)),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 80, /*Gravity*/ -120, /*Bounciness*/ -50, /*Drag strength*/ 50, /*Buoyancy*/ 132),
     SET_INT(oOpacity, 150),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_powerup_cap_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_powerup_cap_loop),
 };
 
 const BehaviorScript bhvStar[] = {
@@ -4555,9 +4114,7 @@ const BehaviorScript bhvStar[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_collect_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_collect_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_collect_star_loop),
 };
 
 const BehaviorScript bhvStarSpawnCoordinates[] = {
@@ -4565,18 +4122,14 @@ const BehaviorScript bhvStarSpawnCoordinates[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_collect_star_init),
     CALL_NATIVE(bhv_star_spawn_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_star_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_star_spawn_loop),
 };
 
 const BehaviorScript bhvHiddenRedCoinStar[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, (OBJ_FLAG_PERSISTENT_RESPAWN | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_hidden_red_coin_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_hidden_red_coin_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_hidden_red_coin_star_loop),
 };
 
 const BehaviorScript bhvRedCoin[] = {
@@ -4585,27 +4138,21 @@ const BehaviorScript bhvRedCoin[] = {
     SET_INT(oIntangibleTimer, 0),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_red_coin_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_red_coin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_red_coin_loop),
 };
 
 const BehaviorScript bhvBowserCourseRedCoinStar[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, (OBJ_FLAG_PERSISTENT_RESPAWN | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_bowser_course_red_coin_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bowser_course_red_coin_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bowser_course_red_coin_star_loop),
 };
 
 const BehaviorScript bhvHiddenStar[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, (OBJ_FLAG_PERSISTENT_RESPAWN | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_hidden_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_hidden_star_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_hidden_star_loop),
 };
 
 const BehaviorScript bhvHiddenStarTrigger[] = {
@@ -4613,9 +4160,7 @@ const BehaviorScript bhvHiddenStarTrigger[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(75, 42),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_hidden_star_trigger_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_hidden_star_trigger_loop),
 };
 
 const BehaviorScript bhvTtmRollingLog[] = {
@@ -4662,9 +4207,7 @@ const BehaviorScript bhv1upWalking[] = {
     SET_HITBOX(23, 14),
     SET_FLOAT(oGraphYOffset, 30),
     CALL_NATIVE(bhv_1up_common_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_1up_walking_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_1up_walking_loop),
 };
 
 const BehaviorScript bhv1upRunningAway[] = {
@@ -4674,9 +4217,7 @@ const BehaviorScript bhv1upRunningAway[] = {
     SET_HITBOX(23, 14),
     SET_FLOAT(oGraphYOffset, 30),
     CALL_NATIVE(bhv_1up_common_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_1up_running_away_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_1up_running_away_loop),
 };
 
 const BehaviorScript bhv1upSliding[] = {
@@ -4736,9 +4277,7 @@ const BehaviorScript bhvHidden1upTrigger[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(75, 42),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_1up_hidden_trigger_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_1up_hidden_trigger_loop),
 };
 
 const BehaviorScript bhvHidden1upInPole[] = {
@@ -4759,17 +4298,13 @@ const BehaviorScript bhvHidden1upInPoleTrigger[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HITBOX(75, 42),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_1up_hidden_in_pole_trigger_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_1up_hidden_in_pole_trigger_loop),
 };
 
 const BehaviorScript bhvHidden1upInPoleSpawner[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_1up_hidden_in_pole_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_1up_hidden_in_pole_spawner_loop),
 };
 
 const BehaviorScript bhvControllablePlatform[] = {
@@ -4820,9 +4355,7 @@ const BehaviorScript bhvSlidingSnowMound[] = {
 
 const BehaviorScript bhvSnowMoundSpawn[] = {
     BEGIN(OBJ_LIST_DEFAULT),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_snow_mound_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_snow_mound_spawn_loop),
 };
 
 const BehaviorScript bhvWdwSquareFloatingPlatform[] = {
@@ -4877,9 +4410,7 @@ const BehaviorScript bhvOrangeNumber[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     BILLBOARD(),
     CALL_NATIVE(bhv_orange_number_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_orange_number_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_orange_number_loop),
 };
 
 const BehaviorScript bhvMantaRay[] = {
@@ -4899,27 +4430,21 @@ const BehaviorScript bhvFallingPillar[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 50, /*Gravity*/ -50, /*Bounciness*/ 0, /*Drag strength*/ 250, /*Buoyancy*/ 35),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_falling_pillar_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_falling_pillar_loop),
 };
 
 const BehaviorScript bhvFallingPillarHitbox[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_falling_pillar_hitbox_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_falling_pillar_hitbox_loop),
 };
 
 const BehaviorScript bhvPillarBase[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_COLLISION_DATA(jrb_seg7_collision_pillar_base),
-    BEGIN_LOOP(),
-        CALL_NATIVE(load_object_collision_model),
-    END_LOOP(),
+    LOOP_NATIVE(load_object_collision_model),
 };
 
 const BehaviorScript bhvJrbFloatingBox[] = {
@@ -4938,9 +4463,7 @@ const BehaviorScript bhvDecorativePendulum[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_decorative_pendulum_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_decorative_pendulum_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_decorative_pendulum_loop),
 };
 
 const BehaviorScript bhvTreasureChestsShip[] = {
@@ -4948,9 +4471,7 @@ const BehaviorScript bhvTreasureChestsShip[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     DROP_TO_FLOOR(),
     CALL_NATIVE(bhv_treasure_chest_ship_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_treasure_chest_ship_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_treasure_chest_ship_loop),
 };
 
 const BehaviorScript bhvTreasureChestsJrb[] = {
@@ -4958,9 +4479,7 @@ const BehaviorScript bhvTreasureChestsJrb[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     DROP_TO_FLOOR(),
     CALL_NATIVE(bhv_treasure_chest_jrb_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_treasure_chest_jrb_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_treasure_chest_jrb_loop),
 };
 
 const BehaviorScript bhvTreasureChests[] = {
@@ -4968,9 +4487,7 @@ const BehaviorScript bhvTreasureChests[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     DROP_TO_FLOOR(),
     CALL_NATIVE(bhv_treasure_chest_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_treasure_chest_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_treasure_chest_loop),
 };
 
 const BehaviorScript bhvTreasureChestBottom[] = {
@@ -4979,18 +4496,14 @@ const BehaviorScript bhvTreasureChestBottom[] = {
     DROP_TO_FLOOR(),
     CALL_NATIVE(bhv_treasure_chest_bottom_init),
     SET_INT(oIntangibleTimer, -1),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_treasure_chest_bottom_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_treasure_chest_bottom_loop),
 };
 
 const BehaviorScript bhvTreasureChestTop[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_treasure_chest_top_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_treasure_chest_top_loop),
 };
 
 const BehaviorScript bhvMips[] = {
@@ -5003,9 +4516,7 @@ const BehaviorScript bhvMips[] = {
     SET_INT(oIntangibleTimer, 0),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 50, /*Gravity*/ -1500, /*Bounciness*/ 0, /*Drag strength*/ 250, /*Buoyancy*/ 1200),
     CALL_NATIVE(bhv_mips_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_mips_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_mips_loop),
 };
 
 const BehaviorScript bhvYoshi[] = {
@@ -5036,9 +4547,7 @@ const BehaviorScript bhvKoopa[] = {
     SCALE(/*Unused*/ 0, /*Field*/ 150),
     SET_FLOAT(oKoopaAgility, 1),
     CALL_NATIVE(bhv_koopa_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_koopa_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_koopa_update),
 };
 
 const BehaviorScript bhvKoopaRaceEndpoint[] = {
@@ -5046,9 +4555,7 @@ const BehaviorScript bhvKoopaRaceEndpoint[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DROP_TO_FLOOR(),
     SPAWN_CHILD_WITH_PARAM(/*Bhv param*/ 0, /*Model*/ MODEL_KOOPA_FLAG, /*Behavior*/ bhvKoopaFlag),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_koopa_race_endpoint_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_koopa_race_endpoint_update),
 };
 
 const BehaviorScript bhvKoopaFlag[] = {
@@ -5060,9 +4567,7 @@ const BehaviorScript bhvKoopaFlag[] = {
     DROP_TO_FLOOR(),
     LOAD_ANIMATIONS(oAnimations, koopa_flag_seg6_anims_06001028),
     ANIMATE(KOOPA_FLAG_ANIM_WAVE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pole_base_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pole_base_loop),
 };
 
 const BehaviorScript bhvPokey[] = {
@@ -5071,9 +4576,7 @@ const BehaviorScript bhvPokey[] = {
     DROP_TO_FLOOR(),
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 60, /*Gravity*/ -400, /*Bounciness*/ 0, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pokey_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pokey_update),
 };
 
 const BehaviorScript bhvPokeyBodyPart[] = {
@@ -5081,9 +4584,7 @@ const BehaviorScript bhvPokeyBodyPart[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 60, /*Gravity*/ -400, /*Bounciness*/ 0, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     BILLBOARD(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_pokey_body_part_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_pokey_body_part_update),
 };
 
 const BehaviorScript bhvSwoop[] = {
@@ -5094,9 +4595,7 @@ const BehaviorScript bhvSwoop[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 50, /*Gravity*/ 0, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 0),
     CALL_NATIVE(bhv_init_room),
     SCALE(/*Unused*/ 0, /*Field*/ 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_swoop_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_swoop_update),
 };
 
 const BehaviorScript bhvFlyGuy[] = {
@@ -5110,9 +4609,7 @@ const BehaviorScript bhvFlyGuy[] = {
     SET_INT(oInteractionSubtype, INT_SUBTYPE_TWIRL_BOUNCE),
     SET_FLOAT(oGraphYOffset, 30),
     SCALE(/*Unused*/ 0, /*Field*/ 150),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_fly_guy_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_fly_guy_update),
 };
 
 const BehaviorScript bhvGoomba[] = {
@@ -5123,9 +4620,7 @@ const BehaviorScript bhvGoomba[] = {
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 40, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 0),
     CALL_NATIVE(bhv_goomba_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_goomba_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_goomba_update),
 };
 
 const BehaviorScript bhvSlingStar[] = {
@@ -5133,9 +4628,7 @@ const BehaviorScript bhvSlingStar[] = {
     OR_INT(oFlags, OBJ_FLAG_IGNORE_LIGHT_ZONES | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_ANIMATIONS(oAnimations, sling_star_anims),
     CALL_NATIVE(bhv_sling_star_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_sling_star_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_sling_star_update),
 };
 
 const BehaviorScript bhvLuma[] = {
@@ -5149,9 +4642,7 @@ const BehaviorScript bhvLuma[] = {
     SET_HITBOX(350 - MARIO_BODY_RADIUS, 0),
     SET_INT(oIntangibleTimer, 0),
     SET_PTR(oMarioOverlap, luma_mario_overlap),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_luma_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_luma_update),
 };
 
 const BehaviorScript bhvOctoomba[] = {
@@ -5169,9 +4660,7 @@ const BehaviorScript bhvOctoomba[] = {
     SET_INT(oNumLootCoins, 1),
     SET_INT(oIntangibleTimer, 0),
     CALL_NATIVE(bhv_octoomba_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_octoomba_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_octoomba_update),
 };
 
 const BehaviorScript bhvOctoombaHeadbutt[] = {
@@ -5182,18 +4671,14 @@ const BehaviorScript bhvOctoombaHeadbutt[] = {
     SET_HITBOX(80, 0),
     SET_INT(oDamageOrCoinValue, 1),
     SET_INT(oIntangibleTimer, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_octoomba_headbutt_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_octoomba_headbutt_update),
 };
 
 const BehaviorScript bhvGoombaTripletSpawner[] = {
     BEGIN(OBJ_LIST_PUSHABLE),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DROP_TO_FLOOR(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_goomba_triplet_spawner_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_goomba_triplet_spawner_update),
 };
 
 #ifdef FLOOMBAS
@@ -5216,9 +4701,7 @@ const BehaviorScript bhvFloombaStartup[] = {
     SET_FLOAT(oDrawingDistance, 30000),
     SET_INT(oIntangibleTimer, -1),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 0, /*Gravity*/ 0, /*Bounciness*/ 0, /*Drag strength*/ 1000, /*Buoyancy*/ 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_goomba_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_goomba_update),
 };
 #endif
 
@@ -5241,9 +4724,7 @@ const BehaviorScript bhvChainChomp[] = {
     SET_FLOAT(oGraphYOffset, 240),
     SCALE(/*Unused*/ 0, /*Field*/ 200),
     SPAWN_CHILD_WITH_PARAM(/*Bhv param*/ 0, /*Model*/ MODEL_WOODEN_POST, /*Behavior*/ bhvWoodenPost),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_chain_chomp_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_chain_chomp_update),
 };
 
 const BehaviorScript bhvChainChompChainPart[] = {
@@ -5253,9 +4734,7 @@ const BehaviorScript bhvChainChompChainPart[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 0, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     SET_FLOAT(oGraphYOffset, 40),
     SCALE(/*Unused*/ 0, /*Field*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_chain_chomp_chain_part_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_chain_chomp_chain_part_update),
 };
 
 const BehaviorScript bhvWoodenPost[] = {
@@ -5294,9 +4773,7 @@ const BehaviorScript bhvWigglerHead[] = {
     HIDE(),
     SCALE(/*Unused*/ 0, /*Field*/ 400),
     SET_FLOAT(oWigglerFallThroughFloorsHeight, 5000),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_wiggler_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_wiggler_update),
 };
 
 const BehaviorScript bhvWigglerBody[] = {
@@ -5305,9 +4782,7 @@ const BehaviorScript bhvWigglerBody[] = {
     LOAD_ANIMATIONS(oAnimations, wiggler_seg5_anims_0500C874),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 0, /*Gravity*/ -400, /*Bounciness*/ 0, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     SCALE(/*Unused*/ 0, /*Field*/ 400),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_wiggler_body_part_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_wiggler_body_part_update),
 };
 
 const BehaviorScript bhvEnemyLakitu[] = {
@@ -5317,9 +4792,7 @@ const BehaviorScript bhvEnemyLakitu[] = {
     ANIMATE(ENEMY_LAKITU_ANIM_SPAWN),
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 40, /*Gravity*/ 0, /*Bounciness*/ -50, /*Drag strength*/ 0, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_enemy_lakitu_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_enemy_lakitu_update),
 };
 
 const BehaviorScript bhvCameraLakitu[] = {
@@ -5329,9 +4802,7 @@ const BehaviorScript bhvCameraLakitu[] = {
     ANIMATE(CAMERA_LAKITU_ANIM_DEFAULT),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_camera_lakitu_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_camera_lakitu_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_camera_lakitu_update),
 };
 
 const BehaviorScript bhvCloud[] = {
@@ -5340,18 +4811,14 @@ const BehaviorScript bhvCloud[] = {
     BILLBOARD(),
     SET_HOME(),
     SET_INT(oOpacity, 240),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_cloud_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_cloud_update),
 };
 
 const BehaviorScript bhvCloudPart[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SET_INT(oOpacity, 240),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_cloud_part_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_cloud_part_update),
 };
 
 const BehaviorScript bhvSpiny[] = {
@@ -5360,9 +4827,7 @@ const BehaviorScript bhvSpiny[] = {
     LOAD_ANIMATIONS(oAnimations, spiny_seg5_anims_05016EAC),
     ANIMATE(SPINY_ANIM_DEFAULT),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 40, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_spiny_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_spiny_update),
 };
 
 const BehaviorScript bhvMontyMole[] = {
@@ -5378,9 +4843,7 @@ const BehaviorScript bhvMontyMole[] = {
     SCALE(/*Unused*/ 0, /*Field*/ 150),
     DELAY(1),
     CALL_NATIVE(bhv_monty_mole_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_monty_mole_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_monty_mole_update),
 };
 
 const BehaviorScript bhvMontyMoleHole[] = {
@@ -5388,9 +4851,7 @@ const BehaviorScript bhvMontyMoleHole[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DROP_TO_FLOOR(),
     SCALE(/*Unused*/ 0, /*Field*/ 150),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_monty_mole_hole_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_monty_mole_hole_update),
 };
 
 const BehaviorScript bhvMontyMoleRock[] = {
@@ -5400,9 +4861,7 @@ const BehaviorScript bhvMontyMoleRock[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     SET_FLOAT(oGraphYOffset, 10),
     SCALE(/*Unused*/ 0, /*Field*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_monty_mole_rock_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_monty_mole_rock_update),
 };
 
 const BehaviorScript bhvPlatformOnTrack[] = {
@@ -5423,9 +4882,7 @@ const BehaviorScript bhvTrackBall[] = {
     BILLBOARD(),
     CALL_NATIVE(bhv_init_room),
     SCALE(/*Unused*/ 0, /*Field*/ 15),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_track_ball_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_track_ball_update),
 };
 
 const BehaviorScript bhvSeesawPlatform[] = {
@@ -5462,27 +4919,21 @@ const BehaviorScript bhvWaterBombSpawner[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     DROP_TO_FLOOR(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_bomb_spawner_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_bomb_spawner_update),
 };
 
 const BehaviorScript bhvWaterBomb[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 120, /*Gravity*/ -400, /*Bounciness*/ 0, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_bomb_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_bomb_update),
 };
 
 const BehaviorScript bhvWaterBombShadow[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     SCALE(/*Unused*/ 0, /*Field*/ 150),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_bomb_shadow_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_bomb_shadow_update),
 };
 
 const BehaviorScript bhvTTCRotatingSolid[] = {
@@ -5580,9 +5031,7 @@ const BehaviorScript bhvTTC2DRotator[] = {
     OR_INT(oFlags, (OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_FLOAT(oCollisionDistance, 1800),
     CALL_NATIVE(bhv_ttc_2d_rotator_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_ttc_2d_rotator_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_ttc_2d_rotator_update),
 };
 
 const BehaviorScript bhvTTCSpinner[] = {
@@ -5606,9 +5055,7 @@ const BehaviorScript bhvMrBlizzard[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 30, /*Gravity*/ -400, /*Bounciness*/ 0, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     CALL_NATIVE(bhv_mr_blizzard_init),
     SET_FLOAT(oMrBlizzardScale, 1),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_mr_blizzard_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_mr_blizzard_update),
 };
 
 const BehaviorScript bhvMrBlizzardSnowball[] = {
@@ -5621,9 +5068,7 @@ const BehaviorScript bhvMrBlizzardSnowball[] = {
     SET_FLOAT(oForwardVel, 5),
     SET_FLOAT(oVelY, -1),
     SET_FLOAT(oGraphYOffset, 10),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_mr_blizzard_snowball),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_mr_blizzard_snowball),
 };
 
 const BehaviorScript bhvSlidingPlatform2[] = {
@@ -5674,25 +5119,19 @@ const BehaviorScript bhvRecoveryHeart[] = {
     BEGIN(OBJ_LIST_LEVEL),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_recovery_heart_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_recovery_heart_loop),
 };
 
 const BehaviorScript bhvWaterBombCannon[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_water_bomb_cannon_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_water_bomb_cannon_loop),
 };
 
 const BehaviorScript bhvCannonBarrelBubbles[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bubble_cannon_barrel_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bubble_cannon_barrel_loop),
 };
 
 const BehaviorScript bhvUnagi[] = {
@@ -5704,17 +5143,13 @@ const BehaviorScript bhvUnagi[] = {
     SCALE(/*Unused*/ 0, /*Field*/ 300),
     SET_FLOAT(oDrawingDistance, 6000),
     CALL_NATIVE(bhv_unagi_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_unagi_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_unagi_loop),
 };
 
 const BehaviorScript bhvUnagiSubobject[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_unagi_subobject_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_unagi_subobject_loop),
 };
 
 const BehaviorScript bhvDorrie[] = {
@@ -5742,9 +5177,7 @@ const BehaviorScript bhvHauntedChair[] = {
     SET_HOME(),
     CALL_NATIVE(bhv_init_room),
     CALL_NATIVE(bhv_haunted_chair_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_haunted_chair_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_haunted_chair_loop),
 };
 
 const BehaviorScript bhvMadPiano[] = {
@@ -5756,9 +5189,7 @@ const BehaviorScript bhvMadPiano[] = {
     SET_HOME(),
     ADD_INT(oMoveAngleYaw, 0x4000),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_mad_piano_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_mad_piano_update),
 };
 
 const BehaviorScript bhvFlyingBookend[] = {
@@ -5770,27 +5201,21 @@ const BehaviorScript bhvFlyingBookend[] = {
     SET_INT(oMoveFlags, OBJ_MOVE_NONE),
     SCALE(/*Unused*/ 0, /*Field*/ 70),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_flying_bookend_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_flying_bookend_loop),
 };
 
 const BehaviorScript bhvBookendSpawn[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bookend_spawn_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bookend_spawn_loop),
 };
 
 const BehaviorScript bhvHauntedBookshelfManager[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_haunted_bookshelf_manager_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_haunted_bookshelf_manager_loop),
 };
 
 const BehaviorScript bhvBookSwitch[] = {
@@ -5800,9 +5225,7 @@ const BehaviorScript bhvBookSwitch[] = {
     SET_FLOAT(oGraphYOffset, 30),
     ADD_INT(oMoveAngleYaw, 0x4000),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_book_switch_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_book_switch_loop),
 };
 
 const BehaviorScript bhvFirePiranhaPlant[] = {
@@ -5814,9 +5237,7 @@ const BehaviorScript bhvFirePiranhaPlant[] = {
     SET_HOME(),
     HIDE(),
     CALL_NATIVE(bhv_fire_piranha_plant_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_fire_piranha_plant_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_fire_piranha_plant_update),
 };
 
 const BehaviorScript bhvMovingFlame[] = {
@@ -5846,9 +5267,7 @@ const BehaviorScript bhvFireSpitter[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     BILLBOARD(),
     SCALE(/*Unused*/ 0, /*Field*/ 40),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_fire_spitter_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_fire_spitter_update),
 };
 
 const BehaviorScript bhvSnufit[] = {
@@ -5871,9 +5290,7 @@ const BehaviorScript bhvSnufitBalls[] = {
     CALL_NATIVE(bhv_init_room),
     SET_FLOAT(oGraphYOffset, 10),
     SCALE(/*Unused*/ 0, /*Field*/ 10),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_snufit_balls_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_snufit_balls_loop),
 };
 
 const BehaviorScript bhvHorizontalGrindel[] = {
@@ -5896,9 +5313,7 @@ const BehaviorScript bhvEyerokBoss[] = {
     BEGIN(OBJ_LIST_GENACTOR),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_eyerok_boss_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_eyerok_boss_loop),
 };
 
 const BehaviorScript bhvEyerokHand[] = {
@@ -5909,9 +5324,7 @@ const BehaviorScript bhvEyerokHand[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 150, /*Gravity*/ 0, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 200),
     SET_HOME(),
     SET_INT(oAnimState, EYEROK_HAND_ANIM_STATE_EYE_CLOSED),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_eyerok_hand_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_eyerok_hand_loop),
 };
 
 const BehaviorScript bhvKlepto[] = {
@@ -5922,9 +5335,7 @@ const BehaviorScript bhvKlepto[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 100, /*Gravity*/ 0, /*Bounciness*/ -20, /*Drag strength*/ 1000, /*Buoyancy*/ 200),
     SET_HOME(),
     CALL_NATIVE(bhv_klepto_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_klepto_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_klepto_update),
 };
 
 const BehaviorScript bhvBird[] = {
@@ -5934,9 +5345,7 @@ const BehaviorScript bhvBird[] = {
     ANIMATE(BIRD_ANIM_FLY),
     HIDE(),
     SCALE(/*Unused*/ 0, /*Field*/ 70),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bird_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bird_update),
 };
 
 const BehaviorScript bhvRacingPenguin[] = {
@@ -5947,34 +5356,26 @@ const BehaviorScript bhvRacingPenguin[] = {
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 200, /*Gravity*/ -800, /*Bounciness*/ -5, /*Drag strength*/ 0, /*Buoyancy*/ 0),
     SCALE(/*Unused*/ 0, /*Field*/ 400),
     CALL_NATIVE(bhv_racing_penguin_init),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_racing_penguin_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_racing_penguin_update),
 };
 
 const BehaviorScript bhvPenguinRaceFinishLine[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_ACTIVE_FROM_AFAR | OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_penguin_race_finish_line_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_penguin_race_finish_line_update),
 };
 
 const BehaviorScript bhvPenguinRaceShortcutCheck[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_penguin_race_shortcut_check_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_penguin_race_shortcut_check_update),
 };
 
 const BehaviorScript bhvCoffinSpawner[] = {
     BEGIN(OBJ_LIST_SURFACE),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_coffin_spawner_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_coffin_spawner_loop),
 };
 
 const BehaviorScript bhvCoffin[] = {
@@ -5983,9 +5384,7 @@ const BehaviorScript bhvCoffin[] = {
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
     CALL_NATIVE(bhv_init_room),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_coffin_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_coffin_loop),
 };
 
 const BehaviorScript bhvClamShell[] = {
@@ -5994,9 +5393,7 @@ const BehaviorScript bhvClamShell[] = {
     DROP_TO_FLOOR(),
     LOAD_ANIMATIONS(oAnimations, clam_shell_seg5_anims_05001744),
     SET_FLOAT(oGraphYOffset, 10),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_clam_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_clam_loop),
 };
 
 const BehaviorScript bhvSkeeter[] = {
@@ -6005,17 +5402,13 @@ const BehaviorScript bhvSkeeter[] = {
     LOAD_ANIMATIONS(oAnimations, skeeter_seg6_anims_06007DE0),
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 180, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 1200),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_skeeter_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_skeeter_update),
 };
 
 const BehaviorScript bhvSkeeterWave[] = {
     BEGIN(OBJ_LIST_UNIMPORTANT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_skeeter_wave_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_skeeter_wave_update),
 };
 
 const BehaviorScript bhvSwingPlatform[] = {
@@ -6033,9 +5426,7 @@ const BehaviorScript bhvSwingPlatform[] = {
 const BehaviorScript bhvDonutPlatformSpawner[] = {
     BEGIN(OBJ_LIST_SPAWNER),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_donut_platform_spawner_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_donut_platform_spawner_update),
 };
 
 const BehaviorScript bhvDonutPlatform[] = {
@@ -6043,9 +5434,7 @@ const BehaviorScript bhvDonutPlatform[] = {
     LOAD_COLLISION_DATA(rr_seg7_collision_donut_platform),
     OR_INT(oFlags, (OBJ_FLAG_COMPUTE_DIST_TO_MARIO | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     SET_HOME(),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_donut_platform_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_donut_platform_update),
 };
 
 const BehaviorScript bhvDDDPole[] = {
@@ -6085,9 +5474,7 @@ const BehaviorScript bhvTripletButterfly[] = {
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 0, /*Gravity*/ 0, /*Bounciness*/ 0, /*Drag strength*/ 0, /*Buoyancy*/ 200),
     SET_FLOAT(oTripletButterflyScale, 1),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_triplet_butterfly_update),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_triplet_butterfly_update),
 };
 
 const BehaviorScript bhvBubba[] = {
@@ -6096,9 +5483,7 @@ const BehaviorScript bhvBubba[] = {
     SET_HOME(),
     SET_OBJ_PHYSICS(/*Wall hitbox radius*/ 200, /*Gravity*/ -400, /*Bounciness*/ -50, /*Drag strength*/ 1000, /*Buoyancy*/ 0),
     SCALE(/*Unused*/ 0, /*Field*/ 50),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_bubba_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_bubba_loop),
 };
 
 const BehaviorScript bhvBeginningLakitu[] = {
@@ -6107,9 +5492,7 @@ const BehaviorScript bhvBeginningLakitu[] = {
     LOAD_ANIMATIONS(oAnimations, lakitu_seg6_anims_060058F8),
     ANIMATE(INTRO_LAKITU_ANIM_DEFAULT),
     SET_INT(oOpacity, 0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_intro_lakitu_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_intro_lakitu_loop),
 };
 
 const BehaviorScript bhvBeginningPeach[] = {
@@ -6117,9 +5500,7 @@ const BehaviorScript bhvBeginningPeach[] = {
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
     LOAD_ANIMATIONS(oAnimations, peach_seg5_anims_0501C41C),
     ANIMATE(PEACH_ANIM_0),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_intro_peach_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_intro_peach_loop),
 };
 
 const BehaviorScript bhvEndBirds1[] = {
@@ -6127,9 +5508,7 @@ const BehaviorScript bhvEndBirds1[] = {
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_ANGLE_TO_MOVE_ANGLE | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_ANIMATIONS(oAnimations, birds_seg5_anims_050009E8),
     ANIMATE(END_BIRDS_ANIM_FLY),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_end_birds_1_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_end_birds_1_loop),
 };
 
 const BehaviorScript bhvEndBirds2[] = {
@@ -6137,17 +5516,13 @@ const BehaviorScript bhvEndBirds2[] = {
     OR_INT(oFlags, (OBJ_FLAG_SET_FACE_ANGLE_TO_MOVE_ANGLE | OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE)),
     LOAD_ANIMATIONS(oAnimations, birds_seg5_anims_050009E8),
     ANIMATE(END_BIRDS_ANIM_FLY),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_end_birds_2_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_end_birds_2_loop),
 };
 
 const BehaviorScript bhvIntroScene[] = {
     BEGIN(OBJ_LIST_DEFAULT),
     OR_INT(oFlags, OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE),
-    BEGIN_LOOP(),
-        CALL_NATIVE(bhv_intro_scene_loop),
-    END_LOOP(),
+    LOOP_NATIVE(bhv_intro_scene_loop),
 };
 
 

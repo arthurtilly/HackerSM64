@@ -191,9 +191,9 @@ s16 find_mario_anim_flags_and_translation(struct Object *obj, s32 yaw, Vec3s tra
     f32 s = (f32) sins(yaw);
     f32 c = (f32) coss(yaw);
 
-    dx = *(animValues + (retrieve_animation_index(animFrame, &animIndex))) / 4.0f;
-    translation[1] = *(animValues + (retrieve_animation_index(animFrame, &animIndex))) / 4.0f;
-    dz = *(animValues + (retrieve_animation_index(animFrame, &animIndex))) / 4.0f;
+    dx = animation_value(animValues, animIndex, animFrame) / 4.0f;
+    translation[1] = animation_value(animValues, animIndex + 2, animFrame) / 4.0f;
+    dz = animation_value(animValues, animIndex + 4, animFrame) / 4.0f;
 
     translation[0] = ( dx * c) + (dz * s);
     translation[2] = (-dx * s) + (dz * c);

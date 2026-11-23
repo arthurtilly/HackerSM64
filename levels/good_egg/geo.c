@@ -7,7 +7,7 @@
 #include "actors/galaxy_vegetation/geo.inc.c"
 
 const GeoLayout good_egg_dead_tree_geo[] = {
-    GEO_CULLING_RADIUS(950),
+    GEO_CULLING_SPHERE(535, 455),
     GEO_OPEN_NODE(),
         GEO_DISPLAY_LIST(LAYER_OPAQUE, good_egg_dead_tree_good_egg_dead_tree_mesh),
     GEO_CLOSE_NODE(),
@@ -24,6 +24,7 @@ const GeoLayout good_egg_garden_geo[] = {
                 GEO_CAMERA(CAMERA_MODE_FREE_ROAM, 0, 0, 0, 0, 0, -1, geo_camera_main),
                 GEO_OPEN_NODE(),
                     GEO_DISPLAY_LIST(LAYER_OPAQUE, garden_garden_mesh),
+                    GEO_ASM(0, geo_cull_plant_groups),
                     GEO_RENDER_OBJ(),
                     GEO_ASM(0, geo_good_egg_sun),
                 GEO_CLOSE_NODE(),

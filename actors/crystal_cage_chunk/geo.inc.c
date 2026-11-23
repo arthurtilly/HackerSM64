@@ -1,7 +1,7 @@
 const GeoLayout crystal_cage_chunk_geo[] = {
-	GEO_SCALE(LAYER_FORCE, 0x20000),
+	GEO_NO_CULLING(),
 	GEO_OPEN_NODE(),
-		GEO_DISPLAY_LIST(LAYER_OPAQUE, crystal_cage_chunk_crystal_cage_chunk_mesh_layer_1_with_revert),
+		GEO_SCALE_WITH_DL(LAYER_OPAQUE, 0x20000, crystal_cage_chunk_crystal_cage_chunk_mesh_layer_1_with_revert),
 	GEO_CLOSE_NODE(),
 	GEO_END(),
 };

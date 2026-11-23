@@ -31,7 +31,6 @@ extern struct EuAudioCmd sAudioCmd[0x100];
 
 void func_8031D690(s32 player, FadeT fadeInTime);
 void seq_player_fade_to_zero_volume(s32 player, FadeT fadeOutTime);
-void decrease_sample_dma_ttls(void);
 s32 audio_shut_down_and_reset_step(void);
 void func_802ad7ec(u32 arg0);
 
@@ -42,7 +41,6 @@ struct SPTask *create_next_audio_frame_task(void) {
     OSTask_t *task;
     s32 flags;
     s16 *currAiBuffer;
-    s32 oldDmaCount;
     OSMesg sp30;
     OSMesg sp2C;
 
@@ -64,13 +62,8 @@ struct SPTask *create_next_audio_frame_task(void) {
         osAiSetNextBuffer(gAiBuffers[index], gAiBufferLengths[index] * 4);
     }
 
-    oldDmaCount = gCurrAudioFrameDmaCount;
-    if (oldDmaCount > AUDIO_FRAME_DMA_QUEUE_SIZE) {
-        stubbed_printf("DMA: Request queue over.( %d )\n", oldDmaCount);
-    }
     gCurrAudioFrameDmaCount = 0;
 
-    decrease_sample_dma_ttls();
     if (osRecvMesg(OSMesgQueues[2], &sp30, 0) != -1) {
         gAudioResetPresetIdToLoad = (u8) (s32) sp30;
         gAudioResetStatus = 5;

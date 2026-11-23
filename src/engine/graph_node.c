@@ -303,6 +303,7 @@ struct GraphNodeObject *init_graph_node_object(struct AllocOnlyPool *pool,
         vec3f_copy(graphNode->scale, scale);
         vec3s_copy(graphNode->angle, angle);
         graphNode->sharedChild = sharedChild;
+        graphNode->restPoseIndex = 0;
         graphNode->transformFlags = 0;
         graphNode->rotation = NULL;
         graphNode->animInfo.animID = 0;
@@ -322,7 +323,7 @@ struct GraphNodeObject *init_graph_node_object(struct AllocOnlyPool *pool,
  */
 struct GraphNodeCullingRadius *init_graph_node_culling_radius(struct AllocOnlyPool *pool,
                                                               struct GraphNodeCullingRadius *graphNode,
-                                                              s16 radius) {
+                                                              s16 radius, u8 flags, s16 yOffset) {
     if (pool != NULL) {
         graphNode = alloc_only_pool_alloc(pool, sizeof(struct GraphNodeCullingRadius));
     }
@@ -330,6 +331,8 @@ struct GraphNodeCullingRadius *init_graph_node_culling_radius(struct AllocOnlyPo
     if (graphNode != NULL) {
         init_scene_graph_node_links(&graphNode->node, GRAPH_NODE_TYPE_CULLING_RADIUS);
         graphNode->cullingRadius = radius;
+        graphNode->cullingFlags = flags;
+        graphNode->yOffset = yOffset;
     }
 
     return graphNode;
@@ -691,7 +694,6 @@ void geo_call_global_function_nodes(struct GraphNode *graphNode, s32 callContext
 void geo_reset_object_node(struct GraphNodeObject *graphNode) {
     init_graph_node_object(NULL, graphNode, 0, gVec3fZero, gVec3sZero, gVec3fOne);
 
-    geo_add_child(&gObjParentGraphNode, &graphNode->node);
     graphNode->node.flags &= ~GRAPH_RENDER_ACTIVE;
 }
 
@@ -770,27 +772,6 @@ void geo_obj_init_animation_accel(struct GraphNodeObject *graphNode, struct Anim
 }
 
 /**
- * Retrieves an index into animation data based on the attribute pointer
- * An attribute is an x-, y- or z-component of the translation / rotation for a part
- * Each attribute is a pair of s16's, where the first s16 represents the maximum frame
- * and the second s16 the actual index. This index can be used to index in the array
- * with actual animation values.
- */
-s32 retrieve_animation_index(s32 frame, u16 **attributes) {
-    s32 result;
-
-    if (frame < (*attributes)[0]) {
-        result = (*attributes)[1] + frame;
-    } else {
-        result = (*attributes)[1] + (*attributes)[0] - 1;
-    }
-
-    *attributes += 2;
-
-    return result;
-}
-
-/**
  * Update the animation frame of an object. The animation flags determine
  * whether it plays forwards or backwards, and whether it stops or loops at
  * the end etc.
@@ -844,30 +825,16 @@ s32 geo_update_animation_frame(struct AnimInfo *obj, s32 *accelAssist) {
     return GET_HIGH_S16_OF_32(result);
 }
 
-/**
- * Unused function to retrieve an object's current animation translation
- * Assumes that it has x, y and z data in animations, which isn't always the
- * case since some animation types only have vertical or lateral translation.
- * This might have been used for positioning the shadow under an object, which
- * currently happens in-line in geo_process_shadow where it also accounts for
- * animations without lateral translation.
- */
-UNUSED void geo_retreive_animation_translation(struct GraphNodeObject *obj, Vec3f position) {
-    struct Animation *animation = obj->animInfo.curAnim;
-
-    if (animation != NULL) {
-        u16 *attribute = segmented_to_virtual((void *) animation->index);
-        s16 *values = segmented_to_virtual((void *) animation->values);
-
-        s16 frame = obj->animInfo.animFrame;
-
-        if (frame < 0) {
-            frame = 0;
+// Read the animated body offset for joint-relative actor interactions.
+void geo_retreive_animation_translation(struct GraphNodeObject *obj, Vec3f position) {
+    const struct Animation *anim = obj->animInfo.curAnim;
+    if (anim) {
+        const u16 *channels = segmented_to_virtual((void *) anim->index);
+        const s16 *values = segmented_to_virtual((void *) anim->values);
+        s32 frame = MAX(obj->animInfo.animFrame, 0);
+        for (s32 axis = 0; axis < 3; axis++) {
+            position[axis] = animation_value(values, channels + 2 * axis, frame);
         }
-
-        position[0] = (f32) values[retrieve_animation_index(frame, &attribute)];
-        position[1] = (f32) values[retrieve_animation_index(frame, &attribute)];
-        position[2] = (f32) values[retrieve_animation_index(frame, &attribute)];
     } else {
         vec3_zero(position);
     }

@@ -1,6 +1,6 @@
 // 0x16000ED4
 const GeoLayout dirt_animation_geo[] = {
-   GEO_CULLING_RADIUS(300),
+   GEO_NO_CULLING(),
    GEO_OPEN_NODE(),
       GEO_SWITCH_CASE(6, geo_switch_anim_state),
       GEO_OPEN_NODE(),
@@ -18,7 +18,7 @@ const GeoLayout dirt_animation_geo[] = {
 // This is probably wrongly named according to the Bin IDs...
 // 0x16000F24
 const GeoLayout cartoon_star_geo[] = {
-   GEO_CULLING_RADIUS(300),
+   GEO_NO_CULLING(),
    GEO_OPEN_NODE(),
       GEO_SWITCH_CASE(5, geo_switch_anim_state),
       GEO_OPEN_NODE(),

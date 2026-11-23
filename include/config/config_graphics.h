@@ -140,6 +140,9 @@
  */
 #define DEFAULT_CULLING_RADIUS 300
 
+// Test bounded actor models against opaque terrain. Set to 0 for an A/B profile.
+#define ACTOR_OCCLUSION_CULLING 1
+
 /**
  * Eases the textured screen transitions to make them look smoother. 
  * Extends the full radius for mario, bowser and the star transitions.

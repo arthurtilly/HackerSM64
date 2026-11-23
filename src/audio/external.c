@@ -24,7 +24,7 @@
 // N.B. sound banks are different from the audio banks referred to in other
 // files. We should really fix our naming to be less ambiguous...
 #define MAX_BACKGROUND_MUSIC_QUEUE_SIZE 6
-#define MAX_CHANNELS_PER_SOUND_BANK 1
+#define SOUND_INDEX_NONE 0xff
 
 #define SAMPLES_TO_OVERPRODUCE 0x10
 #define EXTRA_BUFFERED_AI_SAMPLES_TARGET 0x40
@@ -42,17 +42,14 @@ struct ChannelVolumeScaleFade {
 }; // size = 0x10
 
 struct SoundCharacteristics {
-    f32 *x;
-    f32 *y;
-    f32 *z;
+    f32 *position;
     f32 distance;
-    u32 priority;
     u32 soundBits; // packed bits, same as first arg to play_sound
     u8 soundStatus;
     u8 freshness;
     u8 prev;
     u8 next;
-}; // size = 0x1C
+}; // size = 0x10
 
 // Also the number of frames a discrete sound can be in the WAITING state before being deleted
 #define SOUND_MAX_FRESHNESS 10
@@ -259,19 +256,17 @@ u16 sLevelAcousticReaches[LEVEL_COUNT] = {
 #define LOW_VOLUME_REVERB 40.0f
 
 #ifdef VERSION_JP
-#define VOLUME_RANGE_UNK1 0.8f
-#define VOLUME_RANGE_UNK2 1.0f
+#define VOLUME_RANGE_PLAYER 0.8f
+#define VOLUME_RANGE_WORLD 1.0f
 #else
-#define VOLUME_RANGE_UNK1 0.9f
-#define VOLUME_RANGE_UNK2 0.8f
+#define VOLUME_RANGE_PLAYER 0.9f
+#define VOLUME_RANGE_WORLD 0.8f
 #endif
 
 u8 sCurrentBackgroundMusicSeqId = SEQUENCE_NONE;
 u8 sMusicDynamicDelay = 0;
 u8 sSoundBankUsedListBack[SOUND_BANK_COUNT] = {[0 ... SOUND_BANK_COUNT-1] = 0};
 u8 sSoundBankFreeListFront[SOUND_BANK_COUNT] = {[0 ... SOUND_BANK_COUNT-1] = 1};
-u8 sNumSoundsInBank[SOUND_BANK_COUNT] = {[0 ... SOUND_BANK_COUNT-1] = 0}; // only used for debugging
-u8 sMaxChannelsForSoundBank[SOUND_BANK_COUNT] = {[0 ... SOUND_BANK_COUNT-1] = 1};
 
 // sBackgroundMusicMaxTargetVolume and sBackgroundMusicTargetVolume use the 0x80
 // bit to indicate that they are set, and the rest of the bits for the actual value
@@ -303,8 +298,7 @@ struct UnkStruct80343D00 D_SH_80343D00;
 
 struct Sound sSoundRequests[0x100];
 struct ChannelVolumeScaleFade D_80360928[SEQUENCE_PLAYERS][CHANNELS_MAX];
-u8 sUsedChannelsForSoundBank[SOUND_BANK_COUNT];
-u8 sCurrentSound[SOUND_BANK_COUNT][MAX_CHANNELS_PER_SOUND_BANK]; // index into sSoundBanks
+u8 sCurrentSound[SOUND_BANK_COUNT]; // Each bank plays on its own sequence channel.
 
 /**
  * For each sound bank, a pool containing the currently active sounds for that bank.
@@ -312,7 +306,7 @@ u8 sCurrentSound[SOUND_BANK_COUNT][MAX_CHANNELS_PER_SOUND_BANK]; // index into s
  * is used as a list header for the used list, and never holds an actual sound. See also
  * sSoundBankUsedListBack and sSoundBankFreeListFront.
  */
-struct SoundCharacteristics sSoundBanks[SOUND_BANK_COUNT][40];
+ALIGNED16 struct SoundCharacteristics sSoundBanks[SOUND_BANK_COUNT][40];
 
 u8 sSoundMovingSpeed[SOUND_BANK_COUNT];
 u8 sBackgroundMusicTargetVolume;
@@ -551,7 +545,6 @@ struct SPTask *create_next_audio_frame_task(void) {
     s32 writtenCmds;
     s32 index;
     OSTask_t *task;
-    s32 oldDmaCount;
     s32 flags;
 
     gAudioFrameCount++;
@@ -581,13 +574,6 @@ struct SPTask *create_next_audio_frame_task(void) {
         osAiSetNextBuffer(gAiBuffers[index], gAiBufferLengths[index] * 4);
     }
 
-    oldDmaCount = gCurrAudioFrameDmaCount;
-    // There has to be some sort of no-op if here, but it's not exactly clear
-    // how it should look... It's also very unclear why gCurrAudioFrameDmaQueue
-    // isn't read from here, despite gCurrAudioFrameDmaCount being reset.
-    if (oldDmaCount > AUDIO_FRAME_DMA_QUEUE_SIZE) {
-        stubbed_printf("DMA: Request queue over.( %d )\n", oldDmaCount);
-    }
     gCurrAudioFrameDmaCount = 0;
 
     gAudioTask = &gAudioTasks[gAudioTaskIndex];
@@ -643,8 +629,6 @@ struct SPTask *create_next_audio_frame_task(void) {
 
     assertf(writtenCmds <= gMaxAudioCmds, "Audio RSP pool exceeded: %d command(s) over!", (s32) gMaxAudioCmds - (s32) writtenCmds);
 
-    decrease_sample_dma_ttls();
-
     return gAudioTask;
 }
 #endif
@@ -663,81 +647,52 @@ void play_sound(s32 soundBits, f32 *pos) {
  * Called from threads: thread4_sound, thread5_game_loop (EU only)
  */
 static void process_sound_request(u32 bits, f32 *pos) {
-    s32 counter = 0;
-
-    s32 bank = (bits & SOUNDARGS_MASK_BANK) >> SOUNDARGS_SHIFT_BANK;
+    int bank = (bits & SOUNDARGS_MASK_BANK) >> SOUNDARGS_SHIFT_BANK;
+    struct SoundCharacteristics *sounds = sSoundBanks[bank];
+    struct SoundCharacteristics *sound;
+    int index;
 
     if (sSoundBankDisabled[bank]) {
         return;
     }
 
-    s32 soundIndex = sSoundBanks[bank][0].next;
-    while (soundIndex != 0xff && soundIndex != 0) {
-        // If an existing sound from the same source exists in the bank, then we should either
-        // interrupt that sound and replace it with the new sound, or we should drop the new sound.
-        if (sSoundBanks[bank][soundIndex].x == pos) {
-            // If the existing sound has lower or equal priority, then we should replace it.
-            // Otherwise the new sound will be dropped.
-            if ((sSoundBanks[bank][soundIndex].soundBits & SOUNDARGS_MASK_PRIORITY)
-                <= (bits & SOUNDARGS_MASK_PRIORITY)) {
-
-                // If the existing sound is discrete or is a different continuous sound, then
-                // interrupt it and play the new sound instead.
-                // Otherwise the new sound is continuous and equals the existing sound, so we just
-                // need to update the sound's freshness.
-                if ((sSoundBanks[bank][soundIndex].soundBits & SOUND_DISCRETE) != 0
-                    || (bits & SOUNDARGS_MASK_SOUNDID)
-                           != (sSoundBanks[bank][soundIndex].soundBits & SOUNDARGS_MASK_SOUNDID)) {
-                    update_background_music_after_sound(bank, soundIndex);
-                    sSoundBanks[bank][soundIndex].soundBits = bits;
-                    // In practice, the starting status is always WAITING
-                    sSoundBanks[bank][soundIndex].soundStatus = bits & SOUNDARGS_MASK_STATUS;
-                }
-
-                // Reset freshness:
-                // - For discrete sounds, this gives the sound SOUND_MAX_FRESHNESS frames to play
-                //   before it gets deleted for being stale
-                // - For continuous sounds, this gives it another 2 frames before play_sound must
-                //   be called again to keep it playing
-                sSoundBanks[bank][soundIndex].freshness = SOUND_MAX_FRESHNESS;
-            }
-
-            // Prevent allocating a new node - if the existing sound had higher piority, then the
-            // new sound will be dropped
-            soundIndex = 0;
-        } else {
-            soundIndex = sSoundBanks[bank][soundIndex].next;
-        }
-        counter++;
-    }
-
-    if (counter == 0) {
+    if (sounds[0].next == SOUND_INDEX_NONE) {
         sSoundMovingSpeed[bank] = 32;
     }
-
-    // If free list has more than one element remaining
-    if (sSoundBanks[bank][sSoundBankFreeListFront[bank]].next != 0xff && soundIndex != 0) {
-        // Allocate from free list
-        soundIndex = sSoundBankFreeListFront[bank];
-
-        f32 dist = sqrtf(sqr(pos[0]) + sqr(pos[1]) + sqr(pos[2]));
-        sSoundBanks[bank][soundIndex].x = &pos[0];
-        sSoundBanks[bank][soundIndex].y = &pos[1];
-        sSoundBanks[bank][soundIndex].z = &pos[2];
-        sSoundBanks[bank][soundIndex].distance = dist;
-        sSoundBanks[bank][soundIndex].soundBits = bits;
-        // In practice, the starting status is always WAITING
-        sSoundBanks[bank][soundIndex].soundStatus = bits & SOUNDARGS_MASK_STATUS;
-        sSoundBanks[bank][soundIndex].freshness = SOUND_MAX_FRESHNESS;
-
-        // Append to end of used list and pop from front of free list
-        sSoundBanks[bank][soundIndex].prev = sSoundBankUsedListBack[bank];
-        sSoundBanks[bank][sSoundBankUsedListBack[bank]].next = sSoundBankFreeListFront[bank];
-        sSoundBankUsedListBack[bank] = sSoundBankFreeListFront[bank];
-        sSoundBankFreeListFront[bank] = sSoundBanks[bank][sSoundBankFreeListFront[bank]].next;
-        sSoundBanks[bank][sSoundBankFreeListFront[bank]].prev = 0xff;
-        sSoundBanks[bank][soundIndex].next = 0xff;
+    for (index = sounds[0].next; index != SOUND_INDEX_NONE; index = sounds[index].next) {
+        sound = &sounds[index];
+        if (sound->position == pos) {
+            if ((sound->soundBits & SOUNDARGS_MASK_PRIORITY) <= (bits & SOUNDARGS_MASK_PRIORITY)) {
+                // A repeated continuous sound only refreshes its lifetime.
+                if ((sound->soundBits & SOUND_DISCRETE)
+                    || ((sound->soundBits ^ bits) & SOUNDARGS_MASK_SOUNDID)) {
+                    update_background_music_after_sound(bank, index);
+                    sound->soundBits = bits;
+                    sound->soundStatus = bits & SOUNDARGS_MASK_STATUS;
+                }
+                sound->freshness = SOUND_MAX_FRESHNESS;
+            }
+            return;
+        }
     }
+
+    index = sSoundBankFreeListFront[bank];
+    sound = &sounds[index];
+    if (sound->next == SOUND_INDEX_NONE) {
+        return;
+    }
+
+    sSoundBankFreeListFront[bank] = sound->next;
+    sound->position = pos;
+    sound->soundBits = bits;
+    sound->soundStatus = bits & SOUNDARGS_MASK_STATUS;
+    sound->freshness = SOUND_MAX_FRESHNESS;
+
+    // Append to the used list so later requests win ties.
+    sound->prev = sSoundBankUsedListBack[bank];
+    sounds[sound->prev].next = index;
+    sSoundBankUsedListBack[bank] = index;
+    sound->next = SOUND_INDEX_NONE;
 }
 
 /**
@@ -758,23 +713,20 @@ static void process_all_sound_requests(void) {
 /**
  * Called from threads: thread4_sound, thread5_game_loop (EU only)
  */
-static void delete_sound_from_bank(u8 bank, u8 soundIndex) {
-    if (sSoundBankUsedListBack[bank] == soundIndex) {
-        // Remove from end of used list
-        sSoundBankUsedListBack[bank] = sSoundBanks[bank][soundIndex].prev;
+static void delete_sound_from_bank(int bank, int index) {
+    struct SoundCharacteristics *sounds = sSoundBanks[bank];
+    struct SoundCharacteristics *sound = &sounds[index];
+
+    if (sound->next == SOUND_INDEX_NONE) {
+        sSoundBankUsedListBack[bank] = sound->prev;
     } else {
-        // Set sound.next.prev to sound.prev
-        sSoundBanks[bank][sSoundBanks[bank][soundIndex].next].prev = sSoundBanks[bank][soundIndex].prev;
+        sounds[sound->next].prev = sound->prev;
     }
+    sounds[sound->prev].next = sound->next;
 
-    // Set sound.prev.next to sound.next
-    sSoundBanks[bank][sSoundBanks[bank][soundIndex].prev].next = sSoundBanks[bank][soundIndex].next;
-
-    // Push to front of free list
-    sSoundBanks[bank][soundIndex].next = sSoundBankFreeListFront[bank];
-    sSoundBanks[bank][soundIndex].prev = 0xff;
-    sSoundBanks[bank][sSoundBankFreeListFront[bank]].prev = soundIndex;
-    sSoundBankFreeListFront[bank] = soundIndex;
+    sound->soundStatus = SOUND_STATUS_STOPPED;
+    sound->next = sSoundBankFreeListFront[bank];
+    sSoundBankFreeListFront[bank] = index;
 }
 
 /**
@@ -790,189 +742,75 @@ static void update_background_music_after_sound(u8 bank, u8 soundIndex) {
 /**
  * Called from threads: thread4_sound, thread5_game_loop (EU only)
  */
-static void select_current_sounds(u8 bank) {
-    u32 isDiscreteAndStatus;
-    u8 latestSoundIndex;
-    u8 i;
-    u8 j;
-    u8 soundIndex;
-    u32 liveSoundPriorities[16] = { 0x10000000, 0x10000000, 0x10000000, 0x10000000,
-                                    0x10000000, 0x10000000, 0x10000000, 0x10000000,
-                                    0x10000000, 0x10000000, 0x10000000, 0x10000000,
-                                    0x10000000, 0x10000000, 0x10000000, 0x10000000 };
-    u8 liveSoundIndices[16] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-                                0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
-    u8 liveSoundStatuses[16] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-                                 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
-    u8 numSoundsInBank = 0;
-    u8 requestedPriority;
+static int select_current_sound(int bank) {
+    struct SoundCharacteristics *sounds = sSoundBanks[bank];
+    u32 bestPriority = 0x10000000;
+    int best = SOUND_INDEX_NONE;
+    int previous = sCurrentSound[bank];
+    int next;
 
-    //
-    // Delete stale sounds and prioritize remaining sounds into the liveSound arrays
-    //
-    soundIndex = sSoundBanks[bank][0].next;
-    while (soundIndex != 0xff) {
-        latestSoundIndex = soundIndex;
+    for (int index = sounds[0].next; index != SOUND_INDEX_NONE; index = next) {
+        struct SoundCharacteristics *sound = &sounds[index];
+        next = sound->next;
 
-        // If a discrete sound goes 10 frames without being played (because it is too low
-        // priority), then mark it for deletion
-        if ((sSoundBanks[bank][soundIndex].soundBits & (SOUND_DISCRETE | SOUNDARGS_MASK_STATUS))
-            == (SOUND_DISCRETE | SOUND_STATUS_WAITING)) {
-            if (sSoundBanks[bank][soundIndex].freshness-- == 0) {
-                sSoundBanks[bank][soundIndex].soundBits = NO_SOUND;
+        if (sound->soundBits & SOUND_DISCRETE) {
+            // A discrete request can wait up to ten ticks for its channel.
+            if ((sound->soundBits & SOUNDARGS_MASK_STATUS) == SOUND_STATUS_WAITING
+                && sound->freshness-- == 0) {
+                sound->soundBits = NO_SOUND;
             }
+        } else if (sound->freshness-- == SOUND_MAX_FRESHNESS - 2) {
+            update_background_music_after_sound(bank, index);
+            sound->soundBits = NO_SOUND;
         }
-        // If a continuous sound goes 2 frames without play_sound being called, then mark it for
-        // deletion
-        else if ((sSoundBanks[bank][soundIndex].soundBits & SOUND_DISCRETE) == 0) {
-            if (sSoundBanks[bank][soundIndex].freshness-- == SOUND_MAX_FRESHNESS - 2) {
-                update_background_music_after_sound(bank, soundIndex);
-                sSoundBanks[bank][soundIndex].soundBits = NO_SOUND;
+        if (sound->soundBits == NO_SOUND && sound->soundStatus == SOUND_STATUS_WAITING) {
+            delete_sound_from_bank(bank, index);
+            continue;
+        }
+        if (sound->soundStatus == SOUND_STATUS_STOPPED) {
+            continue;
+        }
+
+        u32 requested = (sound->soundBits & SOUNDARGS_MASK_PRIORITY) >> SOUNDARGS_SHIFT_PRIORITY;
+        u32 priority = 0x4c * (0xff - requested);
+        if (!(sound->soundBits & SOUND_NO_PRIORITY_LOSS)) {
+            sound->distance = vec3_mag(sound->position);
+            priority += (u32) sound->distance;
+            if (sound->position[2] > 0.0f) {
+                priority += (u32)(sound->position[2] / 6.0f);
             }
         }
 
-        // If a sound was marked for deletion and hasn't started playing yet, delete it now
-        if (sSoundBanks[bank][soundIndex].soundBits == NO_SOUND
-            && sSoundBanks[bank][soundIndex].soundStatus == SOUND_STATUS_WAITING) {
-            // Since the current sound will be deleted, the next iteration should process
-            // sound.prev.next
-            latestSoundIndex = sSoundBanks[bank][soundIndex].prev;
-            sSoundBanks[bank][soundIndex].soundStatus = SOUND_STATUS_STOPPED;
-            delete_sound_from_bank(bank, soundIndex);
-        }
-
-        // If the current sound was not just deleted, consider it as a candidate for the currently
-        // playing sound
-        if (sSoundBanks[bank][soundIndex].soundStatus != SOUND_STATUS_STOPPED
-            && soundIndex == latestSoundIndex) {
-
-            // Recompute distance each frame since the sound's position may have changed
-            sSoundBanks[bank][soundIndex].distance =
-                sqrtf(sqr(*sSoundBanks[bank][soundIndex].x)
-                    + sqr(*sSoundBanks[bank][soundIndex].y)
-                    + sqr(*sSoundBanks[bank][soundIndex].z));
-
-            requestedPriority = (sSoundBanks[bank][soundIndex].soundBits & SOUNDARGS_MASK_PRIORITY)
-                                >> SOUNDARGS_SHIFT_PRIORITY;
-
-            // Recompute priority, possibly based on the sound's source position relative to the camera.
-            // (Note that the sound's priority is the opposite of requestedPriority; lower is more important)
-            if (sSoundBanks[bank][soundIndex].soundBits & SOUND_NO_PRIORITY_LOSS) {
-                sSoundBanks[bank][soundIndex].priority = 0x4c * (0xff - requestedPriority);
-            } else if (*sSoundBanks[bank][soundIndex].z > 0.0f) {
-                sSoundBanks[bank][soundIndex].priority =
-                    (u32) sSoundBanks[bank][soundIndex].distance
-                    + (u32)(*sSoundBanks[bank][soundIndex].z / 6.0f)
-                    + 0x4c * (0xff - requestedPriority);
-            } else {
-                sSoundBanks[bank][soundIndex].priority =
-                    (u32) sSoundBanks[bank][soundIndex].distance + 0x4c * (0xff - requestedPriority);
-            }
-
-            // Insert the sound into the liveSound arrays, keeping the arrays sorted by priority.
-            // If more than sMaxChannelsForSoundBank[bank] sounds are live, then the
-            // sound with lowest priority will be removed from the arrays.
-            // In practice sMaxChannelsForSoundBank is always 1, so this code is overly general.
-            for (i = 0; i < sMaxChannelsForSoundBank[bank]; i++) {
-                // If the correct position is found
-                if (liveSoundPriorities[i] >= sSoundBanks[bank][soundIndex].priority) {
-                    // Shift remaining sounds to the right
-                    for (j = sMaxChannelsForSoundBank[bank] - 1; j > i; j--) {
-                        liveSoundPriorities[j] = liveSoundPriorities[j - 1];
-                        liveSoundIndices[j] = liveSoundIndices[j - 1];
-                        liveSoundStatuses[j] = liveSoundStatuses[j - 1];
-                    }
-                    // Insert the sound at index i
-                    liveSoundPriorities[i] = sSoundBanks[bank][soundIndex].priority;
-                    liveSoundIndices[i] = soundIndex;
-                    liveSoundStatuses[i] = sSoundBanks[bank][soundIndex].soundStatus; // unused
-                    // Break
-                    i = sMaxChannelsForSoundBank[bank];
-                }
-            }
-
-            numSoundsInBank++;
-        }
-
-        soundIndex = sSoundBanks[bank][latestSoundIndex].next;
-    }
-
-    sNumSoundsInBank[bank] = numSoundsInBank;
-    sUsedChannelsForSoundBank[bank] = sMaxChannelsForSoundBank[bank];
-
-    //
-    // Remove any sounds from liveSoundIndices that are already playing.
-    // Stop any currently playing sounds that are not in liveSoundIndices.
-    //
-    for (i = 0; i < sUsedChannelsForSoundBank[bank]; i++) {
-        // Check if sCurrentSound[bank][i] is present in the liveSound arrays.
-        for (soundIndex = 0; soundIndex < sUsedChannelsForSoundBank[bank]; soundIndex++) {
-            if (liveSoundIndices[soundIndex] != 0xff
-                && sCurrentSound[bank][i] == liveSoundIndices[soundIndex]) {
-                // If found, remove it from liveSoundIndices
-                liveSoundIndices[soundIndex] = 0xff;
-                soundIndex = 0xfe; // Break. Afterward soundIndex will be 0xff
-            }
-        }
-
-        // If it is not present in the liveSound arrays, then stop playing it
-        if (soundIndex != 0xff) {
-            if (sCurrentSound[bank][i] != 0xff) {
-                // If the sound was marked for deletion and is playing, delete it
-                if (sSoundBanks[bank][sCurrentSound[bank][i]].soundBits == NO_SOUND) {
-                    if (sSoundBanks[bank][sCurrentSound[bank][i]].soundStatus == SOUND_STATUS_PLAYING) {
-                        sSoundBanks[bank][sCurrentSound[bank][i]].soundStatus = SOUND_STATUS_STOPPED;
-                        delete_sound_from_bank(bank, sCurrentSound[bank][i]);
-                    }
-                }
-
-                // If the sound is discrete and is playing, then delete it
-                isDiscreteAndStatus = sSoundBanks[bank][sCurrentSound[bank][i]].soundBits
-                                      & (SOUND_DISCRETE | SOUNDARGS_MASK_STATUS);
-                if (isDiscreteAndStatus >= (SOUND_DISCRETE | SOUND_STATUS_PLAYING)
-                    && sSoundBanks[bank][sCurrentSound[bank][i]].soundStatus != SOUND_STATUS_STOPPED) {
-                    update_background_music_after_sound(bank, sCurrentSound[bank][i]);
-
-                    sSoundBanks[bank][sCurrentSound[bank][i]].soundBits = NO_SOUND;
-                    sSoundBanks[bank][sCurrentSound[bank][i]].soundStatus = SOUND_STATUS_STOPPED;
-                    delete_sound_from_bank(bank, sCurrentSound[bank][i]);
-                }
-                // If the sound is continuous and is playing, then stop playing it but don't delete
-                // it. (A continuous sound shouldn't be deleted until it stops being requested)
-                else {
-                    if (isDiscreteAndStatus == SOUND_STATUS_PLAYING
-                        && sSoundBanks[bank][sCurrentSound[bank][i]].soundStatus
-                               != SOUND_STATUS_STOPPED) {
-                        sSoundBanks[bank][sCurrentSound[bank][i]].soundStatus = SOUND_STATUS_WAITING;
-                    }
-                }
-            }
-            sCurrentSound[bank][i] = 0xff;
+        if (priority <= bestPriority) {
+            bestPriority = priority;
+            best = index;
         }
     }
 
-    //
-    // Start playing the remaining sounds from liveSoundIndices.
-    //
-    for (soundIndex = 0; soundIndex < sUsedChannelsForSoundBank[bank]; soundIndex++) {
-        if (liveSoundIndices[soundIndex] != 0xff) {
-            for (i = 0; i < sUsedChannelsForSoundBank[bank]; i++) {
-                if (sCurrentSound[bank][i] == 0xff) {
-                    sCurrentSound[bank][i] = liveSoundIndices[soundIndex];
+    if (best == previous) {
+        return best;
+    }
+    if (previous != SOUND_INDEX_NONE && sounds[previous].soundStatus != SOUND_STATUS_STOPPED) {
+        struct SoundCharacteristics *sound = &sounds[previous];
+        u32 state = sound->soundBits & (SOUND_DISCRETE | SOUNDARGS_MASK_STATUS);
 
-                    // Set (soundBits & status) to WAITING (soundStatus will be updated
-                    // shortly after in update_game_sound)
-                    sSoundBanks[bank][liveSoundIndices[soundIndex]].soundBits =
-                        (sSoundBanks[bank][liveSoundIndices[soundIndex]].soundBits
-                         & ~SOUNDARGS_MASK_STATUS)
-                        + SOUND_STATUS_WAITING;
-
-                    liveSoundIndices[i] = 0xff; // doesn't do anything
-                    i = 0xfe;                   // break
-                }
-            }
+        if (state >= (SOUND_DISCRETE | SOUND_STATUS_PLAYING)) {
+            update_background_music_after_sound(bank, previous);
+            sound->soundBits = NO_SOUND;
+            delete_sound_from_bank(bank, previous);
+        } else if (sound->soundBits == NO_SOUND && sound->soundStatus == SOUND_STATUS_PLAYING) {
+            delete_sound_from_bank(bank, previous);
+        } else if (state == SOUND_STATUS_PLAYING) {
+            // Continuous sounds can reclaim the channel while requests keep arriving.
+            sound->soundStatus = SOUND_STATUS_WAITING;
         }
     }
+
+    sCurrentSound[bank] = best;
+    if (best != SOUND_INDEX_NONE) {
+        sounds[best].soundBits = (sounds[best].soundBits & ~SOUNDARGS_MASK_STATUS) | SOUND_STATUS_WAITING;
+    }
+    return best;
 }
 
 /**
@@ -1024,38 +862,39 @@ static f32 get_sound_pan(f32 x, f32 z) {
 /**
  * Called from threads: thread4_sound, thread5_game_loop (EU only)
  */
-static f32 get_sound_volume(u8 bank, u8 soundIndex, f32 volumeRange) {
+static f32 get_sound_volume(int bank, struct SoundCharacteristics *sound) {
     f32 intensity;
+    f32 volumeRange = bank <= SOUND_BANK_VOICE ? VOLUME_RANGE_PLAYER : VOLUME_RANGE_WORLD;
 
-    if (!(sSoundBanks[bank][soundIndex].soundBits & SOUND_NO_VOLUME_LOSS)) {
+    if (!(sound->soundBits & SOUND_NO_VOLUME_LOSS)) {
 #ifdef VERSION_JP
         // Intensity linearly lowers from 1 at the camera to 0 at maxSoundDistance
         f32 maxSoundDistance = sLevelAcousticReaches[gCurrLevelNum];
-        if (maxSoundDistance < sSoundBanks[bank][soundIndex].distance) {
+        if (maxSoundDistance < sound->distance) {
             intensity = 0.0f;
         } else {
-            intensity = 1.0 - (sSoundBanks[bank][soundIndex].distance / maxSoundDistance);
+            intensity = 1.0 - (sound->distance / maxSoundDistance);
         }
 #else
-        s32 div = (bank < 3) ? 2 : 3;
+        int div = bank <= SOUND_BANK_VOICE ? 2 : 3;
         // Intensity linearly lowers from 1 at the camera to 1 - volumeRange at maxSoundDistance,
         // then it goes from 1 - volumeRange at maxSoundDistance to 0 at AUDIO_MAX_DISTANCE
-        if (sSoundBanks[bank][soundIndex].distance > AUDIO_MAX_DISTANCE) {
+        if (sound->distance > AUDIO_MAX_DISTANCE) {
             intensity = 0.0f;
         } else {
             f32 maxSoundDistance = sLevelAcousticReaches[gCurrLevelNum] / div;
-            if (maxSoundDistance < sSoundBanks[bank][soundIndex].distance) {
-                intensity = ((AUDIO_MAX_DISTANCE - sSoundBanks[bank][soundIndex].distance)
+            if (maxSoundDistance < sound->distance) {
+                intensity = ((AUDIO_MAX_DISTANCE - sound->distance)
                              / (AUDIO_MAX_DISTANCE - maxSoundDistance))
                             * (1.0f - volumeRange);
             } else {
                 intensity =
-                    1.0f - sSoundBanks[bank][soundIndex].distance / maxSoundDistance * volumeRange;
+                    1.0f - sound->distance / maxSoundDistance * volumeRange;
             }
         }
 #endif
 
-        if (sSoundBanks[bank][soundIndex].soundBits & SOUND_VIBRATO) {
+        if (sound->soundBits & SOUND_VIBRATO) {
             if (intensity >= 0.08f) {
                 intensity -= (f32)(gAudioRandom & 0xF) / 192.0f;
             }
@@ -1071,12 +910,12 @@ static f32 get_sound_volume(u8 bank, u8 soundIndex, f32 volumeRange) {
 /**
  * Called from threads: thread4_sound, thread5_game_loop (EU only)
  */
-static f32 get_sound_freq_scale(u8 bank, u8 item) {
+static f32 get_sound_freq_scale(struct SoundCharacteristics *sound) {
     f32 amount;
 
-    if (!(sSoundBanks[bank][item].soundBits & SOUND_CONSTANT_FREQUENCY)) {
-        amount = sSoundBanks[bank][item].distance / AUDIO_MAX_DISTANCE;
-        if (sSoundBanks[bank][item].soundBits & SOUND_VIBRATO) {
+    if (!(sound->soundBits & SOUND_CONSTANT_FREQUENCY)) {
+        amount = sound->distance / AUDIO_MAX_DISTANCE;
+        if (sound->soundBits & SOUND_VIBRATO) {
             amount += (f32)(gAudioRandom & 0xff) / 64.0f;
         }
     } else {
@@ -1091,14 +930,14 @@ static f32 get_sound_freq_scale(u8 bank, u8 item) {
 /**
  * Called from threads: thread4_sound, thread5_game_loop (EU only)
  */
-static u32 get_sound_reverb(UNUSED u8 bank, UNUSED u8 soundIndex, u8 channelIndex) {
+static u32 get_sound_reverb(struct SoundCharacteristics *sound, struct SequenceChannel *channel, f32 volume) {
     u8 area;
     u8 level;
     s8 areaEcho;
     s16 reverb;
 
     // Disable level reverb if NO_ECHO is set
-    if (sSoundBanks[bank][soundIndex].soundBits & SOUND_NO_ECHO) {
+    if (sound->soundBits & SOUND_NO_ECHO) {
         level = 0;
         area = 0;
     } else {
@@ -1111,18 +950,18 @@ static u32 get_sound_reverb(UNUSED u8 bank, UNUSED u8 soundIndex, u8 channelInde
 
     areaEcho = sLevelAreaReverbs[level][area];
 
-    if (gCurrentArea && gCurrentArea->useEchoOverride && !(sSoundBanks[bank][soundIndex].soundBits & SOUND_NO_ECHO)) {
+    if (gCurrentArea && gCurrentArea->useEchoOverride && !(sound->soundBits & SOUND_NO_ECHO)) {
         areaEcho = gCurrentArea->echoOverride;
     }
 
     // reverb = reverb adjustment + level reverb (or level script override value) + a volume-dependent value
     // The volume-dependent value is 0 when volume is at maximum, and raises to
     // LOW_VOLUME_REVERB when the volume is 0
-    reverb = (s16) ((u8) gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->soundScriptIO[5]) + areaEcho;
+    reverb = (s16) ((u8) channel->soundScriptIO[5]) + areaEcho;
 
     // NOTE: In some cases, it may be better to apply this after ensuring reverb is non-negative so the result doesn't end up sounding way too dry.
     // This has been left as-is however because in most cases where negative reverb is even used, this is probably desirable anyway.
-    reverb += (s16) ((1.0f - gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume) * LOW_VOLUME_REVERB);
+    reverb += (s16) ((1.0f - volume) * LOW_VOLUME_REVERB);
 
     if (reverb < 0 || areaEcho <= -0x80) {
         reverb = 0;
@@ -1130,6 +969,64 @@ static u32 get_sound_reverb(UNUSED u8 bank, UNUSED u8 soundIndex, u8 channelInde
         reverb = 0x7f;
     }
     return (u8) reverb;
+}
+
+static void update_sound_parameters(int bank, struct SoundCharacteristics *sound, struct SequenceChannel *channel) {
+#if defined(VERSION_EU) || defined(VERSION_SH)
+    u32 channelBits = bank << 8;
+#endif
+    if (sound->soundBits & SOUND_NO_PRIORITY_LOSS) {
+        // Priority didn't need a distance for this source. Only the winner needs spatial mixing.
+        sound->distance = vec3_mag(sound->position);
+    }
+    if (bank == SOUND_BANK_MENU
+        || (bank == SOUND_BANK_MOVING && (sound->soundBits & SOUND_CONSTANT_FREQUENCY))) {
+#if defined(VERSION_EU) || defined(VERSION_SH)
+        func_802ad728(0x02020000 | channelBits, 1.0f);
+        func_802ad770(0x03020000 | channelBits, 64);
+        func_802ad728(0x04020000 | channelBits, get_sound_freq_scale(sound));
+#else
+        channel->volume = 1.0f;
+        channel->pan = 0.5f;
+        channel->freqScale = gConfig.audioFrequency;
+#endif
+        return;
+    }
+
+    f32 volume = get_sound_volume(bank, sound);
+    f32 pan = get_sound_pan(sound->position[0], sound->position[2]);
+    f32 frequency = get_sound_freq_scale(sound);
+    if (bank == SOUND_BANK_MOVING) {
+        int speed = sSoundMovingSpeed[bank];
+        if (speed <= 8) {
+            volume *= (speed + 8.0f) / 16.0f;
+        }
+        if ((sound->soundBits & SOUNDARGS_MASK_SOUNDID) == (SOUND_MOVING_FLYING & SOUNDARGS_MASK_SOUNDID)) {
+            frequency += speed / 80.0f;
+        } else {
+            frequency += speed / 400.0f;
+        }
+    }
+
+#if defined(VERSION_EU) || defined(VERSION_SH)
+    int reverb = get_sound_reverb(sound, channel, channel->volume);
+    if (bank != SOUND_BANK_MOVING) {
+        func_802ad770(0x05020000 | channelBits, reverb);
+        pan = pan * 127.0f + 0.5f;
+    }
+    func_802ad728(0x02020000 | channelBits, volume);
+    func_802ad770(0x03020000 | channelBits, pan);
+    func_802ad728(0x04020000 | channelBits, frequency);
+    if (bank == SOUND_BANK_MOVING) {
+        func_802ad770(0x05020000 | channelBits, reverb);
+    }
+#else
+    // Player sounds use this tick's volume for reverb, world sounds use the previous tick's.
+    channel->reverbVol = get_sound_reverb(sound, channel, bank <= SOUND_BANK_VOICE ? volume : channel->volume);
+    channel->volume = volume;
+    channel->pan = pan;
+    channel->freqScale = frequency;
+#endif
 }
 
 /**
@@ -1149,352 +1046,47 @@ void audio_signal_game_loop_tick(void) {
  * Called from threads: thread4_sound, thread5_game_loop (EU and SH only)
  */
 static void update_game_sound(void) {
-    u8 soundStatus;
-    u8 i;
-    u8 soundId;
-    u8 bank;
-    u8 channelIndex = 0;
-    u8 soundIndex;
-#if defined(VERSION_JP) || defined(VERSION_US)
-    f32 value;
-#endif
+    struct SequencePlayer *player = &gSequencePlayers[SEQ_PLAYER_SFX];
 
     process_all_sound_requests();
     process_level_music_dynamics();
-
-    if (gSequencePlayers[SEQ_PLAYER_SFX].channels[0] == &gSequenceChannelNone) {
+    if (player->channels[0] == &gSequenceChannelNone) {
         return;
     }
 
-    for (bank = 0; bank < SOUND_BANK_COUNT; bank++) {
-        select_current_sounds(bank);
-
-        for (i = 0; i < MAX_CHANNELS_PER_SOUND_BANK; i++) {
-            soundIndex = sCurrentSound[bank][i];
-
-            if (soundIndex < 0xff
-                && sSoundBanks[bank][soundIndex].soundStatus != SOUND_STATUS_STOPPED) {
-                soundStatus = sSoundBanks[bank][soundIndex].soundBits & SOUNDARGS_MASK_STATUS;
-                soundId = (sSoundBanks[bank][soundIndex].soundBits >> SOUNDARGS_SHIFT_SOUNDID);
-
-                sSoundBanks[bank][soundIndex].soundStatus = soundStatus;
-
-                if (soundStatus == SOUND_STATUS_WAITING) {
-                    if (sSoundBanks[bank][soundIndex].soundBits & SOUND_LOWER_BACKGROUND_MUSIC) {
-                        sSoundBanksThatLowerBackgroundMusic |= 1 << bank;
-                        begin_background_music_fade(50);
-                    }
-
-                    // Set sound status to PLAYING
-                    sSoundBanks[bank][soundIndex].soundBits++;
-                    sSoundBanks[bank][soundIndex].soundStatus = SOUND_STATUS_PLAYING;
-
-                    // Begin playing the sound
-                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->soundScriptIO[4] = soundId;
-                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->soundScriptIO[0] = 1;
-                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->stopScript = FALSE;
-
-                    switch (bank) {
-                        case SOUND_BANK_MOVING:
-                            if (!(sSoundBanks[bank][soundIndex].soundBits & SOUND_CONSTANT_FREQUENCY)) {
-                                if (sSoundMovingSpeed[bank] > 8) {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(
-                                        0x02020000 | ((channelIndex & 0xff) << 8),
-                                        get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1));
-#else
-                                    value = get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                        value;
-#endif
-                                } else {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8),
-                                                  get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1)
-                                                      * ((sSoundMovingSpeed[bank] + 8.0f) / 16));
-#else
-                                    value = get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                        (sSoundMovingSpeed[bank] + 8.0f) / 16 * value;
-#endif
-                                }
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8),
-                                              get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                            *sSoundBanks[bank][soundIndex].z));
-#else
-                                gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan =
-                                    get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                  *sSoundBanks[bank][soundIndex].z);
-#endif
-
-                                if ((sSoundBanks[bank][soundIndex].soundBits & SOUNDARGS_MASK_SOUNDID)
-                                    == (SOUND_MOVING_FLYING & SOUNDARGS_MASK_SOUNDID)) {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                        get_sound_freq_scale(bank, soundIndex) + ((f32) sSoundMovingSpeed[bank] / 80.0f));
-#else
-                                    value = get_sound_freq_scale(bank, soundIndex);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                        ((f32) sSoundMovingSpeed[bank] / 80.0f) + value;
-#endif
-                                } else {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                        get_sound_freq_scale(bank, soundIndex) + ((f32) sSoundMovingSpeed[bank] / 400.0f));
-#else
-                                    value = get_sound_freq_scale(bank, soundIndex);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                        ((f32) sSoundMovingSpeed[bank] / 400.0f) + value;
-#endif
-                                }
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                func_802ad770(0x05020000 | ((channelIndex & 0xff) << 8),
-                                              get_sound_reverb(bank, soundIndex, channelIndex));
-#else
-                                gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->reverbVol =
-                                    get_sound_reverb(bank, soundIndex, channelIndex);
-#endif
-
-                                break;
-                            }
-                        // fallthrough
-                        case SOUND_BANK_MENU:
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                            func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8), 1);
-                            func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8), 64);
-                            func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_freq_scale(bank, soundIndex));
-#else
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume = 1.0f;
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan = 0.5f;
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale = gConfig.audioFrequency;
-#endif
-                            break;
-                        case SOUND_BANK_ACTION:
-                        case SOUND_BANK_VOICE:
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                            func_802ad770(0x05020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_reverb(bank, soundIndex, channelIndex));
-                            func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1));
-                            func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                        *sSoundBanks[bank][soundIndex].z)
-                                                  * 127.0f
-                                              + 0.5f);
-                            func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_freq_scale(bank, soundIndex));
-#else
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan =
-                                get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                              *sSoundBanks[bank][soundIndex].z);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                get_sound_freq_scale(bank, soundIndex);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->reverbVol =
-                                get_sound_reverb(bank, soundIndex, channelIndex);
-#endif
-                            break;
-                        default:
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                            func_802ad770(0x05020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_reverb(bank, soundIndex, channelIndex));
-                            func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK2));
-                            func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                        *sSoundBanks[bank][soundIndex].z)
-                                                  * 127.0f
-                                              + 0.5f);
-                            func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_freq_scale(bank, soundIndex));
-#else
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->reverbVol =
-                                get_sound_reverb(bank, soundIndex, channelIndex);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK2);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan =
-                                get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                              *sSoundBanks[bank][soundIndex].z);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                get_sound_freq_scale(bank, soundIndex);
-#endif
-                            break;
-                    }
-                } else if (gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->layers[0] == NULL) {
-                    update_background_music_after_sound(bank, soundIndex);
-                    sSoundBanks[bank][soundIndex].soundStatus = SOUND_STATUS_STOPPED;
-                    delete_sound_from_bank(bank, soundIndex);
-                } else if (soundStatus == SOUND_STATUS_STOPPED
-                           && gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]
-                                      ->layers[0]->finished == FALSE) {
-                    update_background_music_after_sound(bank, soundIndex);
-                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->soundScriptIO[0] = 0;
-                    delete_sound_from_bank(bank, soundIndex);
-                }
-                // If sound has finished playing, then delete it
-                // @bug (JP sound glitch) On JP, ...->layers[0] has not been checked for null,
-                // so this access can crash if an earlier layer allocation failed due to too
-                // many sounds playing at once. This crash is comparatively common; RTA
-                // speedrunners even have a setup for avoiding it within the SSL pyramid:
-                // https://www.youtube.com/watch?v=QetyTgbQxcw
-                else if (gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->layers[0]->enabled
-                         == FALSE) {
-                    update_background_music_after_sound(bank, soundIndex);
-                    sSoundBanks[bank][soundIndex].soundStatus = SOUND_STATUS_STOPPED;
-                    delete_sound_from_bank(bank, soundIndex);
-                } else {
-                    // Exactly the same code as before. Unfortunately we can't
-                    // make a macro out of this, because then everything ends up
-                    // on the same line after preprocessing, and the compiler,
-                    // somehow caring about line numbers, makes it not match (it
-                    // computes function arguments in the wrong order).
-                    switch (bank) {
-                        case SOUND_BANK_MOVING:
-                            if (!(sSoundBanks[bank][soundIndex].soundBits & SOUND_CONSTANT_FREQUENCY)) {
-                                if (sSoundMovingSpeed[bank] > 8) {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(
-                                        0x02020000 | ((channelIndex & 0xff) << 8),
-                                        get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1));
-#else
-                                    value = get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                        value;
-#endif
-                                } else {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8),
-                                                  get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1)
-                                                      * ((sSoundMovingSpeed[bank] + 8.0f) / 16));
-#else
-                                    value = get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                        (sSoundMovingSpeed[bank] + 8.0f) / 16 * value;
-#endif
-                                }
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8),
-                                              get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                            *sSoundBanks[bank][soundIndex].z));
-#else
-                                gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan =
-                                    get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                  *sSoundBanks[bank][soundIndex].z);
-#endif
-
-                                if ((sSoundBanks[bank][soundIndex].soundBits & SOUNDARGS_MASK_SOUNDID)
-                                    == (SOUND_MOVING_FLYING & SOUNDARGS_MASK_SOUNDID)) {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(
-                                        0x04020000 | ((channelIndex & 0xff) << 8),
-                                        get_sound_freq_scale(bank, soundIndex)
-                                            + ((f32) sSoundMovingSpeed[bank] / 80.0f));
-#else
-                                    value = get_sound_freq_scale(bank, soundIndex);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                        ((f32) sSoundMovingSpeed[bank] / 80.0f) + value;
-#endif
-                                } else {
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                    func_802ad728(
-                                        0x04020000 | ((channelIndex & 0xff) << 8),
-                                        get_sound_freq_scale(bank, soundIndex)
-                                            + ((f32) sSoundMovingSpeed[bank] / 400.0f));
-#else
-                                    value = get_sound_freq_scale(bank, soundIndex);
-                                    gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                        ((f32) sSoundMovingSpeed[bank] / 400.0f) + value;
-#endif
-                                }
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                                func_802ad770(0x05020000 | ((channelIndex & 0xff) << 8),
-                                              get_sound_reverb(bank, soundIndex, channelIndex));
-#else
-                                gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->reverbVol =
-                                    get_sound_reverb(bank, soundIndex, channelIndex);
-#endif
-
-                                break;
-                            }
-                        // fallthrough
-                        case SOUND_BANK_MENU:
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                            func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8), 1);
-                            func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8), 64);
-                            func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_freq_scale(bank, soundIndex));
-#else
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume = 1.0f;
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan = 0.5f;
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale = gConfig.audioFrequency;
-#endif
-                            break;
-                        case SOUND_BANK_ACTION:
-                        case SOUND_BANK_VOICE:
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                            func_802ad770(0x05020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_reverb(bank, soundIndex, channelIndex));
-                            func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1));
-                            func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                        *sSoundBanks[bank][soundIndex].z)
-                                                  * 127.0f
-                                              + 0.5f);
-                            func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_freq_scale(bank, soundIndex));
-#else
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK1);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan =
-                                get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                              *sSoundBanks[bank][soundIndex].z);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                get_sound_freq_scale(bank, soundIndex);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->reverbVol =
-                                get_sound_reverb(bank, soundIndex, channelIndex);
-#endif
-                            break;
-                        default:
-#if defined(VERSION_EU) || defined(VERSION_SH)
-                            func_802ad770(0x05020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_reverb(bank, soundIndex, channelIndex));
-                            func_802ad728(0x02020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK2));
-                            func_802ad770(0x03020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                                        *sSoundBanks[bank][soundIndex].z)
-                                                  * 127.0f
-                                              + 0.5f);
-                            func_802ad728(0x04020000 | ((channelIndex & 0xff) << 8),
-                                          get_sound_freq_scale(bank, soundIndex));
-#else
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->reverbVol =
-                                get_sound_reverb(bank, soundIndex, channelIndex);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->volume =
-                                get_sound_volume(bank, soundIndex, VOLUME_RANGE_UNK2);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->pan =
-                                get_sound_pan(*sSoundBanks[bank][soundIndex].x,
-                                              *sSoundBanks[bank][soundIndex].z);
-                            gSequencePlayers[SEQ_PLAYER_SFX].channels[channelIndex]->freqScale =
-                                get_sound_freq_scale(bank, soundIndex);
-#endif
-                            break;
-                    }
-                }
-            }
-
-            // Increment to the next channel that this bank owns
-            channelIndex++;
+    for (int bank = 0; bank < SOUND_BANK_COUNT; bank++) {
+        int index = select_current_sound(bank);
+        if (index == SOUND_INDEX_NONE) {
+            continue;
         }
 
-        // Increment to the first channel index of the next bank
-        // (In practice sUsedChannelsForSoundBank[i] = sMaxChannelsForSoundBank[i] = 1, so this
-        // doesn't do anything)
-        channelIndex += sMaxChannelsForSoundBank[bank] - sUsedChannelsForSoundBank[bank];
+        struct SoundCharacteristics *sound = &sSoundBanks[bank][index];
+        struct SequenceChannel *channel = player->channels[bank];
+        sound->soundStatus = sound->soundBits & SOUNDARGS_MASK_STATUS;
+        if (sound->soundStatus == SOUND_STATUS_WAITING) {
+            if (sound->soundBits & SOUND_LOWER_BACKGROUND_MUSIC) {
+                sSoundBanksThatLowerBackgroundMusic |= 1 << bank;
+                begin_background_music_fade(50);
+            }
+
+            sound->soundBits++;
+            sound->soundStatus = SOUND_STATUS_PLAYING;
+            channel->soundScriptIO[4] = sound->soundBits >> SOUNDARGS_SHIFT_SOUNDID;
+            channel->soundScriptIO[0] = 1;
+            channel->stopScript = FALSE;
+        } else {
+            struct SequenceChannelLayer *layer = channel->layers[0];
+            int stopScript = sound->soundStatus == SOUND_STATUS_STOPPED && layer && !layer->finished;
+            if (!layer || !layer->enabled || stopScript) {
+                update_background_music_after_sound(bank, index);
+                if (stopScript) {
+                    channel->soundScriptIO[0] = 0;
+                }
+                delete_sound_from_bank(bank, index);
+                continue;
+            }
+        }
+        update_sound_parameters(bank, sound, channel);
     }
 }
 
@@ -1897,33 +1489,15 @@ void sound_init(void) {
     u8 i, j;
 
     for (i = 0; i < SOUND_BANK_COUNT; i++) {
-        // Set each sound in the bank to STOPPED
-        for (j = 0; j < ARRAY_COUNT(sSoundBanks[0]); j++) {
-            sSoundBanks[i][j].soundStatus = SOUND_STATUS_STOPPED;
-        }
-
-        // Remove current sounds
-        for (j = 0; j < MAX_CHANNELS_PER_SOUND_BANK; j++) {
-            sCurrentSound[i][j] = 0xff;
-        }
-
+        sCurrentSound[i] = SOUND_INDEX_NONE;
         sSoundBankUsedListBack[i] = 0;
         sSoundBankFreeListFront[i] = 1;
-        sNumSoundsInBank[i] = 0;
-    }
+        sSoundBanks[i][0].next = SOUND_INDEX_NONE;
 
-    for (i = 0; i < SOUND_BANK_COUNT; i++) {
-        // Set used list to empty
-        sSoundBanks[i][0].prev = 0xff;
-        sSoundBanks[i][0].next = 0xff;
-
-        // Set free list to contain every sound slot
-        for (j = 1; j < ARRAY_COUNT(sSoundBanks[0]) - 1; j++) {
-            sSoundBanks[i][j].prev = j - 1;
+        for (j = 1; j < ARRAY_COUNT(sSoundBanks[i]) - 1; j++) {
             sSoundBanks[i][j].next = j + 1;
         }
-        sSoundBanks[i][j].prev = j - 1;
-        sSoundBanks[i][j].next = 0xff;
+        sSoundBanks[i][j].next = SOUND_INDEX_NONE;
     }
 
     for (j = 0; j < SEQUENCE_PLAYERS; j++) {
@@ -1950,27 +1524,6 @@ void sound_init(void) {
     sSoundRequestCount = 0;
 }
 
-// (unused)
-void get_currently_playing_sound(u8 bank, u8 *numPlayingSounds, u8 *numSoundsInBank, u8 *soundId) {
-    u8 i;
-    u8 count = 0;
-
-    for (i = 0; i < sMaxChannelsForSoundBank[bank]; i++) {
-        if (sCurrentSound[bank][i] != 0xff) {
-            count++;
-        }
-    }
-    *numPlayingSounds = count;
-
-    *numSoundsInBank = sNumSoundsInBank[bank];
-
-    if (sCurrentSound[bank][0] != 0xff) {
-        *soundId = (u8)(sSoundBanks[bank][sCurrentSound[bank][0]].soundBits >> SOUNDARGS_SHIFT_SOUNDID);
-    } else {
-        *soundId = 0xff;
-    }
-}
-
 /**
  * Called from threads: thread5_game_loop
  */
@@ -1982,7 +1535,7 @@ void stop_sound(u32 soundBits, f32 *pos) {
         // If sound has same id and source position pointer
         if ((u16)(soundBits >> SOUNDARGS_SHIFT_SOUNDID)
                 == (u16)(sSoundBanks[bank][soundIndex].soundBits >> SOUNDARGS_SHIFT_SOUNDID)
-            && sSoundBanks[bank][soundIndex].x == pos) {
+            && sSoundBanks[bank][soundIndex].position == pos) {
 
             // Mark sound for deletion
             update_background_music_after_sound(bank, soundIndex);
@@ -2004,7 +1557,7 @@ void stop_sounds_from_source(f32 *pos) {
     for (bank = 0; bank < SOUND_BANK_COUNT; bank++) {
         soundIndex = sSoundBanks[bank][0].next;
         while (soundIndex != 0xff) {
-            if (sSoundBanks[bank][soundIndex].x == pos) {
+            if (sSoundBanks[bank][soundIndex].position == pos) {
                 update_background_music_after_sound(bank, soundIndex);
                 sSoundBanks[bank][soundIndex].soundBits = NO_SOUND;
             }
@@ -2460,7 +2013,11 @@ void play_toads_jingle(void) {
  * Called from threads: thread5_game_loop
  */
 void sound_reset(u8 reverbPresetId) {
+#if defined(VERSION_EU) || defined(VERSION_SH)
+    if (reverbPresetId >= ARRAY_COUNT(sReverbSettings)) {
+#else
     if (reverbPresetId >= ARRAY_COUNT(gReverbSettings)) {
+#endif
         reverbPresetId = 0;
     }
     sGameLoopTicked = 0;

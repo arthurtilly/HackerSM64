@@ -44,6 +44,11 @@ enum AreaFlags {
     AREA_FLAG_LOAD
 };
 
+struct ObjectRestPose {
+    Mat4 world;
+    Mtx fixed;
+};
+
 struct Area {
     s8 index;
     s8 flags;
@@ -52,10 +57,12 @@ struct Area {
     struct GraphNodeRoot *graphNode;
     struct Camera *camera;
     const struct LevelZone *zone;
-    const struct GalaxyFlyInFrame *flyIn;
-    u16 flyInFrames;
+    const struct ZoneRail *rails;
+    const struct ZoneRail *flyInRail;
+    const struct RailCameraShot *flyInShots;
     const struct ZoneLight *lights;
-    u16 lightCount;
+    struct ObjectRestPose *restPoses;
+    u16 railCount, flyInShotCount, lightCount;
     struct PlanetSystem *planet;
     TerrainData *terrainData; // Inline terrain for the title and file menus.
     struct SpawnInfo *objectSpawnInfos;
@@ -188,6 +195,12 @@ void unload_mario_area(void);
 void area_update_objects(void);
 enum { GRAVITY_TURN_STEP = 0x400 }; // 5.625 degrees per 30 Hz frame.
 void apply_zone_gravity(struct Object *obj);
+const struct ZoneRail *area_get_rail(const struct Area *area, u32 id);
+void rail_prepare(struct ZoneRailPoint *points, s32 count);
+// Progress is a fraction of total rail distance. Direction is optional and has unit length on a moving span.
+void rail_sample(const struct ZoneRail *rail, f32 progress, Vec3f pos, Vec3f direction);
+// Start at zero, then carry the same frame through successive samples of a flight.
+void rail_follow(const struct ZoneRail *rail, f32 progress, s16 initialYaw, Vec3f pos, Quat *frame);
 const struct ZoneLight *area_light_at(const Vec3f pos);
 extern const struct ZoneGravity *gZoneGravity;
 void play_transition(s16 transType, s16 time, u8 red, u8 green, u8 blue);

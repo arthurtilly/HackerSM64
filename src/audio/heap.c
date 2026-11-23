@@ -79,12 +79,12 @@ void func_sh_802f23ec(void);
 void unk_pools_init(u32 size1, u32 size2);
 #endif
 
-#if defined(VERSION_EU)
+#ifndef VERSION_SH
 /**
  * Assuming 'k' in [9, 24],
  * Computes a newton's method step for f(x) = x^k - d
  */
-f64 root_newton_step(f64 x, s32 k, f64 d) {
+static f64 root_newton_step(f64 x, s32 k, f64 d) {
     f64 deg2 = x * x;
     f64 deg4 = deg2 * deg2;
     f64 deg8 = deg4 * deg4;
@@ -109,40 +109,34 @@ f64 root_newton_step(f64 x, s32 k, f64 d) {
     return x - fx / deriv;
 }
 
-/**
- * Assuming 'k' in [9, 24],
- * Computes d ^ (1/k)
- *
- * @return the root, or 1.0 if d is 0
- */
-f64 kth_root(f64 d, s32 k) {
-    f64 root = 1.5;
-    f64 next;
-    f64 diff;
-    s32 i;
-    if (d == 0.0) {
-        root = 1.0;
-    } else {
-        for (i = 0; i < 64; i++) {
-            next = root_newton_step(root, k, d);
-            diff = next - root;
-
-            if (diff < 0) {
-                diff = -diff;
-            }
-
-            if (diff < 1e-07) {
-                root = next;
-                break;
-            } else {
-                root = next;
-            }
-        }
+static f64 kth_root(f64 d, s32 k, f64 root) {
+    for (s32 i = 0; i < 64; i++) {
+        f64 next = root_newton_step(root, k, d);
+        f64 diff = next - root;
+        root = next;
+        if (__builtin_fabs(diff) < 1e-7) break;
     }
-
     return root;
 }
 
+struct VolumeRamp gVolumeRamps[3][1 << VOL_RAMPING_EXPONENT];
+
+void build_volume_ramps(void) {
+    for (s32 row = 0; row < 3; row++) {
+        struct VolumeRamp *table = gVolumeRamps[row];
+        f64 root = 1.5;
+        table[0] = (struct VolumeRamp) { 65536.0f, 1.0f };
+        // Reuse the previous volume's root as the starting point for the next.
+        for (s32 i = 1; i < (1 << VOL_RAMPING_EXPONENT); i++) {
+            root = kth_root(i << (15 - VOL_RAMPING_EXPONENT), 16 + row, root);
+            table[i].target = 65536.0 * root;
+            table[i].source = 1.0 / root;
+        }
+    }
+}
+#endif
+
+#ifdef VERSION_EU
 void build_vol_rampings_table(s32 UNUSED unused, s32 len) {
     s32 i;
     s32 step;
@@ -155,12 +149,12 @@ void build_vol_rampings_table(s32 UNUSED unused, s32 len) {
             d = 1;
         }
 
-        gLeftVolRampings[0][i]  = kth_root(      d, k - 1);
-        gRightVolRampings[0][i] = kth_root(1.0 / d, k - 1) * 65536.0;
-        gLeftVolRampings[1][i]  = kth_root(      d, k);
-        gRightVolRampings[1][i] = kth_root(1.0 / d, k) * 65536.0;
-        gLeftVolRampings[2][i]  = kth_root(      d, k + 1);
-        gRightVolRampings[2][i] = kth_root(1.0 / d, k + 1) * 65536.0;
+        gLeftVolRampings[0][i]  = kth_root(      d, k - 1, 1.5);
+        gRightVolRampings[0][i] = kth_root(1.0 / d, k - 1, 1.5) * 65536.0;
+        gLeftVolRampings[1][i]  = kth_root(      d, k, 1.5);
+        gRightVolRampings[1][i] = kth_root(1.0 / d, k, 1.5) * 65536.0;
+        gLeftVolRampings[2][i]  = kth_root(      d, k + 1, 1.5);
+        gRightVolRampings[2][i] = kth_root(1.0 / d, k + 1, 1.5) * 65536.0;
     }
 }
 #endif
@@ -1291,7 +1285,9 @@ void audio_reset_session(void) {
     }
 #endif
 */
+#ifdef VERSION_SH
     gSampleDmaNumListItems = 0;
+#endif
 #if defined(VERSION_EU) || defined(VERSION_SH)
     gAudioBufferParameters.frequency = preset->frequency;
     gAudioBufferParameters.aiFrequency = osAiSetFrequency(gAudioBufferParameters.frequency);
@@ -1432,7 +1428,9 @@ void audio_reset_session(void) {
     init_reverb_us(reverbPresetId);
 #endif
 
+#ifdef VERSION_SH
     init_sample_dma_buffers();
+#endif
 
 #if defined(VERSION_EU)
     build_vol_rampings_table(0, gAudioBufferParameters.samplesPerUpdate);

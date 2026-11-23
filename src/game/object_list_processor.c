@@ -102,11 +102,6 @@ struct Object *gMarioObject;
 struct Object *gCurrentObject;
 
 /**
- * The next object behavior command to be executed.
- */
-const BehaviorScript *gCurBhvCommand;
-
-/**
  * The number of objects that were processed last frame, which may miss some
  * objects that were spawned last frame and all objects that were spawned this
  * frame. It also includes objects that were unloaded last frame.

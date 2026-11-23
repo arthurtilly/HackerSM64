@@ -66,6 +66,14 @@ LEVEL_ZONE(moon) = {
 };
 ```
 
+### Rails
+
+Give each rail at least two `ZoneRailPoint` anchors in zone coordinates. Set each handle to its offset from the anchor. A cubic span uses the first anchor's `outgoing` handle and the next anchor's `incoming` handle. Omit both for a straight span. Register the array with `ZONE_RAIL(id, points)` in the zone's `.rails` table. An actor can look up its zone-local ID with `area_get_rail(area, id)` and use the rail while the area is loaded.
+
+`rail_sample` takes a fraction of the total rail distance from 0 to 1 and returns the position on the curve. Pass a direction vector for the unit tangent or `NULL` for position alone. The loader measures each span once. For a flight, call `rail_follow` at zero with the initial yaw, then pass the same orientation through successive samples. Galaxy points Mario's head along the next 1% of the curve and carries his facing through each turn.
+
+Good Egg's Layer A `ScenarioStarter` uses rail 18, a flight time of 350 Wii ticks, and CameraSetId 2. Its three `RailCameraShot` records come from `EggStarGalaxy.arc`'s `camera/cameraparam.bcam`. Shot duration and blend time use 60 Hz ticks. The entrance advances two ticks per game frame, times Mario's spin from the flight animation lengths, and releases him with the rail's final velocity. [Galaxy's ScenarioStarter](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Demo/ScenarioStarter.cpp) [Galaxy's rail camera](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/MapObj/SpinDriverCamera.cpp)
+
 ### Gravity fields
 
 Each gravity sample combines the highest-priority fields at that point with Galaxy's inverse-square weighting. Objects sample at their origin. Mario spawns using his feet, then samples both his feet and his body center (60 units along local up, or 40 with a short hitbox). He uses the center direction unless the two directions have a dot product below 0.9 and the foot direction is closer to his previous pull. Each actor keeps its own acceleration. Stock maps use local down `(0, -1, 0)` without allocating a gravity table.

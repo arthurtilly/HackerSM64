@@ -628,6 +628,7 @@ static ALWAYS_INLINE void quat_from_yaw(Quat *dest, s16 yaw) {
 void quat_mul(Quat *dest, const Quat *a, const Quat *b);
 void quat_normalize(Quat *q);
 void quat_nlerp(Quat *dest, const Quat *a, const Quat *b, f32 t);
+void quat_slerp(Quat *dest, const Quat *a, const Quat *b, f32 t);
 void quat_from_zxy(Quat *dest, const Vec3s angle);
 void quat_from_to(Quat *dest, const Vec3f from, const Vec3f to, const Vec3f halfTurnAxis);
 void quat_from_up_forward(Quat *dest, const Vec3f up, const Vec3f forward);

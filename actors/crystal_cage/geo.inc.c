@@ -2,7 +2,7 @@
     GEO_BILLBOARD_WITH_ROLL(x, y, z), GEO_OPEN_NODE(), GEO_ASM(color, geo_draw_star_bit), GEO_CLOSE_NODE()
 
 const GeoLayout crystal_cage_geo[] = {
-	GEO_NODE_START(),
+	GEO_CULLING_SPHERE(215, 65),
 	GEO_OPEN_NODE(),
 		GEO_SWITCH_CASE(3, geo_switch_anim_state),
 		GEO_OPEN_NODE(),

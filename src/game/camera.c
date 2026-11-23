@@ -1546,24 +1546,92 @@ static void update_lakitu_goal(struct Camera *c) {
     set_zone_camera_goal(c);
 }
 
+static struct {
+    const struct RailCameraShot *shot;
+    s32 shotsLeft, tick;
+    Quat shotRotation, goal, view;
+    Vec3f focusOffset, eye;
+    f32 distance;
+} sRailCamera;
+
+void start_rail_camera(const struct RailCameraShot *shots, s32 count) {
+    sRailCamera.shot = shots;
+    sRailCamera.shotsLeft = count;
+    sRailCamera.tick = -1;
+}
+
+void tick_rail_camera(const Vec3f target, const Quat *frame, s32 onRail) {
+    if (!sRailCamera.shotsLeft) return;
+    s32 cut = sRailCamera.tick < 0;
+    const struct RailCameraShot *shot = sRailCamera.shot;
+    if (++sRailCamera.tick >= shot->duration && onRail && !cut && sRailCamera.shotsLeft > 1) {
+        shot = ++sRailCamera.shot;
+        sRailCamera.shotsLeft--;
+        sRailCamera.tick = 0;
+        cut = shot->blend == 0;
+    }
+
+    Quat rotation;
+    Vec3f back, offset = { 0 }, eye;
+    f32 distance = shot->distance;
+    if (shot->type == CAM_TYPE_EYEPOS_FIX) {
+        Vec3f up;
+        distance = camera_back(back, shot->point, target);
+        camera_screen_up(up, back, gVec3fY);
+        quat_from_up_forward(&rotation, up, back);
+    } else {
+        if (sRailCamera.tick == 0) {
+            f32 halfPitch = .5f * (shot->type == CAM_TYPE_POINT_FIX ? -shot->pitch : shot->pitch);
+            Quat pitch = { sinf(halfPitch), 0, 0, cosf(halfPitch) };
+            Quat yaw = { 0, sinf(.5f * shot->yaw), 0, cosf(.5f * shot->yaw) };
+            quat_mul(&sRailCamera.shotRotation, &yaw, &pitch);
+        }
+        if (shot->type == CAM_TYPE_POINT_FIX) {
+            rotation = sRailCamera.shotRotation;
+            vec3_diff(offset, shot->point, target);
+        } else {
+            quat_mul(&rotation, frame, &sRailCamera.shotRotation);
+        }
+    }
+
+    if (!cut && sRailCamera.tick < shot->blend) {
+        f32 rate = sqr((f32)sRailCamera.tick / shot->blend);
+        quat_slerp(&sRailCamera.goal, &sRailCamera.goal, &rotation, rate);
+        sRailCamera.distance = lerpf(sRailCamera.distance, distance, rate);
+        for (s32 i = 0; i < 3; i++) {
+            sRailCamera.focusOffset[i] = lerpf(sRailCamera.focusOffset[i], offset[i], rate);
+        }
+    } else {
+        sRailCamera.goal = rotation;
+        sRailCamera.distance = distance;
+        vec3_copy(sRailCamera.focusOffset, offset);
+    }
+    quat_rotate_vec3f(back, &sRailCamera.goal, gVec3fZ);
+    for (s32 i = 0; i < 3; i++) {
+        eye[i] = target[i] + sRailCamera.focusOffset[i] + back[i] * sRailCamera.distance;
+    }
+
+    if (cut) {
+        sRailCamera.view = sRailCamera.goal;
+        vec3_copy(sRailCamera.eye, eye);
+    } else {
+        // CameraViewInterpolator damps the displayed view after blending the shot.
+        quat_slerp(&sRailCamera.view, &sRailCamera.view, &sRailCamera.goal, .3f);
+        for (s32 i = 0; i < 3; i++) sRailCamera.eye[i] = lerpf(sRailCamera.eye[i], eye[i], .3f);
+    }
+}
+
 static void update_fly_in_camera(struct Camera *c, struct MarioState *m) {
-    s32 onRail = m->action == ACT_GALAXY_FLY_IN;
-    const struct GalaxyFlyInFrame *frame = &m->area->flyIn[onRail ? MAX(0, (s32)m->actionTimer - 1)
-                                                                  : m->area->flyInFrames - 1];
     if (gCameraMovementFlags & CAM_MOVE_INIT_CAMERA) {
         update_camera_zone(c, &sDefaultFollowZone, FALSE);
         init_camera(c);
         gCameraMovementFlags &= ~CAM_MOVE_INIT_CAMERA;
     }
-    vec3s_to_vec3f(c->pos, frame->eye);
-    vec3s_to_vec3f(c->focus, frame->focus);
-    if (!onRail) {
-        Vec3f travel;
-        vec3_diff(travel, m->pos, frame->pos);
-        vec3_add(c->focus, travel);
-    }
-    vec3_copy(c->viewUp, frame->up);
-    vec3_normalize(c->viewUp);
+    Vec3f back;
+    quat_rotate_vec3f(back, &sRailCamera.view, gVec3fZ);
+    quat_rotate_vec3f(c->viewUp, &sRailCamera.view, gVec3fY);
+    vec3_copy(c->pos, sRailCamera.eye);
+    for (s32 i = 0; i < 3; i++) c->focus[i] = c->pos[i] - back[i] * sRailCamera.distance;
     vec3_copy(gLakituState.pos, c->pos);
     vec3_copy(gLakituState.goalPos, c->pos);
     vec3_copy(gLakituState.focus, c->focus);
@@ -1574,8 +1642,9 @@ static void update_fly_in_camera(struct Camera *c, struct MarioState *m) {
 void update_camera(struct Camera *c) {
     PROFILER_GET_SNAPSHOT_TYPE(PROFILER_DELTA_COLLISION);
     gCamera = c;
-    if (gMarioState->action == ACT_GALAXY_FLY_IN
-        || (gMarioState->action == ACT_GALAXY_FLY_IN_LAND && !gMarioState->actionState)) {
+    if ((gMarioState->action == ACT_GALAXY_FLY_IN
+         || (gMarioState->action == ACT_GALAXY_FLY_IN_LAND && !gMarioState->actionState))
+        && gMarioState->area->flyInShots) {
         update_fly_in_camera(c, gMarioState);
         profiler_update(PROFILER_TIME_CAMERA, profiler_get_delta(PROFILER_DELTA_COLLISION) - first);
         return;

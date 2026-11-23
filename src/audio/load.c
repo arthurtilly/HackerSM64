@@ -7,15 +7,22 @@
 #include "heap.h"
 #include "load.h"
 #include "seqplayer.h"
+#include "game/main.h"
 #include "game/puppyprint.h"
 
-struct SharedDma {
-    /*0x0*/ u8 *buffer;       // target, points to pre-allocated buffer
-    /*0x4*/ uintptr_t source; // device address
-    /*0x8*/ u32 bufSize;      // size of buffer (converted from u16 for intentional padding to size 0x10)
-    /*0xC*/ u8 reuseIndex;    // position in sSampleDmaReuseQueue1/2, if ttl == 0
-    /*   */ // u8 pad[3];
-};                            // size = 0x10
+// Each 2 KiB page overlaps its successor by one maximum RSP ADPCM load.
+#define SAMPLE_PAGE_SIZE 0x800
+// Nine bytes encode 16 samples. Allow a partial ADPCM frame and PI alignment.
+#define SAMPLE_LOAD_SIZE ALIGN16(9 * (DEFAULT_LEN_1CH / 16 + 1) + 15)
+#define SAMPLE_CACHE_SETS MAX(1, (MAX_SIMULTANEOUS_NOTES + 1) / 2)
+#define SAMPLE_SPILL_LOADS MAX(AUDIO_FRAME_DMA_QUEUE_SIZE, MAX_SIMULTANEOUS_NOTES * MAX_UPDATES_PER_FRAME)
+
+struct SamplePage {
+    u8 *buffer;
+    uintptr_t source;
+    u32 length;
+    u32 lastFrame;
+};
 
 // EU only
 void port_eu_init(void);
@@ -40,20 +47,15 @@ OSMesgQueue gAudioDmaMesgQueue;
 OSMesg gAudioDmaMesg;
 OSIoMesg gAudioDmaIoMesg;
 
-struct SharedDma sSampleDmas[MAX_SIMULTANEOUS_NOTES * 4];
-u8 sSampleTTLs[MAX_SIMULTANEOUS_NOTES * 4];
-u32 gSampleDmaNumListItems; // sh: 0x803503D4
-u32 sSampleDmaListSize1; // sh: 0x803503D8
-
-// Circular buffer of DMAs with ttl = 0. tail <= head, wrapping around mod 256.
-u8 sSampleDmaReuseQueue1[256];
-u8 sSampleDmaReuseQueue2[256];
-u8 sSampleDmaReuseQueueTail1;
-u8 sSampleDmaReuseQueueTail2;
-u8 sSampleDmaReuseQueueHead1; // sh: 0x803505E2
-u8 sSampleDmaReuseQueueHead2; // sh: 0x803505E3
-
-// bss correct up to here
+static ALIGNED16 struct SamplePage sSampleCache[SAMPLE_CACHE_SETS][2];
+static struct SamplePage *sSampleBuckets[64];
+static ALIGNED16 u8 sSamplePages[SAMPLE_CACHE_SETS][2][SAMPLE_PAGE_SIZE + SAMPLE_LOAD_SIZE];
+// Only the PI writes these buffers after audio initialization. The RSP consumes
+// them one task later. Keep collision data separate for the two command lists.
+static ALIGNED16 u8 sSampleSpill[2][SAMPLE_SPILL_LOADS * SAMPLE_LOAD_SIZE];
+static u32 sSpillFrame;
+static u8 *sSpillNext, *sSpillEnd;
+static ALIGNED16 u8 sSilentAdpcm[SAMPLE_LOAD_SIZE];
 
 ALSeqFile *gSeqFileHeader;
 ALSeqFile *gAlCtlHeader;
@@ -152,174 +154,89 @@ void audio_dma_partial_copy_async(uintptr_t *devAddr, u8 **vAddr, ssize_t *remai
     *vAddr += transfer;
 }
 
-void decrease_sample_dma_ttls() {
-    u32 i;
-
-    for (i = 0; i < sSampleDmaListSize1; i++) {
-        if (sSampleTTLs[i] != 0) {
-            sSampleTTLs[i]--;
-            if (sSampleTTLs[i] == 0) {
-                sSampleDmas[i].reuseIndex = sSampleDmaReuseQueueHead1;
-                sSampleDmaReuseQueue1[sSampleDmaReuseQueueHead1++] = (u8) i;
-            }
-        }
-    }
-
-    for (i = sSampleDmaListSize1; i < gSampleDmaNumListItems; i++) {
-        if (sSampleTTLs[i] != 0) {
-            sSampleTTLs[i]--;
-            if (sSampleTTLs[i] == 0) {
-                sSampleDmas[i].reuseIndex = sSampleDmaReuseQueueHead2;
-                sSampleDmaReuseQueue2[sSampleDmaReuseQueueHead2++] = (u8) i;
-            }
-        }
-    }
+void wait_for_sample_dmas(void) {
+    s32 count = gCurrAudioFrameDmaCount;
+    while (count-- > 0) osRecvMesg(&gCurrAudioFrameDmaQueue, NULL, OS_MESG_BLOCK);
 }
 
-void *dma_sample_data(uintptr_t devAddr, u32 size, s32 arg2, u8 *dmaIndexRef) {
-    s32 hasDma = FALSE;
-    struct SharedDma *dma;
-    uintptr_t dmaDevAddr;
-    u32 transfer;
-    u32 i;
-    u32 dmaIndex;
-    ssize_t bufferPos;
-
-    if (arg2 != 0 || *dmaIndexRef >= sSampleDmaListSize1) {
-        for (i = sSampleDmaListSize1; i < gSampleDmaNumListItems; i++) {
-            dma = &sSampleDmas[i];
-            bufferPos = devAddr - dma->source;
-            if (0 <= bufferPos && (size_t) bufferPos <= dma->bufSize - size) {
-                // We already have a DMA request for this memory range.
-                if (sSampleTTLs[i] == 0 && sSampleDmaReuseQueueTail2 != sSampleDmaReuseQueueHead2) {
-                    // Move the DMA out of the reuse queue, by swapping it with the
-                    // tail, and then incrementing the tail.
-                    if (dma->reuseIndex != sSampleDmaReuseQueueTail2) {
-                        sSampleDmaReuseQueue2[dma->reuseIndex] =
-                            sSampleDmaReuseQueue2[sSampleDmaReuseQueueTail2];
-                        sSampleDmas[sSampleDmaReuseQueue2[sSampleDmaReuseQueueTail2]].reuseIndex =
-                            dma->reuseIndex;
-                    }
-                    sSampleDmaReuseQueueTail2++;
-                }
-                sSampleTTLs[i] = 60;
-                *dmaIndexRef = (u8) i;
-                return (devAddr - dma->source) + dma->buffer;
+static u8 *alloc_sample_spill(u32 length, u32 frame) {
+    if (sSpillFrame != frame || sSpillNext == NULL) {
+        sSpillFrame = frame;
+        sSpillNext = sSampleSpill[gAudioTaskIndex];
+        sSpillEnd = sSpillNext + sizeof(sSampleSpill[0]);
+    }
+    if ((u32) (sSpillEnd - sSpillNext) < length) {
+        // Lend an idle cache page to a task with unusually many hash collisions.
+        for (u32 set = 0; set < SAMPLE_CACHE_SETS; set++) {
+            for (u32 way = 0; way < 2; way++) {
+                struct SamplePage *page = &sSampleCache[set][way];
+                if (page->length && frame - page->lastFrame < 2) continue;
+                page->source = 0;
+                page->length = sizeof(sSamplePages[0][0]);
+                page->lastFrame = frame;
+                sSpillNext = page->buffer;
+                sSpillEnd = sSpillNext + sizeof(sSamplePages[0][0]);
+                goto allocated;
             }
         }
+        return NULL;
+    }
+allocated:
+    sSpillNext += length;
+    return sSpillNext - length;
+}
 
-        if (sSampleDmaReuseQueueTail2 != sSampleDmaReuseQueueHead2 && arg2 != 0) {
-            // Allocate a DMA from reuse queue 2. This queue can be empty, since
-            // TTL 60 is pretty large.
-            dmaIndex = sSampleDmaReuseQueue2[sSampleDmaReuseQueueTail2];
-            sSampleDmaReuseQueueTail2++;
-            dma = sSampleDmas + dmaIndex;
-            sSampleTTLs[dmaIndex] = 2;
-            hasDma = TRUE;
-        }
+static __attribute__((cold, noinline)) u8 *fetch_sample_page(struct SamplePage *ways, uintptr_t base, u32 within,
+                                                            u32 size, uintptr_t sampleEnd) {
+    u32 frame = gAudioFrameCount;
+    u32 length;
+    u8 *buffer;
+    u32 victim = !ways[1].length ||
+                 (ways[0].length && frame - ways[1].lastFrame > frame - ways[0].lastFrame);
+
+    if (ways[victim].length == 0 || frame - ways[victim].lastFrame >= 2) {
+        // The bank's no-loop end can round up into one last nine-byte ADPCM frame.
+        length = sampleEnd + 9 - base;
+        length = ALIGN16(MIN(sizeof(sSamplePages[0][0]), MAX(length, within + size)));
+        ways[victim].source = base;
+        ways[victim].length = length;
+        ways[victim].lastFrame = frame;
+        buffer = ways[victim].buffer;
     } else {
-        dma = sSampleDmas + *dmaIndexRef;
-        bufferPos = devAddr - dma->source;
-        if (0 <= bufferPos && (size_t) bufferPos <= dma->bufSize - size) {
-            // We already have DMA for this memory range.
-            if (sSampleTTLs[*dmaIndexRef] == 0) {
-                // Move the DMA out of the reuse queue, by swapping it with the
-                // tail, and then incrementing the tail.
-                if (dma->reuseIndex != sSampleDmaReuseQueueTail1) {
-                    sSampleDmaReuseQueue1[dma->reuseIndex] =
-                        sSampleDmaReuseQueue1[sSampleDmaReuseQueueTail1];
-                    sSampleDmas[sSampleDmaReuseQueue1[sSampleDmaReuseQueueTail1]].reuseIndex =
-                        dma->reuseIndex;
-                }
-                sSampleDmaReuseQueueTail1++;
-            }
-            sSampleTTLs[*dmaIndexRef] = 2;
-            return dma->buffer + (devAddr - dma->source);
-        }
+        // Both ways are referenced by this task or the preceding one.
+        base += within & ~15u;
+        within &= 15;
+        length = ALIGN16(within + size);
+        buffer = alloc_sample_spill(length, frame);
+        if (buffer == NULL) return sSilentAdpcm + within;
     }
 
-    if (!hasDma) {
-        // Allocate a DMA from reuse queue 1. This queue will hopefully never
-        // be empty, since TTL 2 is so small.
-        dmaIndex = sSampleDmaReuseQueue1[sSampleDmaReuseQueueTail1++];
-        dma = sSampleDmas + dmaIndex;
-        sSampleTTLs[dmaIndex] = 2;
-        hasDma = TRUE;
+    if (gCurrAudioFrameDmaCount == AUDIO_FRAME_DMA_QUEUE_SIZE) {
+        wait_for_sample_dmas();
+        gCurrAudioFrameDmaCount = 0;
     }
-
-    transfer = dma->bufSize;
-    dmaDevAddr = devAddr & ~0xF;
-    dma->source = dmaDevAddr;
-#ifdef VERSION_US // HACKERSM64_DO: Is there a reason this only exists in US?
-    osInvalDCache(dma->buffer, transfer);
-#endif
-    osPiStartDma(&gCurrAudioFrameDmaIoMesgBufs[gCurrAudioFrameDmaCount++], OS_MESG_PRI_NORMAL,
-                     OS_READ, dmaDevAddr, dma->buffer, transfer, &gCurrAudioFrameDmaQueue);
-    *dmaIndexRef = dmaIndex;
-    return (devAddr - dmaDevAddr) + dma->buffer;
+    OSIoMesg *msg = &gCurrAudioFrameDmaIoMesgBufs[gCurrAudioFrameDmaCount++];
+    if (osPiStartDma(msg, OS_MESG_PRI_NORMAL, OS_READ, base, buffer, length, &gCurrAudioFrameDmaQueue) != 0) {
+        // libultra prepared the message but its nonblocking send found the PI queue full.
+        osSendMesg(&gPIMesgQueue, (OSMesg) msg, OS_MESG_BLOCK);
+    }
+    return buffer + within;
 }
 
-
-void init_sample_dma_buffers() {
-    s32 i;
-    s32 sDmaBufSize;
-    
-    sDmaBufSize = DMA_BUF_SIZE_0;
-
-#if defined(VERSION_EU)
-    for (i = 0; i < gMaxSimultaneousNotes * 3 * gAudioBufferParameters.presetUnk4; i++) {
-#else
-    for (i = 0; i < gMaxSimultaneousNotes * 3; i++) {
-#endif
-        sSampleDmas[gSampleDmaNumListItems].buffer = soundAlloc(&gNotesAndBuffersPool, sDmaBufSize);
-        if (sSampleDmas[gSampleDmaNumListItems].buffer == NULL) {
-            break;
+u8 *dma_sample_data(const struct AudioBankSample *sample, u32 offset, u32 size) {
+    uintptr_t start = (uintptr_t) sample->sampleAddr;
+    uintptr_t base = (start + (offset & ~(SAMPLE_PAGE_SIZE - 1))) & ~(uintptr_t) 15;
+    u32 within = start + offset - base;
+    u32 hash = (base >> 4) ^ (base >> 11);
+    struct SamplePage *ways = sSampleBuckets[hash & (ARRAY_COUNT(sSampleBuckets) - 1)];
+    for (u32 way = 0; way < 2; way++) {
+        struct SamplePage *page = &ways[way];
+        if (page->source == base && within + size <= page->length) {
+            page->lastFrame = gAudioFrameCount;
+            return page->buffer + within;
         }
-        sSampleDmas[gSampleDmaNumListItems].bufSize = sDmaBufSize;
-        sSampleDmas[gSampleDmaNumListItems].source = 0;
-        sSampleTTLs[gSampleDmaNumListItems] = 0;
-        gSampleDmaNumListItems++;
     }
-
-    for (i = 0; (u32) i < gSampleDmaNumListItems; i++) {
-        sSampleDmaReuseQueue1[i] = (u8) i;
-        sSampleDmas[i].reuseIndex = (u8) i;
-    }
-
-    for (i = gSampleDmaNumListItems; i < ARRAY_COUNT(sSampleDmaReuseQueue1); i++) {
-        sSampleDmaReuseQueue1[i] = 0;
-    }
-
-    sSampleDmaReuseQueueTail1 = 0;
-    sSampleDmaReuseQueueHead1 = (u8) gSampleDmaNumListItems;
-    sSampleDmaListSize1 = gSampleDmaNumListItems;
-
-    sDmaBufSize = DMA_BUF_SIZE_1;
-
-    for (i = 0; i < gMaxSimultaneousNotes; i++) {
-        sSampleDmas[gSampleDmaNumListItems].buffer = soundAlloc(&gNotesAndBuffersPool, sDmaBufSize);
-        if (sSampleDmas[gSampleDmaNumListItems].buffer == NULL) {
-            break;
-        }
-        sSampleDmas[gSampleDmaNumListItems].bufSize = sDmaBufSize;
-        sSampleDmas[gSampleDmaNumListItems].source = 0;
-        sSampleTTLs[gSampleDmaNumListItems] = 0;
-        gSampleDmaNumListItems++;
-    }
-
-    for (i = sSampleDmaListSize1; (u32) i < gSampleDmaNumListItems; i++) {
-        sSampleDmaReuseQueue2[i - sSampleDmaListSize1] = (u8) i;
-        sSampleDmas[i].reuseIndex = (u8)(i - sSampleDmaListSize1);
-    }
-
-    // This probably meant to touch the range size1..size2 as well... but it
-    // doesn't matter, since these values are never read anyway.
-    for (i = gSampleDmaNumListItems; i < ARRAY_COUNT(sSampleDmaReuseQueue2); i++) {
-        sSampleDmaReuseQueue2[i] = sSampleDmaListSize1;
-    }
-
-    sSampleDmaReuseQueueTail2 = 0;
-    sSampleDmaReuseQueueHead2 = gSampleDmaNumListItems - sSampleDmaListSize1;
+    return fetch_sample_page(ways, base, within, size, start + sample->sampleSize);
 }
 
 #if defined(VERSION_JP) || defined(VERSION_US)
@@ -825,7 +742,15 @@ void audio_init() {
     osCreateMesgQueue(&gCurrAudioFrameDmaQueue, gCurrAudioFrameDmaMesgBufs,
                       ARRAY_COUNT(gCurrAudioFrameDmaMesgBufs));
     gCurrAudioFrameDmaCount = 0;
-    gSampleDmaNumListItems = 0;
+    for (u32 set = 0; set < SAMPLE_CACHE_SETS; set++) {
+        for (u32 way = 0; way < 2; way++) {
+            sSampleCache[set][way] = (struct SamplePage) { .buffer = sSamplePages[set][way] };
+        }
+    }
+    for (u32 i = 0; i < ARRAY_COUNT(sSampleBuckets); i++) {
+        sSampleBuckets[i] = sSampleCache[i % SAMPLE_CACHE_SETS];
+    }
+    build_volume_ramps();
 
     sound_init_main_pools(gAudioInitPoolSize);
 

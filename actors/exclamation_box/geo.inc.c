@@ -1,5 +1,5 @@
 const GeoLayout exclamation_box_geo[] = {
-    GEO_NODE_START(),
+    GEO_CULLING_SPHERE(130, 75),
     GEO_OPEN_NODE(),
         GEO_ASM(0, geo_draw_question_block),
 #ifndef DISABLE_SHADOWS

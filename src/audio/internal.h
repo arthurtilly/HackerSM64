@@ -195,7 +195,7 @@ struct AudioBankSample {
     struct AdpcmLoop *loop;
     struct AdpcmBook *book;
 #ifndef VERSION_SH
-    u32 sampleSize; // never read. either 0 or 1 mod 9, depending on padding
+    u32 sampleSize;
 #endif
 };
 
@@ -556,6 +556,25 @@ struct SequenceChannelLayer {
 #endif
 }; // size = 0x80
 
+struct NoteSynthesisBuffers {
+    s16 adpcmdecState[0x10];
+    s16 finalResampleState[0x10];
+#ifdef VERSION_SH
+    s16 unk[0x10];
+    s16 filterBuffer[0x20];
+    s16 panSamplesBuffer[0x20];
+#else
+    s16 mixEnvelopeState[0x28];
+#if defined(VERSION_EU) || defined(ENABLE_STEREO_HEADSET_EFFECTS)
+    s16 panResampleState[0x10];
+    s16 panSamplesBuffer[0x20];
+#endif
+#if defined(VERSION_EU)
+    s16 dummyResampleState[0x10];
+#endif
+#endif
+};
+
 #if defined(VERSION_EU) || defined(VERSION_SH)
 struct NoteSynthesisState {
     /*0x00*/ u8 restart;
@@ -658,12 +677,6 @@ struct Note {
     /*    , 0xB0, 0xB4*/ struct NoteSubEu noteSubEu;
 }; // size = 0xC0, known to be 0xC8 on SH
 #else
-// volatile Note, needed in synthesis_process_notes
-struct vNote {
-    /* U/J, EU  */
-    /*0x00*/ volatile u8 enabled : 1;
-    long long int force_structure_alignment;
-}; // size = 0xC0
 struct Note {
     /* U/J, EU  */
     /*0x00*/ u8 enabled               : 1;
@@ -680,14 +693,12 @@ struct Note {
 #else
     /*    */ u8 pad0[0x01];
 #endif
-    /*0x02*/ u8 sampleDmaIndex;
-    /*0x03*/ u8 priority;
-    /*0x04*/ u8 sampleCount; // 0, 8, 16, 32 or 64
-    /*0x05*/ u8 instOrWave;
-    /*0x06*/ u8 bankId; // in NoteSubEu on EU
-    /*0x07*/ u8 reverbVol; // Q1.7
-    /*0x08*/ s16 adsrVolScale;
-    /*0x0A*/ u16 samplePosFrac;
+    /*0x02*/ u8 priority;
+    /*0x03*/ u8 sampleCount; // 0, 8, 16, 32 or 64
+    /*0x04*/ u8 bankId;
+    /*0x05*/ u8 reverbVol; // Q1.7
+    /*0x06*/ s16 adsrVolScale;
+    /*0x08*/ u16 samplePosFrac;
     /*0x0C*/ s32 samplePosInt;
     /*0x10*/ f32 portamentoFreqScale;
     /*0x14*/ f32 vibratoFreqScale;
@@ -695,7 +706,7 @@ struct Note {
     /*0x1C*/ struct SequenceChannelLayer *prevParentLayer;
     /*0x20*/ struct SequenceChannelLayer *parentLayer;
     /*0x24*/ struct SequenceChannelLayer *wantedParentLayer;
-    /*0x28*/ struct NoteSynthesisBuffers *synthesisBuffers;
+    /*0x28*/ s16 *waveSamples;
     /*0x2C*/ f32 frequency;
     /*0x30*/ u16 targetVolLeft; // Q1.15, but will always be non-negative
     /*0x32*/ u16 targetVolRight; // Q1.15, but will always be non-negative
@@ -711,28 +722,10 @@ struct Note {
     /*0xA2*/ u16 headsetPanLeft;
     /*0xA4*/ u16 prevHeadsetPanRight;
     /*0xA6*/ u16 prevHeadsetPanLeft;
-    /*    */ u8 align16Padding[0x08];
 #endif
-}; // size = 0xA0, 0xB0
-#endif
-
-struct NoteSynthesisBuffers {
-    s16 adpcmdecState[0x10];
-    s16 finalResampleState[0x10];
-#ifdef VERSION_SH
-    s16 unk[0x10];
-    s16 filterBuffer[0x20];
-    s16 panSamplesBuffer[0x20];
-#else
-    s16 mixEnvelopeState[0x28];
-    s16 panResampleState[0x10];
-    s16 panSamplesBuffer[0x20];
-    s16 dummyResampleState[0x10];
-#if defined(VERSION_JP) || defined(VERSION_US)
-    s16 samples[0x40];
-#endif
-#endif
+    ALIGNED16 struct NoteSynthesisBuffers synthesisBuffers;
 };
+#endif
 
 #ifdef BETTER_REVERB
 struct BetterReverbSettings {

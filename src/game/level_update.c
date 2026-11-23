@@ -452,7 +452,7 @@ void set_mario_initial_action(struct MarioState *m, u32 spawnType, u32 actionArg
             set_mario_action(m, ACT_IDLE, 0);
             break;
         case MARIO_SPAWN_GALAXY_FLY_IN:
-            set_mario_action(m, m->area->flyInFrames >= 2 ? ACT_GALAXY_FLY_IN : ACT_IDLE, 0);
+            set_mario_action(m, m->area->flyInRail ? ACT_GALAXY_FLY_IN : ACT_IDLE, 0);
             break;
         case MARIO_SPAWN_AIRBORNE:
             set_mario_action(m, ACT_SPAWN_NO_SPIN_AIRBORNE, 0);
@@ -1407,7 +1407,7 @@ s32 init_level(void) {
         }
 #endif
         // Direct level starts (including level select) enter without a destination warp.
-        if (gCurrentArea && gCurrentArea->flyInFrames && !gCurrDemoInput) {
+        if (gCurrentArea && gCurrentArea->flyInRail && !gCurrDemoInput) {
             struct Object *entry = get_destination_warp_object(WARP_NODE_MAIN_ENTRY);
             if (entry && get_mario_spawn_type(entry) == MARIO_SPAWN_GALAXY_FLY_IN) {
                 set_mario_initial_action(gMarioState, MARIO_SPAWN_GALAXY_FLY_IN, 0);
