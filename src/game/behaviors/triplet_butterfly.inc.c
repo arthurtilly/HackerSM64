@@ -7,7 +7,7 @@ struct TripletButterflyActivationData {
 };
 
 static struct ObjectHitbox sTripletButterflyExplodeHitbox = {
-    /* interactType:      */ INTERACT_MR_BLIZZARD,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 1,
     /* numLootCoins:      */ 0,

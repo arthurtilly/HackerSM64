@@ -347,8 +347,7 @@ static s32 move_mario_in_air(struct MarioState *m, u32 stepArg) {
         if (m->vel[1] < 0.0f) return AIR_STEP_HIT_CEILING;
         struct Object *ceilingObj = m->ceil->object;
         if (m->vel[1] > 0.0f && step.ceil.type == SURFACE_BUMPABLE && ceilingObj && !ceilingObj->oIntangibleTimer) {
-            attack_object(ceilingObj, INT_HIT_FROM_BELOW);
-            hit_object_from_below(m, ceilingObj);
+            mario_attack_object(m, ceilingObj, INT_HIT_FROM_BELOW);
         }
         m->vel[1] = 0.0f;
 #ifdef HANGING_FIX

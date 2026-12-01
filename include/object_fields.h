@@ -56,7 +56,7 @@
 #define /*0x08C*/ oFlags                      OBJECT_FIELD_U32(0x01)
 #define /*0x090*/ oDialogResponse             OBJECT_FIELD_S16(0x02, 0)
 #define /*0x092*/ oDialogState                OBJECT_FIELD_S16(0x02, 1)
-#define /*0x094*/ oUnk94                      OBJECT_FIELD_U32(0x03)
+#define /*0x094*/ oAttackMask                 OBJECT_FIELD_U32(0x03)
 #define /*0x098*/ oMarioOverlap               OBJECT_FIELD_MARIO_OVERLAP(0x04)
 #define /*0x09C*/ oIntangibleTimer            OBJECT_FIELD_S32(0x05)
 /* Position vector */
@@ -441,9 +441,6 @@
 #define /*0x110*/ oCoinBaseYVel     OBJECT_FIELD_F32(0x22)
 #define /*0x1B0*/ oCoinBounceTimer  OBJECT_FIELD_S32(0x4A)
 
-/* Collision Particle */
-#define /*0x0F4*/ oCollisionParticleScale OBJECT_FIELD_F32(0x1B)
-
 /* Controllable Platform */
 #define /*0x0F8*/ oControllablePlatformWallHitDirection OBJECT_FIELD_S32(0x1C)
 #define /*0x0FC*/ oControllablePlatformInitPosY         OBJECT_FIELD_F32(0x1D)
@@ -487,8 +484,9 @@
 #define /*0x100*/ oElevatorType OBJECT_FIELD_S32(0x1E)
 
 /* Exclamation Box */
-#define /*0x0F4*/ oBoxTimeLeft   OBJECT_FIELD_S32(0x1B)
-#define /*0x0F8*/ oBoxSingleBits OBJECT_FIELD_S32(0x1C)
+#define /*0x0F4*/ oBoxTimeLeft      OBJECT_FIELD_S32(0x1B)
+#define /*0x0F8*/ oBoxSingleBits    OBJECT_FIELD_S32(0x1C)
+#define /*0x0FC*/ oBoxCollisionTree OBJECT_FIELD_VPTR(0x1D)
 
 /* Eyerok Boss */
 #define /*0x0F8*/ oEyerokBossNumHands         OBJECT_FIELD_S32(0x1C)
@@ -591,6 +589,7 @@
 
 /* Crystal Cage */
 #define oCrystalPlacements      OBJECT_FIELD_CVPTR(0x1B)
+#define oCrystalCollisionTree   OBJECT_FIELD_VPTR(0x1C)
 
 /* Octoomba */
 #define oOctoombaPatrolAxis     OBJECT_FIELD_F32(0x1B) // three world coordinates

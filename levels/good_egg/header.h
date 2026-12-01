@@ -12,6 +12,7 @@ extern const GeoLayout good_egg_dead_tree_geo[];
 extern const Collision good_egg_dead_tree_collision[];
 extern Gfx good_egg_dead_tree_good_egg_dead_tree_mesh[];
 extern const struct LevelZone good_egg_garden;
+extern const struct GalaxyFlyIn good_egg_fly_in;
 extern Gfx garden_garden_mesh[];
 extern Gfx good_egg_sky_good_egg_sky_mesh[];
 extern const u64 good_egg_glow_frames[][64];

@@ -1,7 +1,7 @@
 // eyerok.inc.c
 
 struct ObjectHitbox sEyerokHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 0,
     /* health:            */ 4,
     /* numLootCoins:      */ 0,

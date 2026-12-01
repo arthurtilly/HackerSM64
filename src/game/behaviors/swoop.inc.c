@@ -8,7 +8,7 @@
  * Hitbox for swoop.
  */
 static struct ObjectHitbox sSwoopHitbox = {
-    /* interactType:      */ INTERACT_HIT_FROM_BELOW,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 1,
     /* health:            */ 0,
     /* numLootCoins:      */ 1,

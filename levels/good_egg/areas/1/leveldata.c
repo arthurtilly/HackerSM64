@@ -1,10 +1,12 @@
 #include <ultra64.h>
 #include "sm64.h"
 #include "surface_terrains.h"
+#include "level_zone.h"
 
 #include "make_const_nonconst.h"
 #include "actors/crystal_cage/placement.h"
 #include "levels/good_egg/crystals.inc.c"
+#include "levels/good_egg/rails.inc.c"
 #include "actors/good_egg_dead_tree/model.inc.c"
 #include "actors/good_egg_dead_tree/collision.inc.c"
 #include "actors/galaxy_vegetation/model.inc.c"

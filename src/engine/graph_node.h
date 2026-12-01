@@ -125,13 +125,8 @@ struct GraphNodePerspective {
     /*0x18*/ f32 fov;   // vertical field of view in degrees
     /*0x1C*/ u16 near;  // near clipping plane
     /*0x1E*/ u16 far;   // far clipping plane
-    /*0x20*/ f32 halfFovHorizontal;
     Vec2f sphereSlope;
     Vec2f sphereExtent;
-};
-
-struct DisplayListLayer {
-    struct DisplayListBatch *head, *lastRun;
 };
 
 /** GraphNode that manages the 8 top-level display lists that will be drawn
@@ -141,7 +136,6 @@ struct DisplayListLayer {
  */
 struct GraphNodeMasterList {
     /*0x00*/ struct GraphNode node;
-    struct DisplayListLayer layers[LAYER_COUNT];
 };
 
 /** Simply used as a parent to group multiple children.
@@ -332,8 +326,7 @@ struct GraphNodeHeldObject {
     /*0x20*/ Vec3s translation;
 };
 
-/** The root radius bounds the object for frustum culling. GEO_CULL_SPHERE
- *  also uses the local sphere to test the subtree for occlusion. */
+/** A model's root radius bounds the object before building its pose. */
 struct GraphNodeCullingRadius {
     /*0x00*/ struct GraphNode node;
     /*0x14*/ s16 cullingRadius;

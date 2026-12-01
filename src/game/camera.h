@@ -51,14 +51,13 @@ enum CameraModes {
 
 enum CameraMovementFlags {
     CAM_MOVE_ZOOMED_OUT             = (1 <<  1), // 0x0002
-    CAM_MOVING_INTO_MODE            = (1 <<  8), // 0x0100
     CAM_MOVE_INIT_CAMERA            = (1 << 11), // 0x0800
     CAM_MOVE_C_UP_MODE              = (1 << 13), // 0x2000
     CAM_MOVE_PAUSE_SCREEN           = (1 << 15), // 0x8000
 };
 
 enum CameraSounds {
-    CAM_SOUND_C_UP_PLAYED           = (1 <<  0), // 0x01
+    CAM_SOUND_C_UP_PLAYED           = (1 <<  0),
     CAM_SOUND_MARIO_ACTIVE          = (1 <<  1), // 0x02
     CAM_SOUND_NORMAL_ACTIVE         = (1 <<  2), // 0x04
     CAM_SOUND_FIXED_ACTIVE          = (1 <<  5), // 0x20
@@ -67,9 +66,9 @@ enum CameraSounds {
 enum CameraFlags {
     CAM_FLAG_SMOOTH_MOVEMENT        = (1 <<  0), // 0x0001
     CAM_FLAG_BLOCK_SMOOTH_MOVEMENT  = (1 <<  1), // 0x0002
-    CAM_FLAG_FRAME_AFTER_CAM_INIT   = (1 <<  2), // 0x0004
+    CAM_FLAG_FRAME_AFTER_CAM_INIT   = (1 <<  2),
+    CAM_FLAG_START_TRANSITION       = (1 << 10),
     CAM_FLAG_SLEEPING               = (1 <<  6), // 0x0040
-    CAM_FLAG_START_TRANSITION       = (1 << 10), // 0x0400
 };
 
 enum CameraStatus {
@@ -180,15 +179,6 @@ enum Cutscenes {
  */
 #define CUTSCENE_LOOP         0x7FFF
 
-enum CameraHandCamShake {
-    HAND_CAM_SHAKE_OFF,
-    HAND_CAM_SHAKE_CUTSCENE,
-    HAND_CAM_SHAKE_UNUSED,
-    HAND_CAM_SHAKE_HANG_OWL,
-    HAND_CAM_SHAKE_HIGH,
-    HAND_CAM_SHAKE_LOW
-};
-
 // Might rename these to reflect what they are used for instead "SET_45" etc.
 enum CameraFov {
     CAM_FOV_NONE,
@@ -237,16 +227,6 @@ struct PlayerCameraState {
     /*0x1E*/ s16 cameraEvent;
     /*0x20*/ struct Object *usedObj;
 };
-
-/**
- * A point that's used in a spline, controls the direction to move the camera in
- * during the shake effect.
- */
-struct HandheldShakePoint {
-    /*0x00*/ s8 index; // only set to -1
-    /*0x04 (aligned)*/ u32 unused;
-    /*0x08*/ Vec3s point;
-}; // size = 0x10
 
 // A shot can run several camera events during the same frame.
 typedef void (*CameraEvent)(struct Camera *c);
@@ -329,8 +309,6 @@ struct Camera {
     /*0x02*/ s16 yaw;
     /*0x04*/ Vec3f focus;
     /*0x10*/ Vec3f pos;
-    // Center of rotation for radial modes.
-    Vec3f areaCenter;
     u8 cutscene;
     s16 nextYaw;
     u16 zoneCount;
@@ -354,56 +332,21 @@ struct LakituState {
      */
     Vec3f curFocus;
     Vec3f curPos;
-    /**
-     * The focus point that lakitu turns towards every frame.
-     * If CAM_FLAG_SMOOTH_MOVEMENT is unset, this is the same as curFocus.
-     */
-    Vec3f goalFocus;
-    /**
-     * The point that lakitu flies towards every frame.
-     * If CAM_FLAG_SMOOTH_MOVEMENT is unset, this is the same as curPos.
-     */
-    Vec3f goalPos;
-
-    /// Copy of the active camera mode
-    u8 mode;
-
-    /// The angular offsets added to lakitu's pitch, yaw, and roll
-    Vec3s shakeMagnitude;
-
-    // shake pitch, yaw, and roll phase: The progression through the camera shake (a cosine wave).
-    // shake pitch, yaw, and roll vel: The speed of the camera shake.
-    // shake pitch, yaw, and roll decay: The shake's deceleration.
-    s16 shakePitchPhase;
-    s16 shakePitchVel;
-    s16 shakePitchDecay;
 
     /// Used to rotate the screen when rendering.
     s16 roll;
-    /// Copy of the camera's yaw.
-    s16 yaw;
-    /// Copy of the camera's next yaw.
-    s16 nextYaw;
     /// The actual focus point the game uses to render.
     Vec3f focus;
     /// The actual position the game is rendered from.
     Vec3f pos;
 
-    // Shake variables: See above description
-    s16 shakeRollPhase;
-    s16 shakeRollVel;
-    s16 shakeRollDecay;
-    s16 shakeYawPhase;
-    s16 shakeYawVel;
-    s16 shakeYawDecay;
-
-    // focH,Vspeed: how fast lakitu turns towards his goalFocus.
+    // Horizontal and vertical focus tracking speeds.
     /// By default HSpeed is 0.8, so lakitu turns 80% of the horz distance to his goal each frame.
     f32 focHSpeed;
     /// By default VSpeed is 0.3, so lakitu turns 30% of the vert distance to his goal each frame.
     f32 focVSpeed;
 
-    // posH,Vspeed: How fast lakitu flies towards his goalPos.
+    // Horizontal and vertical eye tracking speeds.
     /// By default they are 0.3, so lakitu will fly 30% of the way towards his goal each frame.
     f32 posHSpeed;
     f32 posVSpeed;
@@ -432,12 +375,8 @@ extern u8 gRecentCutscene;
 void set_camera_shake_from_hit(s16 shake);
 void set_environmental_camera_shake(s16 shake);
 void set_camera_shake_from_point(s16 shake, f32 posX, f32 posY, f32 posZ);
-void move_mario_head_c_up(UNUSED struct Camera *c);
-void transition_next_state(UNUSED struct Camera *c, s16 frames);
-void set_camera_mode(struct Camera *c, s16 mode, s16 frames);
+void set_camera_mode(struct Camera *c, s16 mode);
 void update_camera(struct Camera *c);
-void start_rail_camera(const struct RailCameraShot *shots, s32 count);
-void tick_rail_camera(const Vec3f target, const Quat *frame, s32 onRail);
 s16 camera_control_yaw(const struct Object *obj, const s16 *heldYaw);
 void reset_camera(struct Camera *c);
 void pan_camera_after_warp(struct Camera *c);
@@ -449,8 +388,6 @@ void vec3f_to_object_pos(struct Object *obj, Vec3f src);
 s32 move_point_along_spline(Vec3f p, struct CutsceneSplinePoint spline[], s16 *splineSegment, f32 *progress);
 s32 cam_select_alt_mode(s32 angle);
 s32 set_cam_angle(s32 mode);
-void set_handheld_shake(u8 mode);
-void shake_camera_handheld(Vec3f pos, Vec3f focus);
 s32 find_c_buttons_pressed(u16 currentState, u16 buttonsPressed, u16 buttonsDown);
 s32 update_camera_hud_status(struct Camera *c);
 void clamp_pitch(Vec3f from, Vec3f to, s16 maxPitch, s16 minPitch);
@@ -461,7 +398,6 @@ s32 camera_approach_s16_symmetric_bool(s16 *current, s16 target, s16 increment);
 s32 set_or_approach_s16_symmetric(s16 *current, s16 target, s16 increment);
 s32 camera_approach_f32_symmetric_bool(f32 *current, f32 target, f32 increment);
 f32 camera_approach_f32_symmetric(f32 value, f32 target, f32 increment);
-void random_vec3s(Vec3s dst, s16 xRange, s16 yRange, s16 zRange);
 void scale_along_line(Vec3f dest, Vec3f from, Vec3f to, f32 scale);
 s16 calculate_pitch(Vec3f from, Vec3f to);
 s16 calculate_yaw(Vec3f from, Vec3f to);
@@ -470,13 +406,7 @@ f32 calc_abs_dist(Vec3f a, Vec3f b);
 f32 calc_abs_dist_squared(Vec3f a, Vec3f b);
 void rotate_in_xz(Vec3f dst, Vec3f src, s16 yaw);
 void rotate_in_yz(Vec3f dst, Vec3f src, s16 pitch);
-void set_camera_pitch_shake(s16 mag, s16 decay, s16 inc);
-void set_camera_yaw_shake(s16 mag, s16 decay, s16 inc);
-void set_camera_roll_shake(s16 mag, s16 decay, s16 inc);
 void set_pitch_shake_from_point(s16 mag, s16 decay, s16 inc, f32 maxDist, f32 posX, f32 posY, f32 posZ);
-void shake_camera_pitch(Vec3f pos, Vec3f focus);
-void shake_camera_yaw(Vec3f pos, Vec3f focus);
-void shake_camera_roll(s16 *roll);
 void play_sound_cbutton_up(void);
 void play_sound_cbutton_down(void);
 void play_sound_cbutton_side(void);

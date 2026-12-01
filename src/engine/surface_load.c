@@ -26,12 +26,108 @@ struct SurfaceBatch {
     u32 count, capacity;
 };
 
+union CollisionPose {
+    struct { Vec3f pos, scale; Vec3i angles; } local;
+    Mat4 world;
+};
+
+// One record per in-range collision load at the area's peak. The geometry stays
+// in the frame pool and can be reused while it occupies the same byte range.
+struct DynamicTreeCache {
+    struct DynamicTreeCache *next;
+    struct Object *object;
+    const BehaviorScript *behavior;
+    const TerrainData *model;
+    struct SurfaceTree *tree;
+    u32 offset, frame, poseSize;
+    union CollisionPose pose;
+};
+
+static struct DynamicTreeCache *sDynamicCaches, **sNextDynamicCache = &sDynamicCaches;
+static u32 sDynamicFrame;
+static union {
+    TerrainData vertices[600];
+    u16 indices[DYNAMIC_SURFACE_POOL_SIZE / sizeof(struct Surface)];
+} sObjectScratch;
+
 #define SURFACES_PER_LEAF 8
 
 struct SurfaceIndex gStaticSurfaceIndex, gDynamicSurfaceIndex;
 
 static ALWAYS_INLINE s32 centroid_sum(struct Surface *s, s32 axis) {
     return s->vertex1[axis] + s->vertex2[axis] + s->vertex3[axis];
+}
+
+static void include_surface(struct SurfaceBvhNode *box, const struct Surface *s) {
+    for (s32 i = 0; i < 3; i += 2) {
+        s32 a = s->vertex1[i], b = s->vertex2[i], c = s->vertex3[i];
+        box->min[i] = MIN((s32)box->min[i], min_3(a, b, c));
+        box->max[i] = MAX((s32)box->max[i], max_3(a, b, c));
+    }
+    box->min[1] = MIN(box->min[1], s->lowerY);
+    box->max[1] = MAX(box->max[1], s->upperY);
+}
+
+static f32 box_area(const struct SurfaceBvhNode *box) {
+    f32 x = (f32)box->max[0] - box->min[0];
+    f32 y = (f32)box->max[1] - box->min[1];
+    f32 z = (f32)box->max[2] - box->min[2];
+    return x * y + x * z + y * z;
+}
+
+static void sort_centroids(struct Surface *surfaces, u16 *indices, s32 count, s32 axis) {
+    s32 gap = 1;
+    while (gap < count / 3) gap = 3 * gap + 1;
+    for (; gap; gap /= 3) {
+        for (s32 i = gap; i < count; i++) {
+            u16 id = indices[i];
+            s32 center = centroid_sum(&surfaces[id], axis);
+            s32 j = i;
+            while (j >= gap) {
+                u16 prev = indices[j - gap];
+                s32 prevCenter = centroid_sum(&surfaces[prev], axis);
+                if (prevCenter < center || (prevCenter == center && prev <= id)) break;
+                indices[j] = prev;
+                j -= gap;
+            }
+            indices[j] = id;
+        }
+    }
+}
+
+// One side must contain whole leaves to keep the tree in its allocated node budget.
+static ALWAYS_INLINE s32 can_split_at(s32 left, s32 right) {
+    return left % SURFACES_PER_LEAF == 0 || right % SURFACES_PER_LEAF == 0;
+}
+
+static s32 split_static_surfaces(struct Surface *surfaces, u16 *indices, s32 count, f32 *costs) {
+    f32 bestCost = __FLT_MAX__;
+    s32 bestAxis = 0, bestSplit = 0;
+    for (s32 axis = 0; axis < 3; axis++) {
+        sort_centroids(surfaces, indices, count, axis);
+        struct SurfaceBvhNode box;
+        vec3_copy(box.min, surfaces[indices[count - 1]].vertex1);
+        vec3_copy(box.max, box.min);
+        s32 n = 0;
+        for (s32 i = count - 1; i > 0; i--) {
+            include_surface(&box, &surfaces[indices[i]]);
+            if (can_split_at(i, count - i)) costs[n++] = box_area(&box) * (count - i);
+        }
+        vec3_copy(box.min, surfaces[indices[0]].vertex1);
+        vec3_copy(box.max, box.min);
+        for (s32 i = 1; i < count; i++) {
+            include_surface(&box, &surfaces[indices[i - 1]]);
+            if (!can_split_at(i, count - i)) continue;
+            f32 cost = box_area(&box) * i + costs[--n];
+            if (cost < bestCost || (cost == bestCost && ABS(2 * i - count) < ABS(2 * bestSplit - count))) {
+                bestCost = cost;
+                bestAxis = axis;
+                bestSplit = i;
+            }
+        }
+    }
+    if (bestAxis != 2) sort_centroids(surfaces, indices, count, bestAxis);
+    return bestSplit;
 }
 
 // Partition the references at the median without moving any Surface objects.
@@ -70,36 +166,43 @@ static void split_surfaces(struct SurfaceTree *tree, u16 *indices, s32 first, s3
     }
 }
 
-static u32 build_node(struct SurfaceTree *tree, u16 *indices, u32 nodeIndex, s32 first, s32 end) {
+static u32 build_node(struct SurfaceTree *tree, u16 *indices, u32 nodeIndex, s32 first, s32 end, s32 sahDepth) {
     struct SurfaceBvhNode *node = &tree->nodes[nodeIndex];
     s32 count = end - first;
     if (count <= SURFACES_PER_LEAF) {
+        u32 floorMask = 0;
         struct Surface *s = &tree->surfaces[indices[first]];
         vec3_copy(node->min, s->vertex1);
         vec3_copy(node->max, s->vertex1);
         for (s32 i = first; i < end; i++) {
             s = &tree->surfaces[indices[i]];
-            for (s32 axis = 0; axis < 3; axis++) {
-                node->min[axis] = MIN(node->min[axis], min_3(s->vertex1[axis], s->vertex2[axis], s->vertex3[axis]));
-                node->max[axis] = MAX(node->max[axis], max_3(s->vertex1[axis], s->vertex2[axis], s->vertex3[axis]));
-            }
+            include_surface(node, s);
+            if (s->normal.y > 0.0f) floorMask |= 1u << (i - first);
         }
         node->offset = first;
+        node->floorMask = floorMask;
         node->count = count;
         return nodeIndex + 1;
     }
 
-    s32 leaves = (count + SURFACES_PER_LEAF - 1) / SURFACES_PER_LEAF;
-    s32 mid = first + (leaves / 2) * SURFACES_PER_LEAF;
-    split_surfaces(tree, indices, first, end, mid);
+    s32 mid;
+    if (sahDepth > 0) {
+        // The unbuilt children have space for both candidate cuts per leaf.
+        mid = first + split_static_surfaces(tree->surfaces, indices + first, count, (f32 *)(node + 1));
+    } else {
+        s32 leaves = (count + SURFACES_PER_LEAF - 1) / SURFACES_PER_LEAF;
+        mid = first + (leaves / 2) * SURFACES_PER_LEAF;
+        split_surfaces(tree, indices, first, end, mid);
+    }
     u32 left = nodeIndex + 1;
-    u32 right = build_node(tree, indices, left, first, mid);
-    u32 next = build_node(tree, indices, right, mid, end);
+    u32 right = build_node(tree, indices, left, first, mid, sahDepth - 1);
+    u32 next = build_node(tree, indices, right, mid, end, sahDepth - 1);
     for (s32 i = 0; i < 3; i++) {
         node->min[i] = MIN(tree->nodes[left].min[i], tree->nodes[right].min[i]);
         node->max[i] = MAX(tree->nodes[left].max[i], tree->nodes[right].max[i]);
     }
     node->offset = next;
+    node->floorMask = 0;
     node->count = 0;
     return next;
 }
@@ -109,17 +212,25 @@ static u32 build_node(struct SurfaceTree *tree, u16 *indices, u32 nodeIndex, s32
 static void reorder_surfaces(struct Surface *surfaces, u16 *indices, u32 count) {
     for (u32 i = 0; i < count; i++) {
         if (indices[i] == i) continue;
-        struct Surface saved = surfaces[i];
+        struct Surface saved;
+        bcopy(&surfaces[i], &saved, sizeof(saved));
         u32 dst = i;
         while (indices[dst] != i) {
             u32 src = indices[dst];
-            surfaces[dst] = surfaces[src];
+            bcopy(&surfaces[src], &surfaces[dst], sizeof(saved));
             indices[dst] = dst;
             dst = src;
         }
-        surfaces[dst] = saved;
+        bcopy(&saved, &surfaces[dst], sizeof(saved));
         indices[dst] = dst;
     }
+}
+
+static void link_surface_tree(struct SurfaceIndex *index, struct SurfaceTree *tree) {
+    tree->next = index->first;
+    index->first = tree;
+    index->numNodes += tree->numNodes;
+    index->numSurfaces += tree->numSurfaces;
 }
 
 static void build_surface_tree(struct SurfaceIndex *index, struct SurfaceBatch *batch) {
@@ -131,21 +242,27 @@ static void build_surface_tree(struct SurfaceIndex *index, struct SurfaceBatch *
         struct SurfaceTree *tree = (struct SurfaceTree *)((u8 *)batch->surfaces + used);
         u16 *indices = (u16 *)(tree->nodes + nodes);
         used = ALIGN16(used + sizeof(*tree) + nodes * sizeof(*tree->nodes));
-        aggressf(used + count * sizeof(*indices) <= batch->capacity, "Collision tree exceeds surface pool");
+        u32 required = used;
+        if (index == &gDynamicSurfaceIndex) {
+            // Leave the next actor's previous-frame surfaces intact.
+            indices = sObjectScratch.indices;
+        } else {
+            required += count * sizeof(*indices);
+        }
+        aggressf(required <= batch->capacity, "Collision tree exceeds surface pool");
 
         tree->surfaces = batch->surfaces + first;
         tree->numNodes = nodes;
+        tree->numSurfaces = count;
         for (u32 i = 0; i < count; i++) indices[i] = i;
-        build_node(tree, indices, 0, 0, count);
+        // Switch to balanced splits before a lopsided static tree can exhaust the game stack.
+        build_node(tree, indices, 0, 0, count, index == &gStaticSurfaceIndex ? 20 : 0);
         if (leaves > 1) reorder_surfaces(tree->surfaces, indices, count);
 
-        tree->next = index->first;
-        index->first = tree;
-        index->numNodes += nodes;
+        link_surface_tree(index, tree);
         first += count;
     }
     index->bytes += used;
-    index->numSurfaces += batch->count;
 }
 
 static struct SurfaceBatch start_static_batch(void) {
@@ -154,10 +271,10 @@ static struct SurfaceBatch start_static_batch(void) {
     return batch;
 }
 
-static void finish_static_batch(struct SurfaceBatch *batch) {
-    u32 previousBytes = gStaticSurfaceIndex.bytes;
-    build_surface_tree(&gStaticSurfaceIndex, batch);
-    main_pool_realloc(batch->surfaces, gStaticSurfaceIndex.bytes - previousBytes);
+static void finish_static_batch(struct SurfaceIndex *index, struct SurfaceBatch *batch) {
+    u32 previousBytes = index->bytes;
+    build_surface_tree(index, batch);
+    main_pool_realloc(batch->surfaces, index->bytes - previousBytes);
 }
 
 static struct Surface *read_surface_data(struct SurfaceBatch *batch, TerrainData *vertexData, TerrainData *indices) {
@@ -372,6 +489,8 @@ void load_area_terrain(TerrainData *data, RoomData *surfaceRooms) {
     gEnvironmentRegions = NULL;
     gStaticSurfaceIndex = (struct SurfaceIndex){ 0 };
     gDynamicSurfaceIndex = (struct SurfaceIndex){ 0 };
+    sDynamicCaches = NULL;
+    sNextDynamicCache = &sDynamicCaches;
     if (data == NULL) return;
 
     struct SurfaceBatch batch = start_static_batch();
@@ -392,7 +511,7 @@ void load_area_terrain(TerrainData *data, RoomData *surfaceRooms) {
             break;
         }
     }
-    finish_static_batch(&batch);
+    finish_static_batch(&gStaticSurfaceIndex, &batch);
 
     profiler_collision_update(first);
 }
@@ -402,6 +521,8 @@ void clear_dynamic_surfaces(void) {
     if (!(gTimeStopState & TIME_STOP_ACTIVE)) {
         clear_dynamic_surface_references();
         gDynamicSurfaceIndex = (struct SurfaceIndex){ 0 };
+        sDynamicFrame++;
+        sNextDynamicCache = &sDynamicCaches;
     }
     profiler_collision_update(first);
 }
@@ -409,11 +530,9 @@ void clear_dynamic_surfaces(void) {
 /**
  * Applies an object's transformation to the object's vertices.
  */
-void transform_object_vertices(TerrainData **data, TerrainData *vertexData) {
-    Mat4 transform;
+static void transform_object_vertices(TerrainData **data, TerrainData *vertexData, Mat4 transform) {
     s32 numVertices = *(*data)++;
     TerrainData *vertices = *data;
-    obj_build_transform(o, transform);
 
     // Go through all vertices, rotating and translating them to transform the object.
     Vec3f pos;
@@ -449,21 +568,82 @@ static void get_optimal_coll_dist(struct Object *obj) {
 }
 #endif
 
-static void load_object_tree(struct SurfaceBatch *batch, s32 flags) {
-    static TerrainData vertexData[600];
+static void load_object_tree(struct SurfaceBatch *batch, s32 flags, Mat4 transform) {
     TerrainData *data = o->collisionData + 1;
-    transform_object_vertices(&data, vertexData);
+    transform_object_vertices(&data, sObjectScratch.vertices, transform);
     while (*data != TERRAIN_LOAD_CONTINUE) {
         s32 type = *data++;
-        load_surfaces(batch, &data, vertexData, type, NULL, flags);
+        load_surfaces(batch, &data, sObjectScratch.vertices, type, NULL, flags);
     }
 }
 
-/**
- * Transform an object's vertices, reload them, and render the object.
- */
-void load_object_collision_model(void) {
-    PUPPYPRINT_GET_SNAPSHOT();
+// Stationary objects can keep their transformed triangles for the lifetime of the area.
+// The tree is linked into dynamic collision only on frames when the object is solid.
+struct SurfaceTree *cache_object_collision_model(void) {
+    Mat4 transform;
+    struct SurfaceIndex cache = { 0 };
+    struct SurfaceBatch batch = start_static_batch();
+    batch.capacity = MIN(batch.capacity, (u32)DYNAMIC_SURFACE_POOL_SIZE);
+    obj_build_transform(o, transform);
+    load_object_tree(&batch, SURFACE_FLAG_DYNAMIC, transform);
+    finish_static_batch(&cache, &batch);
+    gStaticSurfaceIndex.bytes += cache.bytes;
+    return cache.first;
+}
+
+static void load_dynamic_object_tree(void) {
+    union CollisionPose pose;
+    u32 poseSize;
+    if (o->header.gfx.rotation || (o->header.gfx.transformFlags & (GRAPH_OBJ_PARENT | GRAPH_OBJ_GRAVITY_FRAME))) {
+        obj_build_transform(o, pose.world);
+        poseSize = sizeof(pose.world);
+    } else {
+        // An unparented Euler transform depends only on these three vectors.
+        vec3_copy(pose.local.pos, &o->oPosVec);
+        vec3_copy(pose.local.scale, o->header.gfx.scale);
+        vec3_copy(pose.local.angles, &o->oFaceAngleVec);
+        poseSize = sizeof(pose.local);
+    }
+    u32 offset = gDynamicSurfaceIndex.bytes;
+    struct DynamicTreeCache *cache = *sNextDynamicCache;
+    if (cache == NULL) {
+        cache = main_pool_alloc(sizeof(*cache), MEMORY_POOL_LEFT);
+        if (cache) {
+            *sNextDynamicCache = cache;
+            cache->next = NULL;
+            cache->tree = NULL;
+        }
+    }
+    if (cache) {
+        sNextDynamicCache = &cache->next;
+        if (cache->tree && cache->frame + 1 == sDynamicFrame && cache->offset == offset
+            && cache->object == o && cache->behavior == o->behavior && cache->model == o->collisionData
+            && cache->poseSize == poseSize && bcmp(&cache->pose, &pose, poseSize) == 0) {
+            struct SurfaceTree *tree = cache->tree;
+            link_surface_tree(&gDynamicSurfaceIndex, tree);
+            gDynamicSurfaceIndex.bytes = (u8 *)(tree->nodes + tree->numNodes) - sDynamicSurfacePool;
+            cache->frame = sDynamicFrame;
+            return;
+        }
+        cache->object = o;
+        cache->behavior = o->behavior;
+        cache->model = o->collisionData;
+        cache->offset = offset;
+        cache->frame = sDynamicFrame;
+        cache->poseSize = poseSize;
+        bcopy(&pose, &cache->pose, poseSize);
+    }
+
+    struct SurfaceBatch batch = {
+        (struct Surface *)(sDynamicSurfacePool + offset), 0, DYNAMIC_SURFACE_POOL_SIZE - offset
+    };
+    if (poseSize == sizeof(pose.local)) obj_build_transform(o, pose.world);
+    load_object_tree(&batch, SURFACE_FLAG_DYNAMIC, pose.world);
+    build_surface_tree(&gDynamicSurfaceIndex, &batch);
+    if (cache) cache->tree = batch.count ? gDynamicSurfaceIndex.first : NULL;
+}
+
+static s32 update_object_collision_range(void) {
     Vec3f dist;
     vec3_diff(dist, &o->oPosVec, &gMarioObject->oPosVec);
     f32 sqrLateralDist = sqr(dist[0]) + sqr(dist[2]);
@@ -488,21 +668,6 @@ void load_object_collision_model(void) {
         && (verticalMarioDiff < 0 || verticalMarioDiff < o->oCollisionDistance + 2000.f)
     );
 
-    // Update if no Time Stop, in range, and in the current room.
-    if (
-        !(gTimeStopState & TIME_STOP_ACTIVE)
-        && inColRadius
-        && !(o->activeFlags & ACTIVE_FLAG_IN_DIFFERENT_ROOM)
-    ) {
-        struct SurfaceBatch batch = {
-            (struct Surface *)(sDynamicSurfacePool + gDynamicSurfaceIndex.bytes), 0,
-            DYNAMIC_SURFACE_POOL_SIZE - gDynamicSurfaceIndex.bytes
-        };
-        load_object_tree(&batch, SURFACE_FLAG_DYNAMIC);
-        build_surface_tree(&gDynamicSurfaceIndex, &batch);
-        o->collisionFrame = gGlobalTimer;
-    }
-
     f32 marioDist = o->oDistanceToMario;
 
     // On an object's first frame, the distance is set to 19000.0f.
@@ -512,6 +677,28 @@ void load_object_collision_model(void) {
     }
 
     COND_BIT((marioDist < o->oDrawingDistance), o->header.gfx.node.flags, GRAPH_RENDER_ACTIVE);
+    return inColRadius && !(gTimeStopState & TIME_STOP_ACTIVE) && !(o->activeFlags & ACTIVE_FLAG_IN_DIFFERENT_ROOM);
+}
+
+void load_object_collision_model(void) {
+    PUPPYPRINT_GET_SNAPSHOT();
+    if (update_object_collision_range()) {
+        load_dynamic_object_tree();
+        o->collisionFrame = gGlobalTimer;
+    }
+    profiler_collision_update(first);
+}
+
+void load_cached_object_collision_model(struct SurfaceTree *tree) {
+    if (!tree) {
+        load_object_collision_model();
+        return;
+    }
+    PUPPYPRINT_GET_SNAPSHOT();
+    if (update_object_collision_range() && o->collisionFrame != gGlobalTimer) {
+        link_surface_tree(&gDynamicSurfaceIndex, tree);
+        o->collisionFrame = gGlobalTimer;
+    }
     profiler_collision_update(first);
 }
 
@@ -520,8 +707,10 @@ void load_object_collision_model(void) {
  */
 void load_object_static_model(void) {
     PUPPYPRINT_GET_SNAPSHOT();
+    Mat4 transform;
     struct SurfaceBatch batch = start_static_batch();
-    load_object_tree(&batch, 0);
-    finish_static_batch(&batch);
+    obj_build_transform(o, transform);
+    load_object_tree(&batch, 0, transform);
+    finish_static_batch(&gStaticSurfaceIndex, &batch);
     profiler_collision_update(first);
 }

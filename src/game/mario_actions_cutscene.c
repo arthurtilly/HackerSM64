@@ -524,7 +524,7 @@ s32 act_debug_free_move(struct MarioState *m) {
 
     f32 speed = (gPlayer1Controller->buttonDown & B_BUTTON) ? 4.0f : 1.0f;
     if (gPlayer1Controller->buttonDown & Z_TRIG) speed = 0.01f;
-    if (m->area->camera->mode != CAMERA_MODE_8_DIRECTIONS) set_camera_mode(m->area->camera, CAMERA_MODE_8_DIRECTIONS, 1);
+    if (m->area->camera->mode != CAMERA_MODE_8_DIRECTIONS) set_camera_mode(m->area->camera, CAMERA_MODE_8_DIRECTIONS);
 
     set_mario_animation(m, MARIO_ANIM_A_POSE);
     vec3f_copy(pos, m->pos);
@@ -552,7 +552,7 @@ s32 act_debug_free_move(struct MarioState *m) {
         m->forwardVel = 0.0f;
         
         if (m->area->camera->mode != m->area->camera->defMode) {
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
         }
         
         m->input &= ~INPUT_A_PRESSED;
@@ -1102,97 +1102,50 @@ s32 act_spawn_spin_airborne(struct MarioState *m) {
     return FALSE;
 }
 
-static struct {
-    Quat frame;
-    s32 loopTick, endTick, fallTick, turns;
-} sFlyIn;
-
-static void start_galaxy_fly_in(struct MarioState *m) {
-    s32 duration = m->area->zone->flyIn.flightTicks;
-    struct AnimInfo *anim = &m->marioObj->header.gfx.animInfo;
-    set_mario_animation(m, MARIO_ANIM_SPACE_FLY_END);
-    s32 endLength = 2 * anim->curAnim->loopEnd;
-    set_mario_animation(m, MARIO_ANIM_SPACE_FLY_START);
-    // SpaceFlyStart has an odd 15-tick period. Its 30 Hz clip samples two Wii loops.
-    s32 startLength = anim->curAnim->loopEnd;
-    sFlyIn.loopTick = sFlyIn.endTick = sFlyIn.fallTick = -1;
-    sFlyIn.turns = 0;
-    if (duration < 20) {
-        sFlyIn.fallTick = 0;
-    } else if (duration < endLength + 20) {
-        sFlyIn.endTick = 0;
-    } else {
-        sFlyIn.fallTick = duration - 20;
-        sFlyIn.endTick = sFlyIn.fallTick - endLength;
-        sFlyIn.loopTick = MIN(duration / 5, 90) / startLength * startLength;
-        if (sFlyIn.endTick <= sFlyIn.loopTick) sFlyIn.loopTick = 0;
-        sFlyIn.turns = .05f * (sFlyIn.endTick - sFlyIn.loopTick) / (2.f * (f32)M_PI);
-    }
-    start_rail_camera(m->area->flyInShots, m->area->flyInShotCount);
-}
-
-static void update_fly_in_pose(struct MarioState *m, s32 tick) {
-    s32 animation = MARIO_ANIM_SPACE_FLY_START, start = 0;
-    if (sFlyIn.fallTick >= 0 && tick >= sFlyIn.fallTick) {
-        animation = MARIO_ANIM_GALAXY_FALL;
-        start = sFlyIn.fallTick;
-    } else if (sFlyIn.endTick >= 0 && tick >= sFlyIn.endTick) {
-        animation = MARIO_ANIM_SPACE_FLY_END;
-        start = sFlyIn.endTick;
-    } else if (sFlyIn.loopTick >= 0 && tick >= sFlyIn.loopTick) {
-        animation = MARIO_ANIM_SPACE_FLY_LOOP;
-        start = sFlyIn.loopTick;
-    }
-    set_mario_animation(m, animation);
-    s32 length = m->marioObj->header.gfx.animInfo.curAnim->loopEnd;
-    s32 frame = (tick - start) / 2;
-    if (animation == MARIO_ANIM_SPACE_FLY_START || animation == MARIO_ANIM_SPACE_FLY_LOOP) {
-        frame %= length;
-        if (!gWarpTransition.isActive) play_sound(SOUND_GALAXY_FLY_IN_WIND, gGlobalSoundSource);
-    } else {
-        frame = MIN(frame, length - 1);
-    }
-    set_anim_to_frame(m, frame);
-    // SpaceFlyEnd's PartsControl joint closes both hands on Wii ticks 6 through 35.
-    m->marioBodyState->handState = animation == MARIO_ANIM_SPACE_FLY_END && frame >= 3 && frame < 18
-                                   ? MARIO_HAND_FISTS : MARIO_HAND_OPEN;
-
-    // ScenarioStarter pitches about the rail frame's X, then spins Mario about his own Y.
-    f32 halfPitch = .5f * (f32)M_PI, halfSpin = 0.f;
-    if (tick < sFlyIn.endTick) {
-        halfPitch = 0.f;
-    } else if (tick < sFlyIn.fallTick) {
-        halfPitch *= (f32)(tick - sFlyIn.endTick) / (sFlyIn.fallTick - sFlyIn.endTick);
-    }
-    if (sFlyIn.turns && tick >= sFlyIn.loopTick && tick < sFlyIn.endTick) {
-        f32 t = (f32)(tick - sFlyIn.loopTick) / (sFlyIn.endTick - sFlyIn.loopTick);
-        halfSpin = sFlyIn.turns * (f32)M_PI * sinf(t * (.5f * (f32)M_PI));
-    }
-    Quat pitch = { sinf(halfPitch), 0, 0, cosf(halfPitch) };
-    Quat spin = { 0, sinf(halfSpin), 0, cosf(halfSpin) };
-    quat_mul(&m->marioObj->orientation, &sFlyIn.frame, &pitch);
-    quat_mul(&m->marioObj->orientation, &m->marioObj->orientation, &spin);
-    m->marioObj->header.gfx.rotation = &m->marioObj->orientation;
-}
+Quat gFlyInFrame;
 
 void update_galaxy_fly_in(struct MarioState *m) {
-    const struct GalaxyFlyIn *flight = &m->area->zone->flyIn;
-    s32 tick = 2 * m->actionTimer++;
-    s32 last = MIN(tick, flight->flightTicks);
-    Vec3f previous;
-    if (tick == 0) start_galaxy_fly_in(m);
-    for (s32 step = MAX(0, tick - 1); step <= last; step++) {
-        vec3_copy(previous, m->pos);
-        rail_follow(m->area->flyInRail, (f32)step / flight->flightTicks, flight->initialYaw, m->pos, &sFlyIn.frame);
-        tick_rail_camera(m->pos, &sFlyIn.frame, TRUE);
-        if (step == flight->flightTicks - flight->musicLeadTicks) play_cutscene_music(m->area->musicParam2);
+    const struct GalaxyFlyIn *flight = m->area->flyIn;
+    const Vec3s *points = segmented_to_virtual(flight->points);
+    s32 frame = m->actionTimer++;
+    Vec3f up, front;
+    rail_sample(points, flight->pointCount, (f32)frame / flight->duration, m->pos, up);
+    if (frame == 0) {
+        vec3_diff(front, points[flight->pointCount - 1], points[0]);
+    } else {
+        quat_rotate_vec3f(front, &gFlyInFrame, gVec3fZ);
     }
-    update_fly_in_pose(m, last);
+    quat_from_up_forward(&gFlyInFrame, up, front);
+
+    Vec3s angle = { 0 };
+    s32 animation;
+    if (frame < flight->loopFrame) {
+        animation = MARIO_ANIM_SPACE_FLY_START;
+    } else if (frame < flight->endFrame) {
+        animation = MARIO_ANIM_SPACE_FLY_LOOP;
+        s32 phase = (frame - flight->loopFrame) * 0x4000 / (flight->endFrame - flight->loopFrame);
+        angle[1] = (s32)(65536.f * sins(phase));
+    } else if (frame < flight->fallFrame) {
+        animation = MARIO_ANIM_SPACE_FLY_END;
+        angle[0] = (frame - flight->endFrame) * 0x8000 / (flight->fallFrame - flight->endFrame);
+    } else {
+        animation = MARIO_ANIM_GALAXY_FALL;
+        angle[0] = 0x8000;
+    }
+    s32 clipFrame = set_mario_animation(m, animation);
+    m->marioBodyState->handState = animation == MARIO_ANIM_SPACE_FLY_END && clipFrame >= 3 && clipFrame < 18
+                                 ? MARIO_HAND_FISTS : MARIO_HAND_OPEN;
+    quat_from_zxy(&m->marioObj->orientation, angle);
+    quat_mul(&m->marioObj->orientation, &gFlyInFrame, &m->marioObj->orientation);
+    m->marioObj->header.gfx.rotation = &m->marioObj->orientation;
     vec3_copy(m->marioObj->header.gfx.pos, m->pos);
-    if (last == flight->flightTicks) {
-        vec3_diff(previous, m->pos, previous);
-        vec3_scale(previous, 2.f); // Galaxy releases with the last 60 Hz step.
-        obj_world_to_local(m->marioObj, m->vel, previous);
+
+    if (frame < flight->endFrame && !gWarpTransition.isActive) play_sound(SOUND_GALAXY_FLY_IN_WIND, gGlobalSoundSource);
+    if (frame == flight->fallFrame) play_cutscene_music(m->area->musicParam2);
+    if (frame == flight->duration) {
+        Vec3f velocity;
+        vec3_diff(velocity, m->pos, m->prevPos);
+        obj_world_to_local(m->marioObj, m->vel, velocity);
         set_mario_action(m, ACT_GALAXY_FLY_IN_LAND, 0);
     }
 }
@@ -1201,17 +1154,8 @@ static s32 act_galaxy_fly_in_land(struct MarioState *m) {
     if (!m->actionState) {
         set_mario_animation(m, MARIO_ANIM_GALAXY_FALL);
         m->marioBodyState->handState = MARIO_HAND_OPEN;
-        if (perform_air_step(m, 0) != AIR_STEP_LANDED) {
-            Quat frame;
-            Vec3f midway;
-            quat_from_yaw(&frame, m->faceAngle[1]);
-            quat_mul(&frame, &m->marioObj->gravityFrame, &frame);
-            vec3_sum(midway, m->prevPos, m->pos);
-            vec3_scale(midway, .5f);
-            tick_rail_camera(midway, &frame, FALSE);
-            tick_rail_camera(m->pos, &frame, FALSE);
-            return FALSE;
-        }
+        m->actionTimer++;
+        if (perform_air_step(m, 0) != AIR_STEP_LANDED) return FALSE;
         play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_HEAVY_LANDING);
         m->particleFlags |= PARTICLE_MIST_CIRCLE;
         m->actionState = 1;
@@ -1607,7 +1551,7 @@ s32 act_teleport_fade_in(struct MarioState *m) {
         if (m->pos[1] < m->waterLevel - 100) {
             // Check if the camera is not underwater.
             if (m->area->camera->mode != WATER_SURFACE_CAMERA_MODE) {
-                set_camera_mode(m->area->camera, WATER_SURFACE_CAMERA_MODE, 1);
+                set_camera_mode(m->area->camera, WATER_SURFACE_CAMERA_MODE);
             }
             set_mario_action(m, ACT_WATER_IDLE, 0);
         } else {
@@ -2680,7 +2624,7 @@ static s32 act_credits_cutscene(struct MarioState *m) {
     // checks if Mario is underwater (JRB, DDD, SA, etc.)
     if (m->pos[1] < m->waterLevel - 100) {
         if (m->area->camera->mode != CAMERA_MODE_BEHIND_MARIO) {
-            set_camera_mode(m->area->camera, CAMERA_MODE_BEHIND_MARIO, 1);
+            set_camera_mode(m->area->camera, CAMERA_MODE_BEHIND_MARIO);
         }
         set_mario_animation(m, MARIO_ANIM_WATER_IDLE);
         vec3f_copy(m->marioObj->header.gfx.pos, m->pos);

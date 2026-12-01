@@ -628,7 +628,6 @@ static ALWAYS_INLINE void quat_from_yaw(Quat *dest, s16 yaw) {
 void quat_mul(Quat *dest, const Quat *a, const Quat *b);
 void quat_normalize(Quat *q);
 void quat_nlerp(Quat *dest, const Quat *a, const Quat *b, f32 t);
-void quat_slerp(Quat *dest, const Quat *a, const Quat *b, f32 t);
 void quat_from_zxy(Quat *dest, const Vec3s angle);
 void quat_from_to(Quat *dest, const Vec3f from, const Vec3f to, const Vec3f halfTurnAxis);
 void quat_from_up_forward(Quat *dest, const Vec3f up, const Vec3f forward);
@@ -764,6 +763,8 @@ s16 approach_s16_asymptotic(s16 current, s16 target, s16 divisor);
 s16 abs_angle_diff(s16 a0, s16 a1);
 s16 atan2s(f32 y, f32 x);
 f32 atan2f(f32 a, f32 b);
+// At least two waypoints, equally spaced in time. Progress runs from 0 to 1.
+void rail_sample(const Vec3s *points, s32 count, f32 progress, Vec3f pos, Vec3f direction);
 void spline_get_weights(Vec4f result, f32 t, UNUSED s32 c);
 void anim_spline_init(Vec4s *keyFrames);
 s32  anim_spline_poll(Vec3f result);

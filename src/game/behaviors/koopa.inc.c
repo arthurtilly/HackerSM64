@@ -12,7 +12,7 @@
  * uses a hardcoded soft hitbox.
  */
 static struct ObjectHitbox sKoopaHitbox = {
-    /* interactType:      */ INTERACT_KOOPA,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 0,
     /* health:            */ 0,
     /* numLootCoins:      */ -1,
@@ -20,30 +20,6 @@ static struct ObjectHitbox sKoopaHitbox = {
     /* offset:            */ 6,
     /* hurtboxRadius:     */ 25,
     /* hurtboxOffset:     */ 12,
-};
-
-/**
- * Attack handlers for unshelled koopa and tiny shelled koopa.
- */
-static u8 sKoopaUnshelledAttackHandlers[] = {
-    /* ATTACK_PUNCH:                 */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_KICK_OR_TRIP:          */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_ABOVE:            */ ATTACK_HANDLER_SQUISHED,
-    /* ATTACK_GROUND_POUND_OR_TWIRL: */ ATTACK_HANDLER_SQUISHED,
-    /* ATTACK_FAST_ATTACK:           */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_BELOW:            */ ATTACK_HANDLER_KNOCKBACK,
-};
-
-/**
- * Attack handlers for regular sized shelled koopa.
- */
-static u8 sKoopaShelledAttackHandlers[] = {
-    /* ATTACK_PUNCH:                 */ ATTACK_HANDLER_SPECIAL_KOOPA_LOSE_SHELL,
-    /* ATTACK_KICK_OR_TRIP:          */ ATTACK_HANDLER_SPECIAL_KOOPA_LOSE_SHELL,
-    /* ATTACK_FROM_ABOVE:            */ ATTACK_HANDLER_SPECIAL_KOOPA_LOSE_SHELL,
-    /* ATTACK_GROUND_POUND_OR_TWIRL: */ ATTACK_HANDLER_SPECIAL_KOOPA_LOSE_SHELL,
-    /* ATTACK_FAST_ATTACK:           */ ATTACK_HANDLER_SPECIAL_KOOPA_LOSE_SHELL,
-    /* ATTACK_FROM_BELOW:            */ ATTACK_HANDLER_SPECIAL_KOOPA_LOSE_SHELL,
 };
 
 /**
@@ -247,34 +223,15 @@ static void koopa_shelled_act_lying(void) {
     }
 }
 
-/**
- * Attack handler for regular-sized shelled koopa.
- * Lose shell and enter lying action.
- */
-void shelled_koopa_attack_handler(s32 attackType) {
-    if (o->header.gfx.scale[0] > 0.8f) {
-        cur_obj_play_sound_2(SOUND_OBJ_KOOPA_DAMAGE);
-
-        o->oKoopaMovementType = KOOPA_BP_UNSHELLED;
-        o->oAction = KOOPA_UNSHELLED_ACT_LYING;
-        o->oForwardVel = 20.0f;
-
-        // If attacked from the side, get knocked away from mario
-        if (attackType != ATTACK_FROM_ABOVE && attackType != ATTACK_GROUND_POUND_OR_TWIRL) {
-            o->oMoveAngleYaw = obj_angle_to_object(o, gMarioObject) + 0x8000;
-        }
-
-        cur_obj_set_model(MODEL_KOOPA_WITHOUT_SHELL);
-        spawn_object(o, MODEL_KOOPA_SHELL, bhvKoopaShell);
-
-        //! Because bob-ombs/corkboxes come after koopa in processing order,
-        //  they can interact with the koopa on the same frame that this
-        //  happens. This causes the koopa to die immediately.
-        cur_obj_become_intangible();
-    } else {
-        // Die if tiny koopa
-        obj_die_if_health_non_positive();
-    }
+static void koopa_lose_shell(u32 attack) {
+    cur_obj_play_sound_2(SOUND_OBJ_KOOPA_DAMAGE);
+    o->oKoopaMovementType = KOOPA_BP_UNSHELLED;
+    o->oAction = KOOPA_UNSHELLED_ACT_LYING;
+    o->oForwardVel = 20.0f;
+    if (!(attack & INT_STOMP)) o->oMoveAngleYaw = obj_angle_to_object(o, gMarioObject) + 0x8000;
+    cur_obj_set_model(MODEL_KOOPA_WITHOUT_SHELL);
+    spawn_object(o, MODEL_KOOPA_SHELL, bhvKoopaShell);
+    cur_obj_become_intangible();
 }
 
 /**
@@ -304,10 +261,11 @@ static void koopa_shelled_update(void) {
     }
 
     if (o->header.gfx.scale[0] > 0.8f) {
-        obj_handle_attacks(&sKoopaHitbox, o->oAction, sKoopaShelledAttackHandlers);
+        u32 attack = obj_take_attack(&sKoopaHitbox, o->oAction);
+        if (attack & INT_ANY_ATTACK) koopa_lose_shell(attack);
     } else {
         // If tiny koopa, die after attacking mario.
-        obj_handle_attacks(&sKoopaHitbox, KOOPA_SHELLED_ACT_DIE, sKoopaUnshelledAttackHandlers);
+        obj_squish_or_knock_back(&sKoopaHitbox, KOOPA_SHELLED_ACT_DIE);
         if (o->oAction == KOOPA_SHELLED_ACT_DIE) {
             obj_die_if_health_non_positive();
         }
@@ -445,7 +403,7 @@ static void koopa_unshelled_update(void) {
         //     break;
     }
 
-    obj_handle_attacks(&sKoopaHitbox, o->oAction, sKoopaUnshelledAttackHandlers);
+    obj_squish_or_knock_back(&sKoopaHitbox, o->oAction);
     cur_obj_move_standard(-78);
 }
 

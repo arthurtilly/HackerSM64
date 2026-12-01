@@ -3,6 +3,7 @@
 
 #include "types.h"
 
+struct Object *obj_find_collision(const struct Object *obj, u32 type);
 void obj_hitbox_up(struct Object *obj, Vec3f up);
 void obj_sphere_center(struct Object *obj, const Vec3f pos, f32 offset, Vec3f center);
 u32 mario_sphere_attacks(const struct MarioState *m, const Vec3f feet, const Vec3f center,

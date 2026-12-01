@@ -315,14 +315,14 @@ Gfx *geo_mario_material(s32 callContext, struct GraphNode *node, UNUSED Mat4 *mt
 
     s32 end = flags & MARIO_MATERIAL_END;
     s32 zBuffer = (gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER) != 0;
-    u32 mode1 = end ? renderModeTable_1Cycle[zBuffer].modes[layer] : G_RM_PASS;
-    u32 mode2 = renderModeTable_2Cycle[zBuffer].modes[layer];
+    const struct LayerRenderMode *mode = &gLayerRenderModes[layer][zBuffer];
     Gfx *list = alloc_display_list(7 * sizeof(*list));
     Gfx *gfx = list;
     gDPPipeSync(gfx++);
     gDPSetCycleType(gfx++, end ? G_CYC_1CYCLE : G_CYC_2CYCLE);
     // Change only the blender inputs so the layer keeps its coverage and depth settings.
-    gSPSetOtherMode(gfx++, G_SETOTHERMODE_L, G_MDSFT_BLENDER, 16, (mode1 | mode2) & 0xFFFF0000);
+    gSPSetOtherMode(gfx++, G_SETOTHERMODE_L, G_MDSFT_BLENDER, 16,
+                    ((end ? mode->cycle1 : G_RM_PASS) | mode->cycle2) & 0xFFFF0000);
     if (end) {
         gDPSetCombineMode(gfx++, G_CC_SHADE, G_CC_SHADE);
         gDPSetEnvColor(gfx++, 255, 255, 255, 255);

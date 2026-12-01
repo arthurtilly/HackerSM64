@@ -249,7 +249,7 @@ s32 act_placing_down(struct MarioState *m) {
     }
 
     if (++m->actionTimer == 8) {
-        mario_drop_held_object(m);
+        mario_release_held_object(m, HELD_DROPPED);
     }
 
     animated_stationary_ground_step(m, MARIO_ANIM_PLACE_LIGHT_OBJ, ACT_IDLE);
@@ -270,7 +270,7 @@ s32 act_throwing(struct MarioState *m) {
     }
 
     if (++m->actionTimer == 7) {
-        mario_throw_held_object(m);
+        mario_release_held_object(m, HELD_THROWN);
         play_sound_if_no_flag(m, SOUND_MARIO_WAH2, MARIO_MARIO_SOUND_PLAYED);
         play_sound_if_no_flag(m, SOUND_ACTION_THROW, MARIO_ACTION_SOUND_PLAYED);
         queue_rumble_data(3, 50);
@@ -290,7 +290,7 @@ s32 act_heavy_throw(struct MarioState *m) {
     }
 
     if (++m->actionTimer == 13) {
-        mario_drop_held_object(m);
+        mario_release_held_object(m, HELD_DROPPED);
         play_sound_if_no_flag(m, SOUND_MARIO_WAH2, MARIO_MARIO_SOUND_PLAYED);
         play_sound_if_no_flag(m, SOUND_ACTION_THROW, MARIO_ACTION_SOUND_PLAYED);
         queue_rumble_data(3, 50);
@@ -407,10 +407,10 @@ s32 act_releasing_bowser(struct MarioState *m) {
     if (++m->actionTimer == 1) {
         if (m->actionArg == 0) {
             queue_rumble_data(5, 50);
-            mario_throw_held_object(m);
+            mario_release_held_object(m, HELD_THROWN);
         } else {
             queue_rumble_data(4, 50);
-            mario_drop_held_object(m);
+            mario_release_held_object(m, HELD_DROPPED);
         }
     }
 

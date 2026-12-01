@@ -209,33 +209,6 @@ static void *read_zone_table(const struct ZoneTable *table, s32 side) {
     return data;
 }
 
-const struct ZoneRail *area_get_rail(const struct Area *area, u32 id) {
-    for (s32 i = 0; i < area->railCount; i++) {
-        const struct ZoneRail *rail = &area->rails[i];
-        if (rail->id == id && rail->pointCount >= 2) return rail;
-    }
-    return NULL;
-}
-
-static void load_zone_rails(struct Area *area) {
-    const struct LevelZone *zone = area->zone;
-    struct ZoneRail *rails = read_zone_table(&zone->rails, MEMORY_POOL_LEFT);
-    area->rails = rails;
-    area->railCount = zone->rails.size / sizeof(*rails);
-    for (s32 i = 0; i < area->railCount; i++) {
-        struct ZoneRail *rail = &rails[i];
-        struct ZoneTable table = { rail->points, rail->pointCount * sizeof(*rail->points) };
-        struct ZoneRailPoint *points = read_zone_table(&table, MEMORY_POOL_LEFT);
-        rail_prepare(points, rail->pointCount);
-        rail->points = points;
-    }
-    if (zone->flyIn.flightTicks) {
-        area->flyInRail = area_get_rail(area, zone->flyIn.railId);
-        area->flyInShots = read_zone_table(&zone->flyIn.shots, MEMORY_POOL_LEFT);
-        area->flyInShotCount = zone->flyIn.shots.size / sizeof(*area->flyInShots);
-    }
-}
-
 static void prepare_gravity_field(struct ZoneGravity *field) {
     f32 range = field->radius;
     if (field->type != ZONE_GRAVITY_PARALLEL) range += field->distant;
@@ -430,7 +403,7 @@ const struct ZoneLight *area_light_at(const Vec3f pos) {
 
 static void load_zone(struct Area *area) {
     const struct LevelZone *zone = area->zone;
-    load_zone_rails(area);
+    area->flyIn = zone->flyIn ? segmented_to_virtual(zone->flyIn) : NULL;
     load_zone_gravity(&zone->gravity);
     struct ZoneLight *lights = read_zone_table(&zone->lights, MEMORY_POOL_LEFT);
     area->lights = lights;
@@ -444,7 +417,16 @@ static void load_zone(struct Area *area) {
         area->camera->zones = zones;
         area->camera->zoneCount = zone->cameras.size / sizeof(*zones);
         for (s32 i = 0; i < area->camera->zoneCount; i++) {
-            zones[i].worldToBox = world_to_zone_box(zones[i].boxAngle);
+            struct ZoneCamera entry = zones[i];
+            entry.worldToBox = world_to_zone_box(entry.boxAngle);
+            // Landing shots win outright. Preserve placement order for ties.
+            s32 j = i;
+            while (j && !(zones[j - 1].flags & ZONE_CAMERA_START)
+                   && ((entry.flags & ZONE_CAMERA_START) || entry.priority > zones[j - 1].priority)) {
+                zones[j] = zones[j - 1];
+                j--;
+            }
+            zones[j] = entry;
         }
     }
 
@@ -574,9 +556,7 @@ void unload_area(void) {
     }
     area->flags = AREA_FLAG_UNLOAD;
     area->graphNode = NULL;
-    area->rails = area->flyInRail = NULL;
-    area->railCount = area->flyInShotCount = 0;
-    area->flyInShots = NULL;
+    area->flyIn = NULL;
     area->lights = NULL;
     area->lightCount = 0;
     area->camera = gCamera = NULL;

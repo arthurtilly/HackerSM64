@@ -68,11 +68,11 @@ LEVEL_ZONE(moon) = {
 
 ### Rails
 
-Give each rail at least two `ZoneRailPoint` anchors in zone coordinates. Set each handle to its offset from the anchor. A cubic span uses the first anchor's `outgoing` handle and the next anchor's `incoming` handle. Omit both for a straight span. Register the array with `ZONE_RAIL(id, points)` in the zone's `.rails` table. An actor can look up its zone-local ID with `area_get_rail(area, id)` and use the rail while the area is loaded.
+Store a rail as an array of at least two `Vec3s` waypoints in the area bank. Keep neighbors distinct and space them evenly in zone coordinates for steady speed. Each span takes the same fraction of the trip. Two points give a straight line, and longer paths curve smoothly through the waypoints.
 
-`rail_sample` takes a fraction of the total rail distance from 0 to 1 and returns the position on the curve. Pass a direction vector for the unit tangent or `NULL` for position alone. The loader measures each span once. For a flight, call `rail_follow` at zero with the initial yaw, then pass the same orientation through successive samples. Galaxy points Mario's head along the next 1% of the curve and carries his facing through each turn.
+An actor can sample any point on a rail with `rail_sample(points, count, progress, pos, direction)`. Pass the array's virtual address and progress from 0 to 1 to get the position and unit tangent. Use `segmented_to_virtual` to resolve an area-bank address while that area is active.
 
-Good Egg's Layer A `ScenarioStarter` uses rail 18, a flight time of 350 Wii ticks, and CameraSetId 2. Its three `RailCameraShot` records come from `EggStarGalaxy.arc`'s `camera/cameraparam.bcam`. Shot duration and blend time use 60 Hz ticks. The entrance advances two ticks per game frame, times Mario's spin from the flight animation lengths, and releases him with the rail's final velocity. [Galaxy's ScenarioStarter](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Demo/ScenarioStarter.cpp) [Galaxy's rail camera](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/MapObj/SpinDriverCamera.cpp)
+For an entrance, point the zone's `.flyIn` at a `GalaxyFlyIn` in the area bank. Its animation cues, camera shot starts, blends and release time use 30 Hz game frames. Good Egg follows nine waypoints from Galaxy's rail 18 over 175 frames. Its three shots use CameraSetId 2, and the music starts with the fall animation. [Galaxy's ScenarioStarter](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/Demo/ScenarioStarter.cpp) [Galaxy's rail camera](https://github.com/SMGCommunity/Petari/blob/3c6c3b29764a54b3f51ecce784233e5ff26532dd/src/Game/MapObj/SpinDriverCamera.cpp)
 
 ### Gravity fields
 
@@ -115,7 +115,7 @@ The renderer samples each visible actor at its rendered origin, including carrie
 
 ### Camera zones
 
-Mario's position selects the highest-priority camera box containing him. The first entry wins a tie. Give a box a `center` and three positive half-extents in area coordinates. `boxAngle` rotates the box about its center. All-zero half-extents cover the whole area. Every stock area uses the shared, unbounded, upright Follow camera, which also fills gaps between authored boxes.
+Mario's position selects the highest-priority camera box containing him. The first entry wins a tie. The loader orders the volumes once so the camera can stop at the first match. Give a box a `center` and three positive half-extents in area coordinates. `boxAngle` rotates the box about its center. All-zero half-extents cover the whole area. Every stock area uses the shared, unbounded, upright Follow camera, which also fills gaps between authored boxes.
 
 For a cylinder, set `ZONE_CAMERA_CYLINDER`, use the radius for both horizontal half-extents and half the height for the vertical extent. `ZONE_CAMERA_START` supplies the initial view before the first gameplay volume takes over. `ZONE_CAMERA_TARGET_OFFSET` sets the target relative to Mario with `targetOffset` in area coordinates and `forwardOffset` along his facing. `ZONE_CAMERA_INVERT_UP` rolls the horizon half a turn. Good Egg uses these for the garden's authored views. [Good Egg import and export guide](good_egg/README.md)
 

@@ -11,6 +11,7 @@
 #include "sound_init.h"
 #include "engine/surface_collision.h"
 #include "interaction.h"
+#include "object_collision.h"
 #include "mario.h"
 #include "mario_step.h"
 #include "camera.h"
@@ -687,11 +688,9 @@ static s32 check_water_grab(struct MarioState *m) {
     //! Heave hos have the grabbable interaction type but are not normally
     // grabbable. Since water grabbing doesn't check the appropriate input flag,
     // you can use water grab to pick up heave ho.
-    if (m->marioObj->collidedObjInteractTypes & INTERACT_GRABBABLE) {
-        struct Object *object = mario_get_collided_object(m, INTERACT_GRABBABLE);
-        f32 dx = object->oPosX - m->pos[0];
-        f32 dz = object->oPosZ - m->pos[2];
-        s16 dAngleToObject = atan2s(dz, dx) - m->faceAngle[1];
+    struct Object *object = obj_find_collision(m->marioObj, INTERACT_GRABBABLE);
+    if (object && (object->oFlags & OBJ_FLAG_HOLDABLE)) {
+        s16 dAngleToObject = mario_obj_angle_to_object(m, object) - m->faceAngle[1];
 
         if (dAngleToObject >= -DEGREES(60) && dAngleToObject <= DEGREES(60)) {
             m->usedObj = object;
@@ -717,7 +716,7 @@ static s32 act_water_throw(struct MarioState *m) {
     m->marioBodyState->headAngle[0] = approach_s32(m->marioBodyState->headAngle[0], 0, 0x200, 0x200);
 
     if (m->actionTimer++ == 5) {
-        mario_throw_held_object(m);
+        mario_release_held_object(m, HELD_THROWN);
         queue_rumble_data(3, 50);
     }
 

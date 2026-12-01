@@ -18,7 +18,7 @@
  * Hitbox for chain chomp.
  */
 static struct ObjectHitbox sChainChompHitbox = {
-    /* interactType:      */ INTERACT_MR_BLIZZARD,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 3,
     /* health:            */ 1,
     /* numLootCoins:      */ 0,

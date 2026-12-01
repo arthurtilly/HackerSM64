@@ -6,11 +6,10 @@
  */
 
 /**
- * Hitbox for spiny both while thrown and walking. The interaction type is
- * changed to INTERACT_SPINY_WALKING while walking.
+ * Walking Spinies can be punched. Thrown Spinies only deal contact damage.
  */
 static struct ObjectHitbox sSpinyHitbox = {
-    /* interactType:      */ INTERACT_MR_BLIZZARD,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 0,
     /* numLootCoins:      */ 0,
@@ -18,18 +17,6 @@ static struct ObjectHitbox sSpinyHitbox = {
     /* offset:            */ 14,
     /* hurtboxRadius:     */ 24,
     /* hurtboxOffset:     */ 18,
-};
-
-/**
- * Attack handlers for spiny while walking.
- */
-static u8 sSpinyWalkAttackHandlers[] = {
-    /* ATTACK_PUNCH:                 */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_KICK_OR_TRIP:          */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_ABOVE:            */ ATTACK_HANDLER_NOP,
-    /* ATTACK_GROUND_POUND_OR_TWIRL: */ ATTACK_HANDLER_NOP,
-    /* ATTACK_FAST_ATTACK:           */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_BELOW:            */ ATTACK_HANDLER_KNOCKBACK,
 };
 
 /**
@@ -93,7 +80,9 @@ static void spiny_act_walk(void) {
 
         cur_obj_move_standard(-78);
 
-        if (obj_handle_attacks(&sSpinyHitbox, SPINY_ACT_ATTACKED_MARIO, sSpinyWalkAttackHandlers)) {
+        u32 attack = obj_take_attack(&sSpinyHitbox, SPINY_ACT_ATTACKED_MARIO);
+        if (attack) {
+            if (attack & INT_ANY_ATTACK) obj_set_knockback_action(attack);
             // When attacked by mario, lessen the knockback
             o->oAction = SPINY_ACT_WALK;
             o->oForwardVel *= 0.1f;
@@ -102,9 +91,9 @@ static void spiny_act_walk(void) {
             o->oMoveFlags = 0; // weird flex but okay
 
             // Don't allow mario to punch the spiny two frames in a row?
-            o->oInteractType = INTERACT_MR_BLIZZARD;
+            o->oInteractType = INTERACT_DAMAGE;
         } else {
-            o->oInteractType = INTERACT_SPINY_WALKING;
+            o->oInteractType = INTERACT_ENEMY;
         }
     }
 }

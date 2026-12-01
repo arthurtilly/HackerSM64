@@ -1,25 +1,16 @@
 #include <PR/ultratypes.h>
 
 #include "sm64.h"
-#include "debug.h"
 #include "interaction.h"
 #include "level_update.h"
 #include "object_list_processor.h"
 #include "object_collision.h"
 #include "object_helpers.h"
-#include "spawn_object.h"
 #include "engine/math_util.h"
 
-UNUSED struct Object *debug_print_obj_collision(struct Object *a) {
-    struct Object *currCollidedObj;
-    s32 i;
-
-    for (i = 0; i < a->numCollidedObjs; i++) {
-        print_debug_top_down_objectinfo("ON", 0);
-        currCollidedObj = a->collidedObjs[i];
-        if (currCollidedObj != gMarioObject) {
-            return currCollidedObj;
-        }
+struct Object *obj_find_collision(const struct Object *obj, u32 type) {
+    for (s32 i = 0; i < obj->numCollidedObjs; i++) {
+        if (obj->collidedObjs[i]->oInteractType == type) return obj->collidedObjs[i];
     }
     return NULL;
 }
@@ -108,7 +99,7 @@ u32 mario_sphere_attacks(const struct MarioState *m, const Vec3f feet, const Vec
     // SM64's punches, kicks and shell attacks still use Mario's normal body sphere.
     u32 attacks = INT_NONE;
     if (lateralSq + sqr(height - m->marioObj->hitboxOffset) < sqr(radius + m->marioObj->hitboxRadius)) {
-        attacks = INT_ATTACK_NOT_FROM_BELOW & ~(INT_HIT_FROM_ABOVE | INT_GROUND_POUND_OR_TWIRL);
+        attacks = INT_ATTACK_NOT_FROM_BELOW & ~INT_STOMP;
     }
     if (height <= 0.0f && m->vel[1] < 0.0f && lateralSq < sqr(radius + 35.0f)) {
         // Convert the 30 Hz fall speed to Wii ticks for Galaxy's stomp and ground-pound reaches.
@@ -123,81 +114,96 @@ u32 mario_sphere_attacks(const struct MarioState *m, const Vec3f feet, const Vec
     return attacks;
 }
 
-static s32 objects_overlap(struct Object *a, const Vec3f center, const Vec3f hurtCenter, struct Object *b) {
-    if (a == gMarioObject && b->oMarioOverlap) return b->oMarioOverlap(b, center);
+static s32 objects_overlap(struct Object *a, const Vec3f center, const f32 *marioHurtCenter, struct Object *b) {
+    if (marioHurtCenter && b->oMarioOverlap) return b->oMarioOverlap(b, center);
     Vec3f delta, up;
     f32 radius = a->hitboxRadius + b->hitboxRadius;
     vec3_diff(delta, center, &b->oPosVec);
-    // Reject distant pairs before looking up the target's orientation.
+    // A sphere at the object's origin needs only this distance test.
     if (vec3_sumsq(delta) >= sqr(radius + absf(b->hitboxOffset) + b->interactionHalfHeight)) return FALSE;
-    obj_hitbox_up(b, up);
-    for (s32 i = 0; i < 3; i++) delta[i] -= up[i] * b->hitboxOffset;
-    if (b->interactionHalfHeight > 0.0f) {
-        if (!sphere_touches_volume(delta, up, a->hitboxRadius, b)) return FALSE;
-    } else if (vec3_sumsq(delta) >= sqr(radius)) {
-        return FALSE;
-    }
-    if (a == gMarioObject && b->hurtboxRadius > 0.0f) {
-        for (s32 i = 0; i < 3; i++) {
-            delta[i] = hurtCenter[i] - (&b->oPosVec)[i] - up[i] * b->hurtboxOffset;
+    s32 checkHurt = marioHurtCenter && b->hurtboxRadius > 0.0f;
+    if (b->hitboxOffset || b->interactionHalfHeight || checkHurt) {
+        obj_hitbox_up(b, up);
+        for (s32 i = 0; i < 3; i++) delta[i] -= up[i] * b->hitboxOffset;
+        if (b->interactionHalfHeight > 0.0f) {
+            if (!sphere_touches_volume(delta, up, a->hitboxRadius, b)) return FALSE;
+        } else if (vec3_sumsq(delta) >= sqr(radius)) {
+            return FALSE;
         }
-        COND_BIT(vec3_sumsq(delta) >= sqr(a->hurtboxRadius + b->hurtboxRadius),
-                 b->oInteractionSubtype, INT_SUBTYPE_DELAY_INVINCIBILITY);
+    }
+    if (marioHurtCenter) {
+        if (checkHurt) {
+            for (s32 i = 0; i < 3; i++) {
+                delta[i] = marioHurtCenter[i] - (&b->oPosVec)[i] - up[i] * b->hurtboxOffset;
+            }
+            b->marioDamageBlocked = vec3_sumsq(delta) >= sqr(a->hurtboxRadius + b->hurtboxRadius);
+        } else {
+            b->marioDamageBlocked = FALSE;
+        }
     }
     return TRUE;
 }
 
-static void check_collision_in_list(struct Object *a, const Vec3f center, const Vec3f hurtCenter,
-                                    struct Object *b, struct Object *end) {
-    for (; b != end; b = (struct Object *) b->header.next) {
-        if (a->numCollidedObjs == ARRAY_COUNT(a->collidedObjs)) break;
-        if (b->oIntangibleTimer != 0 || b->hitboxRadius <= 0.0f
-            || b->numCollidedObjs == ARRAY_COUNT(b->collidedObjs)) continue;
-        if (!objects_overlap(a, center, hurtCenter, b)) continue;
-        a->collidedObjs[a->numCollidedObjs++] = b;
-        b->collidedObjs[b->numCollidedObjs++] = a;
-        a->collidedObjInteractTypes |= b->oInteractType;
-        b->collidedObjInteractTypes |= a->oInteractType;
-    }
-}
-
-static void clear_object_collision(struct Object *list) {
-    for (struct Object *obj = (struct Object *) list->header.next; obj != list; obj = (struct Object *) obj->header.next) {
-        obj->numCollidedObjs = 0;
-        obj->collidedObjInteractTypes = 0;
-        if (obj->oIntangibleTimer > 0) obj->oIntangibleTimer--;
-    }
-}
-
-static void check_object_list(s32 listIndex, const u8 *otherLists, s32 count) {
-    struct Object *list = (struct Object *) &gObjectLists[listIndex];
-    for (struct Object *a = (struct Object *) list->header.next; a != list; a = (struct Object *) a->header.next) {
-        if (a->oIntangibleTimer != 0 || a->hitboxRadius <= 0.0f) continue;
-        if (listIndex == OBJ_LIST_DESTRUCTIVE && (a->oDistanceToMario >= 2000.0f
-            || (a->activeFlags & ACTIVE_FLAG_DESTRUCTIVE_OBJ_DONT_DESTROY))) continue;
-        Vec3f center, hurtCenter;
+static void check_collisions(struct Object *a, struct Object **begin, struct Object **end) {
+    if (begin == end || a->numCollidedObjs == ARRAY_COUNT(a->collidedObjs)) return;
+    Vec3f center, hurtCenter;
+    f32 *marioHurtCenter = NULL;
+    if (a == gMarioObject) {
+        obj_offset_up(a, center, &a->oPosVec, a->hitboxOffset);
+        obj_offset_up(a, hurtCenter, &a->oPosVec, a->hurtboxOffset);
+        marioHurtCenter = hurtCenter;
+    } else {
         obj_sphere_center(a, &a->oPosVec, a->hitboxOffset, center);
-        if (a == gMarioObject) obj_sphere_center(a, &a->oPosVec, a->hurtboxOffset, hurtCenter);
-        check_collision_in_list(a, center, hurtCenter, (struct Object *) a->header.next, list);
-        for (s32 i = 0; i < count; i++) {
-            struct Object *other = (struct Object *) &gObjectLists[otherLists[i]];
-            check_collision_in_list(a, center, hurtCenter, (struct Object *) other->header.next, other);
-        }
     }
+    for (; begin != end; begin++) {
+        struct Object *b = *begin;
+        if (b->numCollidedObjs == ARRAY_COUNT(b->collidedObjs) || !objects_overlap(a, center, marioHurtCenter, b)) continue;
+        s32 i = a->numCollidedObjs++;
+        if (marioHurtCenter) {
+            // At most four contacts. Keep equal priorities in collision-list order.
+            while (i > 0 && a->collidedObjs[i - 1]->oInteractType > b->oInteractType) {
+                a->collidedObjs[i] = a->collidedObjs[i - 1];
+                i--;
+            }
+        } else if (a->oInteractType == INTERACT_DAMAGE && b->oInteractType == INTERACT_BREAKABLE
+                   && (b->oAttackMask & BREAK_FROM_DAMAGE)) {
+            // Surfaces update next frame, after the projectile may have despawned.
+            b->oInteractStatus |= INT_STATUS_INTERACTED | INT_STATUS_WAS_ATTACKED;
+        }
+        a->collidedObjs[i] = b;
+        b->collidedObjs[b->numCollidedObjs++] = a;
+        if (a->numCollidedObjs == ARRAY_COUNT(a->collidedObjs)) break;
+    }
+}
+
+static struct Object **collect_colliders(struct Object **dst, s32 listIndex) {
+    struct ObjectNode *list = &gObjectLists[listIndex];
+    for (struct ObjectNode *node = list->next; node != list; node = node->next) {
+        struct Object *obj = (struct Object *) node;
+        obj->numCollidedObjs = 0;
+        if (obj->oIntangibleTimer > 0) obj->oIntangibleTimer--;
+        if (!obj->oIntangibleTimer && obj->hitboxRadius > 0.0f) *dst++ = obj;
+    }
+    return dst;
 }
 
 void detect_object_collisions(void) {
-    clear_object_collision((struct Object *) &gObjectLists[OBJ_LIST_POLELIKE]);
-    clear_object_collision((struct Object *) &gObjectLists[OBJ_LIST_PLAYER]);
-    clear_object_collision((struct Object *) &gObjectLists[OBJ_LIST_PUSHABLE]);
-    clear_object_collision((struct Object *) &gObjectLists[OBJ_LIST_GENACTOR]);
-    clear_object_collision((struct Object *) &gObjectLists[OBJ_LIST_LEVEL]);
-    clear_object_collision((struct Object *) &gObjectLists[OBJ_LIST_SURFACE]);
-    clear_object_collision((struct Object *) &gObjectLists[OBJ_LIST_DESTRUCTIVE]);
-    static const u8 playerLists[] = { OBJ_LIST_POLELIKE, OBJ_LIST_LEVEL, OBJ_LIST_GENACTOR,
-                                      OBJ_LIST_PUSHABLE, OBJ_LIST_SURFACE, OBJ_LIST_DESTRUCTIVE };
-    static const u8 destructiveLists[] = { OBJ_LIST_GENACTOR, OBJ_LIST_PUSHABLE, OBJ_LIST_SURFACE };
-    check_object_list(OBJ_LIST_PLAYER, playerLists, ARRAY_COUNT(playerLists));
-    check_object_list(OBJ_LIST_DESTRUCTIVE, destructiveLists, ARRAY_COUNT(destructiveLists));
-    check_object_list(OBJ_LIST_PUSHABLE, NULL, 0);
+    // Each pool slot belongs to one list. Pack tangible actors in collision priority order.
+    static struct Object *objects[OBJECT_POOL_CAPACITY];
+    struct Object **poles = collect_colliders(objects, OBJ_LIST_PLAYER);
+    struct Object **level = collect_colliders(poles, OBJ_LIST_POLELIKE);
+    struct Object **actors = collect_colliders(level, OBJ_LIST_LEVEL);
+    struct Object **pushables = collect_colliders(actors, OBJ_LIST_GENACTOR);
+    struct Object **surfaces = collect_colliders(pushables, OBJ_LIST_PUSHABLE);
+    struct Object **destructive = collect_colliders(surfaces, OBJ_LIST_SURFACE);
+    struct Object **end = collect_colliders(destructive, OBJ_LIST_DESTRUCTIVE);
+
+    for (struct Object **p = objects; p != poles; p++) check_collisions(*p, p + 1, end);
+    for (struct Object **p = destructive; p != end; p++) {
+        struct Object *obj = *p;
+        if (obj->oDistanceToMario >= 2000.0f || (obj->activeFlags & ACTIVE_FLAG_DESTRUCTIVE_OBJ_DONT_DESTROY)) continue;
+        check_collisions(obj, p + 1, end);
+        check_collisions(obj, actors, destructive);
+    }
+    for (struct Object **p = pushables; p != surfaces; p++) check_collisions(*p, p + 1, surfaces);
 }

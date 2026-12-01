@@ -37,7 +37,7 @@ void bobomb_check_interactions(void) {
     obj_set_hitbox(o, &sBobombHitbox);
 
     if (o->oInteractStatus & INT_STATUS_INTERACTED) {
-        if (o->oInteractStatus & INT_STATUS_MARIO_KNOCKBACK_DMG) {
+        if (o->oInteractStatus & (INT_KICK | INT_TRIP)) {
             o->oMoveAngleYaw = obj_yaw_in_frame(o, gMarioObject, gMarioObject->header.gfx.angle[1]);
             o->oForwardVel = 25.0f;
             o->oVelY = 30.0f;

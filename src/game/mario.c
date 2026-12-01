@@ -775,13 +775,13 @@ void update_mario_sound_and_camera(struct MarioState *m) {
         raise_background_noise(2);
         gCameraMovementFlags &= ~CAM_MOVE_C_UP_MODE;
         // Go back to the last camera mode
-        set_camera_mode(m->area->camera, -1, 1);
+        set_camera_mode(m->area->camera, -1);
     } else if (action == ACT_SLEEPING) {
         raise_background_noise(2);
     }
 
     if (!(action & (ACT_FLAG_SWIMMING | ACT_FLAG_METAL_WATER)) && (camPreset == DEEP_WATER_CAMERA_MODE || camPreset == WATER_SURFACE_CAMERA_MODE)) {
-        set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+        set_camera_mode(m->area->camera, m->area->camera->defMode);
     }
 }
 
@@ -1177,7 +1177,7 @@ s32 check_common_hold_action_exits(struct MarioState *m) {
  * Transitions Mario from a submerged action to a walking action.
  */
 s32 transition_submerged_to_walking(struct MarioState *m) {
-    set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+    set_camera_mode(m->area->camera, m->area->camera->defMode);
 
     vec3_zero(m->angleVel);
 
@@ -1193,7 +1193,7 @@ s32 transition_submerged_to_walking(struct MarioState *m) {
  * You may want to change these actions to fit your hack
  */
 s32 transition_submerged_to_airborne(struct MarioState *m) {
-    set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+    set_camera_mode(m->area->camera, m->area->camera->defMode);
 
     vec3_zero(m->angleVel);
 
@@ -1227,7 +1227,7 @@ s32 set_water_plunge_action(struct MarioState *m) {
     }
 
     if (m->area->camera->mode != WATER_SURFACE_CAMERA_MODE) {
-        set_camera_mode(m->area->camera, WATER_SURFACE_CAMERA_MODE, 1);
+        set_camera_mode(m->area->camera, WATER_SURFACE_CAMERA_MODE);
     }
 
     return set_mario_action(m, ACT_WATER_PLUNGE, 0);
@@ -1374,7 +1374,6 @@ void update_mario_geometry_inputs(struct MarioState *m) {
 void update_mario_inputs(struct MarioState *m) {
     m->particleFlags = PARTICLE_NONE;
     m->input = INPUT_NONE;
-    m->collidedObjInteractTypes = m->marioObj->collidedObjInteractTypes;
     m->flags &= 0xFFFFFF;
 
     update_mario_button_inputs(m);
@@ -1417,7 +1416,7 @@ void set_submerged_cam_preset_and_spawn_bubbles(struct MarioState *m) {
         if (m->action & ACT_FLAG_METAL_WATER) {
             // Being metal and in the water uses the default camera mode
             if (camPreset != m->area->camera->defMode) {
-                set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+                set_camera_mode(m->area->camera, m->area->camera->defMode);
             }
         } else {
             f32 depth = m->waterLevel - m->pos[1];
@@ -1428,11 +1427,11 @@ void set_submerged_cam_preset_and_spawn_bubbles(struct MarioState *m) {
                 depth = hit >= 0.f ? 900.f - hit : 900.f;
             }
             if ((depth > 880.f) && (camPreset != DEEP_WATER_CAMERA_MODE)) {
-                set_camera_mode(m->area->camera, DEEP_WATER_CAMERA_MODE, 1);
+                set_camera_mode(m->area->camera, DEEP_WATER_CAMERA_MODE);
             }
 
             if ((depth < 480.f) && (camPreset != WATER_SURFACE_CAMERA_MODE)) {
-                set_camera_mode(m->area->camera, WATER_SURFACE_CAMERA_MODE, 1);
+                set_camera_mode(m->area->camera, WATER_SURFACE_CAMERA_MODE);
             }
 
             // As long as Mario isn't drowning or at the top
@@ -1709,11 +1708,7 @@ UNUSED static void debug_update_mario_cap(u16 button, s32 flags, u16 capTimer, u
 
 #ifdef ENABLE_RUMBLE
 static void queue_rumble_particles(struct MarioState *m) {
-    if (m->particleFlags & PARTICLE_HORIZONTAL_STAR) {
-        queue_rumble_data(5, 80);
-    } else if (m->particleFlags & PARTICLE_VERTICAL_STAR) {
-        queue_rumble_data(5, 80);
-    } else if (m->particleFlags & PARTICLE_TRIANGLE) {
+    if (m->particleFlags & (PARTICLE_HORIZONTAL_STAR | PARTICLE_VERTICAL_STAR | PARTICLE_TRIANGLE)) {
         queue_rumble_data(5, 80);
     }
     if (m->heldObj && m->heldObj->behavior == segmented_to_virtual(bhvBobomb)) {
@@ -1743,7 +1738,7 @@ s32 execute_mario_action(UNUSED struct Object *obj) {
             !(gMarioState->controller->buttonDown & L_TRIG)
         ) {
             if (gMarioState->area->camera->mode != CAMERA_MODE_8_DIRECTIONS) {
-                set_camera_mode(gMarioState->area->camera, CAMERA_MODE_8_DIRECTIONS, 1);
+                set_camera_mode(gMarioState->area->camera, CAMERA_MODE_8_DIRECTIONS);
             }
             set_mario_action(gMarioState, ACT_DEBUG_FREE_MOVE, 0);
         }

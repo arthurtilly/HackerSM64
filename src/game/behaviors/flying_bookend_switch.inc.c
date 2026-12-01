@@ -6,7 +6,7 @@ struct BookSwitchPosition {
 };
 
 struct ObjectHitbox sFlyingBookendHitbox = {
-    /* interactType:      */ INTERACT_HIT_FROM_BELOW,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 0,
     /* numLootCoins:      */ -1,
@@ -257,8 +257,7 @@ void bhv_book_switch_loop(void) {
 
             if (approach_f32_ptr(&o->oBookSwitchDistFromHome, 50.0f, 20.0f)) {
                 if (o->parentObj->oBookSwitchManagerNumCorrectChoices >= 0 && o->oTimer > 60
-                    && (attackType == ATTACK_PUNCH || attackType == ATTACK_KICK_OR_TRIP
-                        || attackType == ATTACK_FROM_BELOW)) {
+                    && (attackType & (INT_MELEE | INT_HIT_FROM_BELOW))) {
                     o->oAction = 2;
                 }
             } else {

@@ -40,9 +40,13 @@ void bhv_crystal_cage_init(void) {
         vec3i_to_vec3s(angles, &o->oFaceAngleVec);
         quat_from_zxy(&o->orientation, angles);
     }
+    o->header.gfx.rotation = &o->orientation;
     if (BPARAM3 & RESPAWN_INFO_COINS_DROPPED) {
         crystal_set_broken();
-    } else if (BPARAM4 == MODEL_STAR_BIT) {
+        return;
+    }
+    o->oCrystalCollisionTree = cache_object_collision_model();
+    if (BPARAM4 == MODEL_STAR_BIT) {
         if (placement) {
             vec3_copy(&o->oHomeVec, placement->starBitOrigin);
         } else {
@@ -90,8 +94,8 @@ void bhv_crystal_cage_loop(void) {
 
     o->hitboxRadius = 130.f;
     o->hitboxOffset = CLAMP(obj_local_height(o, gMarioState->pos), -40.f, 140.f);
-    if (!(o->collidedObjInteractTypes & INTERACT_DAMAGE) && !(o->oInteractStatus & INT_STATUS_WAS_ATTACKED)) {
-        load_object_collision_model();
+    if (!(o->oInteractStatus & INT_STATUS_WAS_ATTACKED)) {
+        load_cached_object_collision_model(o->oCrystalCollisionTree);
         return;
     }
 

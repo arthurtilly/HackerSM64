@@ -11,7 +11,7 @@
  * Hitbox for a single pokey body part.
  */
 static struct ObjectHitbox sPokeyBodyPartHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 0,
     /* numLootCoins:      */ 0,
@@ -19,18 +19,6 @@ static struct ObjectHitbox sPokeyBodyPartHitbox = {
     /* offset:            */ 0,
     /* hurtboxRadius:     */ 15,
     /* hurtboxOffset:     */ 0,
-};
-
-/**
- * Attack handlers for pokey body part.
- */
-static u8 sPokeyBodyPartAttackHandlers[] = {
-    /* ATTACK_PUNCH:                 */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_KICK_OR_TRIP:          */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_ABOVE:            */ ATTACK_HANDLER_SQUISHED,
-    /* ATTACK_GROUND_POUND_OR_TWIRL: */ ATTACK_HANDLER_SQUISHED,
-    /* ATTACK_FAST_ATTACK:           */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_BELOW:            */ ATTACK_HANDLER_KNOCKBACK,
 };
 
 /**
@@ -99,7 +87,7 @@ void bhv_pokey_body_part_update(void) {
             // If the body part was attacked, then die. If the head was killed,
             // then die after a delay.
 
-            if (obj_handle_attacks(&sPokeyBodyPartHitbox, o->oAction, sPokeyBodyPartAttackHandlers)) {
+            if (obj_squish_or_knock_back(&sPokeyBodyPartHitbox, o->oAction)) {
                 o->parentObj->oPokeyNumAliveBodyParts--;
                 if (o->oBehParams2ndByte == POKEY_PART_BP_HEAD) {
                     o->parentObj->oPokeyHeadWasKilled = TRUE;

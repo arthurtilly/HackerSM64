@@ -86,7 +86,6 @@ void heave_ho_act_3(void) {
 
     if (o->oTimer == 1) {
         cur_obj_init_animation_with_accel_and_sound(1, 1.0f);
-        o->numCollidedObjs = 20;
     }
 
     if (cur_obj_check_if_near_animation_end()) {

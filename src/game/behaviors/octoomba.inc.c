@@ -63,24 +63,6 @@ void bhv_octoomba_headbutt_update(void) {
     obj_offset_forward(parent, &o->oPosVec, &o->oPosVec, yaw + 0x4000, center[0], 0);
 }
 
-static void octoomba_knockback(void) {
-    // The headbutter drops bits on Wii tick 21, or at the first earlier impact.
-    for (s32 tick = 0; tick < 2; tick++) {
-        s32 step = 2 * o->oTimer + tick;
-        cur_obj_update_floor_and_walls();
-        s32 landed = (o->oMoveFlags & OBJ_MOVE_MASK_ON_GROUND) && o->oVelY <= 0.f;
-        s32 end = step >= 23 || (step > 1 && (landed || (o->oMoveFlags & OBJ_MOVE_HIT_WALL)));
-        if (step == 21 || (end && step < 21)) obj_spawn_star_bits(o, 3);
-        if (end) {
-            o->oNumLootCoins = 0;
-            obj_die_if_health_non_positive();
-            return;
-        }
-        o->oGravity = -1.5f;
-        cur_obj_move_standard(78);
-    }
-}
-
 void bhv_octoomba_update(void) {
     u32 status = o->oInteractStatus;
     o->oInteractStatus = INT_STATUS_NONE;
@@ -92,20 +74,18 @@ void bhv_octoomba_update(void) {
             obj_scale_xyz(o, scale[0] * 0.02f, scale[1] * 0.02f, scale[0] * 0.02f);
             finish_squished_enemy(15, 80.f);
         } else {
-            octoomba_knockback();
+            update_galaxy_enemy_knockback(11);
         }
         return;
     }
 
     if (status & INT_STATUS_WAS_ATTACKED) {
-        s32 attack = status & INT_STATUS_ATTACK_MASK;
-        if (attack == ATTACK_FROM_ABOVE || attack == ATTACK_GROUND_POUND_OR_TWIRL) {
+        u32 attack = status & INT_ANY_ATTACK;
+        if (attack & INT_STOMP) {
             o->oAction = OBJ_ACT_SQUISHED;
             cur_obj_init_animation_with_sound(OCTOOMBA_ANIM_PRESS);
         } else {
-            obj_set_knockback_action(attack);
-            o->oForwardVel = 20.f;
-            o->oVelY = 35.f;
+            obj_start_knockback(OBJ_ACT_HORIZONTAL_KNOCKBACK, 40.f, 70.f);
             cur_obj_init_animation_with_sound(OCTOOMBA_ANIM_HITPUNCH);
         }
         cur_obj_become_intangible();

@@ -117,7 +117,6 @@ enum ActiveParticleFlags {
     ACTIVE_PARTICLE_UNUSED_1                   = (1 <<  1), // 0x00000002
     ACTIVE_PARTICLE_UNUSED_2                   = (1 <<  2), // 0x00000004
     ACTIVE_PARTICLE_SPARKLES                   = (1 <<  3), // 0x00000008
-    ACTIVE_PARTICLE_H_STAR                     = (1 <<  4), // 0x00000010
     ACTIVE_PARTICLE_BUBBLE                     = (1 <<  5), // 0x00000020
     ACTIVE_PARTICLE_WATER_SPLASH               = (1 <<  6), // 0x00000040
     ACTIVE_PARTICLE_IDLE_WATER_WAVE            = (1 <<  7), // 0x00000080
@@ -131,8 +130,6 @@ enum ActiveParticleFlags {
     ACTIVE_PARTICLE_MIST_CIRCLE                = (1 << 15), // 0x00008000
     ACTIVE_PARTICLE_SNOW                       = (1 << 16), // 0x00010000
     ACTIVE_PARTICLE_BREATH                     = (1 << 17), // 0x00020000
-    ACTIVE_PARTICLE_V_STAR                     = (1 << 18), // 0x00040000
-    ACTIVE_PARTICLE_TRIANGLE                   = (1 << 19), // 0x00080000
 };
 
 /* oBehParams */

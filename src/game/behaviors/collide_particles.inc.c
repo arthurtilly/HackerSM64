@@ -1,88 +1,41 @@
-// collide_particles.inc.c
+// Yaw and pitch offsets for a hit in front of Mario.
+static const Vec2s sHitParticleFan[] = {
+    { -0x3000, 0 }, { 0x3000, 0 }, { -0x2199, 0x2199 },
+    { 0x2199, 0x2199 }, { -0x2199, -0x2199 }, { 0x2199, -0x2199 },
+};
 
-static s16 sTinyTriMovementParams[] = { 0xD000, 0,      0x3000, 0,      0xDE67, 0x2199,
-                                        0x2199, 0x2199, 0xDE67, 0xDE67, 0x2199, 0xDE67 };
-
-static s16 sTinyStarMovementParams[] = { 0xE000, 0,      0,      0,      0x2000, 0,      0xE99A,
-                                         0x1666, 0x1666, 0x1666, 0xE99A, 0xE99A, 0x1666, 0xE99A };
-
-void bhv_punch_tiny_triangle_loop(void) {
-    if (o->oTimer == 0) {
-        s16 yaw = o->oMoveAngleYaw;
-        o->oCollisionParticleScale = 1.28f;
-        cur_obj_set_pos_relative(gMarioObject, 0.0f, 60.0f, 100.0f);
-        o->oMoveAngleYaw = yaw;
+void spawn_mario_hit_particles(u32 flags) {
+    s32 pound = flags & PARTICLE_HORIZONTAL_STAR;
+    s32 punch = !(flags & (PARTICLE_VERTICAL_STAR | PARTICLE_HORIZONTAL_STAR));
+    Vec3f origin;
+    if (pound) {
+        obj_offset_up(o, origin, &o->oPosVec, -20.0f);
+    } else {
+        obj_offset_forward(o, origin, &o->oPosVec, o->oMoveAngleYaw, punch ? 100.0f : 110.0f, punch ? 60.0f : 30.0f);
     }
+    for (s32 i = 0; i < ARRAY_COUNT(sHitParticleFan); i++) {
+        struct Object *p = spawn_object_if_available(o, punch ? MODEL_DIRT_ANIMATION : MODEL_CARTOON_STAR, bhvHitParticle);
+        if (!p) break;
+        vec3_copy(&p->oPosVec, origin);
+        p->oAnimState = punch ? 5 : 4;
+        if (pound) {
+            p->oMoveAngleYaw = i * 0x10000 / ARRAY_COUNT(sHitParticleFan);
+            p->oForwardVel = 25.0f;
+            p->oVelY = 14.0f;
+        } else {
+            p->oMoveAngleYaw = o->oMoveAngleYaw + 0x8000 + sHitParticleFan[i][0];
+            p->oForwardVel = 25.0f * coss(sHitParticleFan[i][1]);
+            p->oVelY = 25.0f * sins(sHitParticleFan[i][1]);
+        }
+    }
+}
 
-    cur_obj_move_using_fvel_and_gravity();
-    o->oAnimState = 5;
-    cur_obj_scale(o->oCollisionParticleScale);
-    o->oCollisionParticleScale -= 0.2f;
-
-    if (gDebugInfo[DEBUG_PAGE_EFFECTINFO][0] + 6 < o->oTimer) {
+void bhv_hit_particle_loop(void) {
+    s32 punch = o->oAnimState == 5;
+    if (o->oTimer >= (punch ? 7 : 10)) {
         obj_mark_for_deletion(o);
+        return;
     }
-}
-
-void bhv_punch_tiny_triangle_init(void) {
-    s32 i;
-    struct Object *triangle;
-
-    for (i = 0; i < 6; i++) {
-        triangle = spawn_object(o, MODEL_DIRT_ANIMATION, bhvPunchTinyTriangle);
-        triangle->oMoveAngleYaw = obj_yaw_in_frame(triangle, gMarioObject, gMarioObject->oMoveAngleYaw) + sTinyTriMovementParams[2 * i] + 0x8000;
-        triangle->oVelY = sins(sTinyTriMovementParams[2 * i + 1]) * 25.0f;
-        triangle->oForwardVel = coss(sTinyTriMovementParams[2 * i + 1]) * 25.0f;
-    }
-}
-
-void bhv_wall_tiny_star_particle_loop(void) {
-    if (o->oTimer == 0) {
-        s16 yaw = o->oMoveAngleYaw;
-        o->oCollisionParticleScale = 0.28f;
-        cur_obj_set_pos_relative(gMarioObject, 0.0f, 30.0f, 110.0f);
-        o->oMoveAngleYaw = yaw;
-    }
-
     cur_obj_move_using_fvel_and_gravity();
-    o->oAnimState = 4;
-    cur_obj_scale(o->oCollisionParticleScale);
-    o->oCollisionParticleScale -= 0.015f;
-}
-
-void bhv_tiny_star_particles_init(void) {
-    s32 i;
-    struct Object *particle;
-
-    for (i = 0; i < 7; i++) {
-        particle = spawn_object(o, MODEL_CARTOON_STAR, bhvWallTinyStarParticle);
-        particle->oMoveAngleYaw = obj_yaw_in_frame(particle, gMarioObject, gMarioObject->oMoveAngleYaw) + sTinyStarMovementParams[2 * i] + 0x8000;
-        particle->oVelY = sins(sTinyStarMovementParams[2 * i + 1]) * 25.0f;
-        particle->oForwardVel = coss(sTinyStarMovementParams[2 * i + 1]) * 25.0f;
-    }
-}
-
-void bhv_pound_tiny_star_particle_loop(void) {
-    if (o->oTimer == 0) {
-        o->oCollisionParticleScale = 0.28f;
-        o->oForwardVel = 25.0f;
-        obj_add_up(o, &o->oPosVec, -20.0f);
-        o->oVelY = 14.0f;
-    }
-
-    cur_obj_move_using_fvel_and_gravity();
-    o->oAnimState = 4;
-    cur_obj_scale(o->oCollisionParticleScale);
-    o->oCollisionParticleScale -= 0.015f;
-}
-
-void bhv_pound_tiny_star_particle_init(void) {
-    s32 i;
-    s32 amt = 8;
-
-    struct Object *particle;
-    for (i = 0; i < amt; i++) {
-        particle = spawn_object(o, MODEL_CARTOON_STAR, bhvPoundTinyStarParticle);
-        particle->oMoveAngleYaw = (i * 65536) / amt;
-    }
+    cur_obj_scale(punch ? 1.28f - 0.2f * o->oTimer : 0.28f - 0.015f * o->oTimer);
 }

@@ -1,7 +1,7 @@
 // spindrift.inc.c
 
 struct ObjectHitbox sSpindriftHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 1,
     /* numLootCoins:      */ 3,

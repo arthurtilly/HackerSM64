@@ -299,16 +299,12 @@ static s32 boo_update_during_death(void) {
     return FALSE;
 }
 
-static s32 obj_has_attack_type(u32 attackType) {
-    return (o->oInteractStatus & INT_STATUS_ATTACK_MASK) == attackType;
-}
-
 static s32 boo_get_attack_status(void) {
     s32 attackStatus = BOO_NOT_ATTACKED;
 
     if (o->oInteractStatus & INT_STATUS_INTERACTED) {
         if ((o->oInteractStatus & INT_STATUS_WAS_ATTACKED)
-            && !obj_has_attack_type(ATTACK_FROM_ABOVE)) {
+            && !(o->oInteractStatus & INT_HIT_FROM_ABOVE)) {
             cur_obj_become_intangible();
 
             o->oInteractStatus = INT_STATUS_NONE;
@@ -333,7 +329,7 @@ static void boo_chase_mario(f32 minDY, s16 yawIncrement, f32 mul) {
     s16 targetYaw;
 
     if (boo_vanish_or_appear()) {
-        o->oInteractType = INTERACT_BOUNCE_TOP;
+        o->oInteractType = INTERACT_ENEMY;
 
         if (cur_obj_lateral_dist_from_mario_to_home() > 1500.0f) {
             targetYaw = cur_obj_angle_to_home();

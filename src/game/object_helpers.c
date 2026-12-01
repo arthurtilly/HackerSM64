@@ -136,7 +136,7 @@ Gfx *geo_switch_area(s32 callContext, struct GraphNode *node, UNUSED void *conte
                 struct ObjectNode *list = &gObjectLists[OBJ_LIST_SURFACE];
                 for (struct ObjectNode *n = list->next; n != list; n = n->next) {
                     struct Object *door = (struct Object *) n;
-                    if ((door->oInteractType & (INTERACT_DOOR | INTERACT_WARP_DOOR))
+                    if ((door->oInteractType == INTERACT_DOOR || door->oInteractType == INTERACT_WARP_DOOR)
                         && door->oDoorTransitionRoom == room) {
                         gMarioVisibleRooms |= door->oDoorRooms;
                     }
@@ -189,27 +189,6 @@ void create_transformation_from_matrices(Mat4 a0, Mat4 a1, Mat4 a2) {
     a0[1][3] = 0;
     a0[2][3] = 0;
     a0[3][3] = 1.0f;
-}
-
-void obj_set_held_state(struct Object *obj, const BehaviorScript *heldBehavior) {
-    obj->parentObj = o;
-
-    if (obj->oFlags & OBJ_FLAG_HOLDABLE) {
-        if (heldBehavior == bhvCarrySomethingHeld   ) {
-            obj->oHeldState = HELD_HELD;
-        }
-
-        if (heldBehavior == bhvCarrySomethingThrown ) {
-            obj->oHeldState = HELD_THROWN;
-        }
-
-        if (heldBehavior == bhvCarrySomethingDropped) {
-            obj->oHeldState = HELD_DROPPED;
-        }
-    } else {
-        obj->curBhvCommand = segmented_to_virtual(heldBehavior);
-        obj->bhvStackIndex = 0;
-    }
 }
 
 static f32 obj_lateral_distance(const struct Object *obj, const Vec3f a, const Vec3f b) {
@@ -2068,33 +2047,20 @@ void cur_obj_shake_screen(s32 shake) {
 }
 
 s32 obj_attack_collided_from_other_object(struct Object *obj) {
-    if (obj->numCollidedObjs != 0) {
-        struct Object *other = obj->collidedObjs[0];
-
-        if (other != gMarioObject) {
-            other->oInteractStatus |= INT_STATUS_TOUCHED_MARIO | INT_STATUS_WAS_ATTACKED | INT_STATUS_INTERACTED
-                                      | INT_STATUS_TOUCHED_BOB_OMB;
-            return TRUE;
-        }
+    for (s32 i = 0; i < obj->numCollidedObjs; i++) {
+        struct Object *other = obj->collidedObjs[i];
+        if (other == gMarioObject) continue;
+        other->oInteractStatus = (other->oInteractStatus & ~INT_ANY_ATTACK) | INT_PUNCH
+                               | INT_STATUS_WAS_ATTACKED | INT_STATUS_INTERACTED | INT_STATUS_TOUCHED_BOB_OMB;
+        return TRUE;
     }
-
     return FALSE;
 }
 
 s32 cur_obj_was_attacked_or_ground_pounded(void) {
-    s32 attacked = FALSE;
-
-    if ((o->oInteractStatus & INT_STATUS_INTERACTED)
-        && (o->oInteractStatus & INT_STATUS_WAS_ATTACKED)) {
-        attacked = TRUE;
-    }
-
-    if (cur_obj_is_mario_ground_pounding_platform()) {
-        attacked = TRUE;
-    }
-
+    u32 status = o->oInteractStatus;
     o->oInteractStatus = INT_STATUS_NONE;
-    return attacked;
+    return (status & INT_STATUS_WAS_ATTACKED) || cur_obj_is_mario_ground_pounding_platform();
 }
 
 void obj_copy_behavior_params(struct Object *dst, struct Object *src) {

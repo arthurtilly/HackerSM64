@@ -737,7 +737,7 @@ s32 act_dive(struct MarioState *m) {
 
 s32 act_air_throw(struct MarioState *m) {
     if (++(m->actionTimer) == 4) {
-        mario_throw_held_object(m);
+        mario_release_held_object(m, HELD_THROWN);
     }
 
     play_sound_if_no_flag(m, SOUND_MARIO_WAH2, MARIO_MARIO_SOUND_PLAYED);
@@ -774,7 +774,7 @@ s32 act_water_jump(struct MarioState *m) {
     switch (perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)) {
         case AIR_STEP_LANDED:
             set_mario_action(m, ACT_JUMP_LAND, 0);
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
             break;
 
         case AIR_STEP_HIT_WALL:
@@ -784,7 +784,7 @@ s32 act_water_jump(struct MarioState *m) {
         case AIR_STEP_GRABBED_LEDGE:
             set_mario_animation(m, MARIO_ANIM_IDLE_ON_LEDGE);
             set_mario_action(m, ACT_LEDGE_GRAB, 0);
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
             break;
 
         case AIR_STEP_HIT_LAVA_WALL:
@@ -810,7 +810,7 @@ s32 act_hold_water_jump(struct MarioState *m) {
     switch (perform_air_step(m, 0)) {
         case AIR_STEP_LANDED:
             set_mario_action(m, ACT_HOLD_JUMP_LAND, 0);
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
             break;
 
         case AIR_STEP_HIT_WALL:
@@ -1199,7 +1199,7 @@ s32 act_getting_blown(struct MarioState *m) {
 
 s32 act_air_hit_wall(struct MarioState *m) {
     if (m->heldObj != NULL) {
-        mario_drop_held_object(m);
+        mario_release_held_object(m, HELD_DROPPED);
     }
 
     if (++(m->actionTimer) <= 2) {
@@ -1377,7 +1377,7 @@ s32 act_hold_butt_slide_air(struct MarioState *m) {
                 m->vel[1] = 0.0f;
             }
 
-            mario_drop_held_object(m);
+            mario_release_held_object(m, HELD_DROPPED);
             m->particleFlags |= PARTICLE_VERTICAL_STAR;
             set_mario_action(m, ACT_BACKWARD_AIR_KB, 0);
             break;
@@ -1553,7 +1553,7 @@ s32 act_shot_from_cannon(struct MarioState *m) {
         case AIR_STEP_LANDED:
             set_mario_action(m, ACT_DIVE_SLIDE, 0);
             m->faceAngle[0] = 0;
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
             queue_rumble_data(5, 80);
             break;
 
@@ -1567,7 +1567,7 @@ s32 act_shot_from_cannon(struct MarioState *m) {
 
             m->particleFlags |= PARTICLE_VERTICAL_STAR;
             set_mario_action(m, ACT_BACKWARD_AIR_KB, 0);
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
             break;
 
         case AIR_STEP_HIT_LAVA_WALL:
@@ -1595,20 +1595,20 @@ s32 act_flying(struct MarioState *m) {
 
     if (m->input & INPUT_Z_PRESSED) {
         if (m->area->camera->mode == FLYING_CAMERA_MODE) {
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
         }
         return set_mario_action(m, ACT_GROUND_POUND, 1);
     }
 
     if (!(m->flags & MARIO_WING_CAP)) {
         if (m->area->camera->mode == FLYING_CAMERA_MODE) {
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
         }
         return set_mario_action(m, ACT_FREEFALL, 0);
     }
 
     if (m->area->camera->mode != FLYING_CAMERA_MODE) {
-        set_camera_mode(m->area->camera, FLYING_CAMERA_MODE, 1);
+        set_camera_mode(m->area->camera, FLYING_CAMERA_MODE);
     }
 
     if (m->actionState == ACT_STATE_FLYING_SPIN) {
@@ -1648,7 +1648,7 @@ s32 act_flying(struct MarioState *m) {
             set_anim_to_frame(m, 7);
 
             m->faceAngle[0] = 0;
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
             queue_rumble_data(5, 60);
             break;
 
@@ -1667,7 +1667,7 @@ s32 act_flying(struct MarioState *m) {
 
                 m->particleFlags |= PARTICLE_VERTICAL_STAR;
                 set_mario_action(m, ACT_BACKWARD_AIR_KB, 0);
-                set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+                set_camera_mode(m->area->camera, m->area->camera->defMode);
             } else {
                 if (m->actionTimer++ == 0) {
                     play_sound(SOUND_ACTION_HIT, m->marioObj->header.gfx.cameraToObject);
@@ -1740,7 +1740,7 @@ s32 act_riding_hoot(struct MarioState *m) {
 s32 act_flying_triple_jump(struct MarioState *m) {
     if (m->input & (INPUT_B_PRESSED | INPUT_Z_PRESSED)) {
         if (m->area->camera->mode == FLYING_CAMERA_MODE) {
-            set_camera_mode(m->area->camera, m->area->camera->defMode, 1);
+            set_camera_mode(m->area->camera, m->area->camera->defMode);
         }
         if (m->input & INPUT_B_PRESSED) {
             return set_mario_action(m, ACT_DIVE, 0);
@@ -1770,7 +1770,7 @@ s32 act_flying_triple_jump(struct MarioState *m) {
 
     if (m->vel[1] < 4.0f) {
         if (m->area->camera->mode != FLYING_CAMERA_MODE) {
-            set_camera_mode(m->area->camera, FLYING_CAMERA_MODE, 1);
+            set_camera_mode(m->area->camera, FLYING_CAMERA_MODE);
         }
 
         if (m->forwardVel < 32.0f) {
@@ -1781,7 +1781,7 @@ s32 act_flying_triple_jump(struct MarioState *m) {
     }
 
     if (m->actionTimer++ == 10 && m->area->camera->mode != FLYING_CAMERA_MODE) {
-        set_camera_mode(m->area->camera, FLYING_CAMERA_MODE, 1);
+        set_camera_mode(m->area->camera, FLYING_CAMERA_MODE);
     }
 
     update_air_velocity(m, FALSE);

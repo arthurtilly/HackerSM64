@@ -1,7 +1,7 @@
 // scuttlebug.inc.c
 
 struct ObjectHitbox sScuttlebugHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 1,
     /* health:            */ 1,
     /* numLootCoins:      */ 3,

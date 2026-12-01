@@ -68,7 +68,7 @@ s32 piranha_plant_check_interactions(void) {
  */
 void piranha_plant_act_sleeping(void) {
     cur_obj_become_tangible();
-    o->oInteractType = INTERACT_BOUNCE_TOP;
+    o->oInteractType = INTERACT_ENEMY;
 
     cur_obj_init_animation_with_sound(PIRANHA_PLANT_ANIM_SLEEPING);
 

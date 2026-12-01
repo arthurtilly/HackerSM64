@@ -16,13 +16,14 @@
 struct SurfaceBvhNode {
     Vec3t min, max;
     u16 offset;
-    u16 count;
+    u8 floorMask; // Bit i is set when triangle i in this leaf faces up.
+    u8 count;
 };
 
 struct SurfaceTree {
     struct SurfaceTree *next;
     struct Surface *surfaces;
-    u32 numNodes;
+    u32 numNodes, numSurfaces;
     ALIGNED16 struct SurfaceBvhNode nodes[];
 };
 
@@ -60,6 +61,8 @@ u32 get_area_terrain_size(TerrainData *data);
 void load_area_terrain(TerrainData *data, RoomData *surfaceRooms);
 void clear_dynamic_surfaces(void);
 void load_object_collision_model(void);
+struct SurfaceTree *cache_object_collision_model(void);
+void load_cached_object_collision_model(struct SurfaceTree *tree);
 void load_object_static_model(void);
 
 #endif // SURFACE_LOAD_H

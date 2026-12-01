@@ -55,12 +55,9 @@ static void check_amp_attack(void) {
  * Unhide the amp and grow until normal size, then begin chasing Mario.
  */
 static void homing_amp_appear_loop(void) {
-    // gLakituState.goalPos is the position lakitu is moving towards.
-    // In Lakitu and Mario cam, it is usually very close to the current camera position.
-    // In Fixed cam, it is the point behind Mario the camera will go to when transitioning
-    // to Lakitu cam. Homing amps will point themselves towards this point when appearing.
+    // Face the camera's goal even while the player holds the eye in place.
     Vec3f toCamera;
-    vec3_diff(toCamera, gLakituState.goalPos, &o->oPosVec);
+    vec3_diff(toCamera, gCamera->pos, &o->oPosVec);
     s16 targetYaw = obj_yaw_from_direction(o, toCamera);
 
     o->oMoveAngleYaw = approach_s16_symmetric(o->oMoveAngleYaw, targetYaw, 0x1000);

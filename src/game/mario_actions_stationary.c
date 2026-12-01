@@ -17,7 +17,7 @@
 #include "rumble_init.h"
 
 s32 check_common_idle_cancels(struct MarioState *m) {
-    mario_drop_held_object(m);
+    mario_release_held_object(m, HELD_DROPPED);
     if (m->floorNormal.y < COS73) {
         return mario_push_off_steep_floor(m, ACT_FREEFALL, 0);
     }
@@ -966,7 +966,7 @@ s32 act_air_throw_land(struct MarioState *m) {
     }
 
     if (++m->actionTimer == 4) {
-        mario_throw_held_object(m);
+        mario_release_held_object(m, HELD_THROWN);
     }
 
     landing_step(m, MARIO_ANIM_THROW_LIGHT_OBJECT, ACT_IDLE);
@@ -1026,12 +1026,12 @@ s32 act_first_person(struct MarioState *m) {
 
     if (m->actionState == ACT_STATE_FIRST_PERSON_SET_MODE) {
         lower_background_noise(2);
-        set_camera_mode(m->area->camera, CAMERA_MODE_C_UP, 16);
+        set_camera_mode(m->area->camera, CAMERA_MODE_C_UP);
         m->actionState = ACT_STATE_FIRST_PERSON_IDLE;
     } else if (!(m->input & INPUT_FIRST_PERSON) || exit) {
         raise_background_noise(2);
         // Go back to the last camera mode
-        set_camera_mode(m->area->camera, -1, 1);
+        set_camera_mode(m->area->camera, -1);
         return set_mario_action(m, ACT_IDLE, 0);
     }
 

@@ -292,7 +292,7 @@ struct Object {
     /*0x000*/ struct ObjectNode header;
     /*0x068*/ struct Object *parentObj;
     /*0x06C*/ struct Object *prevObj;
-    /*0x070*/ u32 collidedObjInteractTypes;
+    /*0x070*/ u32 collisionFrame; // Last frame this actor loaded dynamic collision.
     /*0x074*/ s16 activeFlags;
     /*0x076*/ s16 numCollidedObjs;
     /*0x078*/ struct Object *collidedObjs[4];
@@ -342,28 +342,27 @@ struct Object {
     /*0x204*/ f32 hurtboxOffset;
     /*0x208*/ f32 interactionHalfHeight; // Nonzero only for bounded gameplay triggers.
     /*0x20C*/ const BehaviorScript *behavior;
-    /*0x210*/ u32 collisionFrame; // Last frame this actor loaded dynamic collision.
-    /*0x214*/ struct Object *platform;
-    /*0x218*/ TerrainData *collisionData;
-    /*0x21C*/ Vec3f gravityDir; // Unit down vector. oGravity supplies the acceleration.
-    /*0x228*/ Quat gravityFrame; // Local +Y is up, local +Z is yaw zero.
-    /*0x238*/ Quat orientation; // Rotation supplied by a behavior, before parent transforms.
-    /*0x248*/ u8 *respawnInfo;
+    /*0x210*/ struct Object *platform;
+    /*0x214*/ TerrainData *collisionData;
+    /*0x218*/ Vec3f gravityDir; // Unit down vector. oGravity supplies the acceleration.
+    /*0x224*/ Quat gravityFrame; // Local +Y is up, local +Z is yaw zero.
+    /*0x234*/ Quat orientation; // Rotation supplied by a behavior, before parent transforms.
+    /*0x244*/ u8 *respawnInfo;
     ColorRGB lightColor;
     u8 lightFramesLeft;
     u16 lightTimer;
-    u8 marioAttackMask;
+    u8 marioDamageBlocked; // Result of the last Mario contact test.
 };
 
 struct ObjectHitbox {
-    /*0x00*/ u32 interactType;
-    /*0x04*/ s8 damageOrCoinValue;
-    /*0x05*/ s8 health;
-    /*0x06*/ s8 numLootCoins;
-    /*0x08*/ s16 radius;
-    /*0x0A*/ s16 offset;
-    /*0x0C*/ s16 hurtboxRadius;
-    /*0x0E*/ s16 hurtboxOffset;
+    u8 interactType;
+    s8 damageOrCoinValue;
+    s8 health;
+    s8 numLootCoins;
+    s16 radius;
+    s16 offset;
+    s16 hurtboxRadius;
+    s16 hurtboxOffset;
 };
 
 struct Waypoint {
@@ -462,7 +461,7 @@ struct MarioState {
     /*0x98*/ struct MarioBodyState *marioBodyState;
     /*0x9C*/ struct Controller *controller;
     /*0xA0*/ struct DmaHandlerList *animList;
-    /*0xA4*/ u32 collidedObjInteractTypes;
+    /*0xA4*/ f32 windGravity;
     /*0xA8*/ s16 numCoins;
     /*0xAA*/ s16 numStars;
     /*0xAC*/ s8 numKeys; // Unused key mechanic
@@ -478,7 +477,6 @@ struct MarioState {
              s16 numStarBits;
     /*0xBC*/ f32 peakHeight;
     /*0xC0*/ f32 quicksandDepth;
-    /*0xC4*/ f32 windGravity;
     // -- HackerSM64 MarioState fields begin --
 #ifdef BREATH_METER
              s16 breath;

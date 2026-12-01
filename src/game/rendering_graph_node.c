@@ -18,12 +18,10 @@
 #include "mario_misc.h"
 #include "shadow.h"
 #include "sm64.h"
-#include "game_init.h"
 #include "puppyprint.h"
 #include "debug_box.h"
 #include "level_update.h"
 #include "level_table.h"
-#include "behavior_data.h"
 #include "string.h"
 #include "color_presets.h"
 #include "emutest.h"
@@ -80,79 +78,28 @@ static struct GeoAnimState sAnim;
 
 struct AllocOnlyPool *gDisplayListHeap;
 
-/* Rendermode settings for cycle 1 for all 8 or 13 layers. */
-struct RenderModeContainer renderModeTable_1Cycle[2] = { 
-    [RENDER_NO_ZB] = { {
-        [LAYER_FORCE] = G_RM_OPA_SURF,
-        [LAYER_OPAQUE] = G_RM_AA_OPA_SURF,
-        [LAYER_OPAQUE_INTER] = G_RM_AA_OPA_SURF,
-        [LAYER_OPAQUE_DECAL] = G_RM_AA_OPA_SURF,
-        [LAYER_ALPHA] = G_RM_AA_TEX_EDGE,
+#define LAYER_MODES(flat, zb) { { flat, flat##2 }, { zb, zb##2 } }
+const struct LayerRenderMode gLayerRenderModes[LAYER_COUNT][2] = {
+    [LAYER_FORCE]             = LAYER_MODES(G_RM_OPA_SURF,    G_RM_ZB_OPA_SURF),
+    [LAYER_OPAQUE]            = LAYER_MODES(G_RM_AA_OPA_SURF, G_RM_AA_ZB_OPA_SURF),
+    [LAYER_OPAQUE_INTER]      = LAYER_MODES(G_RM_AA_OPA_SURF, G_RM_AA_ZB_OPA_INTER),
+    [LAYER_OPAQUE_DECAL]      = LAYER_MODES(G_RM_AA_OPA_SURF, G_RM_AA_ZB_OPA_DECAL),
+    [LAYER_ALPHA]             = LAYER_MODES(G_RM_AA_TEX_EDGE, G_RM_AA_ZB_TEX_EDGE),
 #if SILHOUETTE
-        [LAYER_ALPHA_DECAL] = G_RM_AA_TEX_EDGE | ZMODE_DEC,
-        [LAYER_SILHOUETTE_OPAQUE] = G_RM_AA_OPA_SURF,
-        [LAYER_SILHOUETTE_ALPHA] = G_RM_AA_TEX_EDGE,
-        [LAYER_OCCLUDE_SILHOUETTE_OPAQUE] = G_RM_AA_OPA_SURF,
-        [LAYER_OCCLUDE_SILHOUETTE_ALPHA] = G_RM_AA_TEX_EDGE,
+    [LAYER_ALPHA_DECAL] = {
+        { G_RM_AA_TEX_EDGE | ZMODE_DEC, G_RM_AA_TEX_EDGE2 | ZMODE_DEC },
+        { G_RM_AA_ZB_TEX_EDGE | ZMODE_DEC, G_RM_AA_ZB_TEX_EDGE2 | ZMODE_DEC },
+    },
+    [LAYER_SILHOUETTE_OPAQUE]         = LAYER_MODES(G_RM_AA_OPA_SURF, G_RM_AA_ZB_OPA_SURF),
+    [LAYER_SILHOUETTE_ALPHA]          = LAYER_MODES(G_RM_AA_TEX_EDGE, G_RM_AA_ZB_TEX_EDGE),
+    [LAYER_OCCLUDE_SILHOUETTE_OPAQUE] = LAYER_MODES(G_RM_AA_OPA_SURF, G_RM_AA_ZB_OPA_SURF),
+    [LAYER_OCCLUDE_SILHOUETTE_ALPHA]  = LAYER_MODES(G_RM_AA_TEX_EDGE, G_RM_AA_ZB_TEX_EDGE),
 #endif
-        [LAYER_TRANSPARENT_DECAL] = G_RM_AA_XLU_SURF,
-        [LAYER_TRANSPARENT] = G_RM_AA_XLU_SURF,
-        [LAYER_TRANSPARENT_INTER] = G_RM_AA_XLU_SURF,
-    } },
-    [RENDER_ZB] = { {
-        [LAYER_FORCE] = G_RM_ZB_OPA_SURF,
-        [LAYER_OPAQUE] = G_RM_AA_ZB_OPA_SURF,
-        [LAYER_OPAQUE_INTER] = G_RM_AA_ZB_OPA_INTER,
-        [LAYER_OPAQUE_DECAL] = G_RM_AA_ZB_OPA_DECAL,
-        [LAYER_ALPHA] = G_RM_AA_ZB_TEX_EDGE,
-#if SILHOUETTE
-        [LAYER_ALPHA_DECAL] = G_RM_AA_ZB_TEX_EDGE | ZMODE_DEC,
-        [LAYER_SILHOUETTE_OPAQUE] = G_RM_AA_ZB_OPA_SURF,
-        [LAYER_SILHOUETTE_ALPHA] = G_RM_AA_ZB_TEX_EDGE,
-        [LAYER_OCCLUDE_SILHOUETTE_OPAQUE] = G_RM_AA_ZB_OPA_SURF,
-        [LAYER_OCCLUDE_SILHOUETTE_ALPHA] = G_RM_AA_ZB_TEX_EDGE,
-#endif
-        [LAYER_TRANSPARENT_DECAL] = G_RM_AA_ZB_XLU_DECAL,
-        [LAYER_TRANSPARENT] = G_RM_AA_ZB_XLU_SURF,
-        [LAYER_TRANSPARENT_INTER] = G_RM_AA_ZB_XLU_INTER,
-    } } };
-
-/* Rendermode settings for cycle 2 for all 13 layers. */
-struct RenderModeContainer renderModeTable_2Cycle[2] = {
-    [RENDER_NO_ZB] = { {
-        [LAYER_FORCE] = G_RM_OPA_SURF2,
-        [LAYER_OPAQUE] = G_RM_AA_OPA_SURF2,
-        [LAYER_OPAQUE_INTER] = G_RM_AA_OPA_SURF2,
-        [LAYER_OPAQUE_DECAL] = G_RM_AA_OPA_SURF2,
-        [LAYER_ALPHA] = G_RM_AA_TEX_EDGE2,
-#if SILHOUETTE
-        [LAYER_ALPHA_DECAL] = G_RM_AA_TEX_EDGE2 | ZMODE_DEC,
-        [LAYER_SILHOUETTE_OPAQUE] = G_RM_AA_OPA_SURF2,
-        [LAYER_SILHOUETTE_ALPHA] = G_RM_AA_TEX_EDGE2,
-        [LAYER_OCCLUDE_SILHOUETTE_OPAQUE] = G_RM_AA_OPA_SURF2,
-        [LAYER_OCCLUDE_SILHOUETTE_ALPHA] = G_RM_AA_TEX_EDGE2,
-#endif
-        [LAYER_TRANSPARENT_DECAL] = G_RM_AA_XLU_SURF2,
-        [LAYER_TRANSPARENT] = G_RM_AA_XLU_SURF2,
-        [LAYER_TRANSPARENT_INTER] = G_RM_AA_XLU_SURF2,
-    } },
-    [RENDER_ZB] = { {
-        [LAYER_FORCE] = G_RM_ZB_OPA_SURF2,
-        [LAYER_OPAQUE] = G_RM_AA_ZB_OPA_SURF2,
-        [LAYER_OPAQUE_INTER] = G_RM_AA_ZB_OPA_INTER2,
-        [LAYER_OPAQUE_DECAL] = G_RM_AA_ZB_OPA_DECAL2,
-        [LAYER_ALPHA] = G_RM_AA_ZB_TEX_EDGE2,
-#if SILHOUETTE
-        [LAYER_ALPHA_DECAL] = G_RM_AA_ZB_TEX_EDGE2 | ZMODE_DEC,
-        [LAYER_SILHOUETTE_OPAQUE] = G_RM_AA_ZB_OPA_SURF2,
-        [LAYER_SILHOUETTE_ALPHA] = G_RM_AA_ZB_TEX_EDGE2,
-        [LAYER_OCCLUDE_SILHOUETTE_OPAQUE] = G_RM_AA_ZB_OPA_SURF2,
-        [LAYER_OCCLUDE_SILHOUETTE_ALPHA] = G_RM_AA_ZB_TEX_EDGE2,
-#endif
-        [LAYER_TRANSPARENT_DECAL] = G_RM_AA_ZB_XLU_DECAL2,
-        [LAYER_TRANSPARENT] = G_RM_AA_ZB_XLU_SURF2,
-        [LAYER_TRANSPARENT_INTER] = G_RM_AA_ZB_XLU_INTER2,
-    } } };
+    [LAYER_TRANSPARENT_DECAL] = LAYER_MODES(G_RM_AA_XLU_SURF, G_RM_AA_ZB_XLU_DECAL),
+    [LAYER_TRANSPARENT]       = LAYER_MODES(G_RM_AA_XLU_SURF, G_RM_AA_ZB_XLU_SURF),
+    [LAYER_TRANSPARENT_INTER] = LAYER_MODES(G_RM_AA_XLU_SURF, G_RM_AA_ZB_XLU_INTER),
+};
+#undef LAYER_MODES
 
 ALIGNED16 struct GraphNodeRoot *gCurGraphNodeRoot = NULL;
 ALIGNED16 struct GraphNodeMasterList *gCurGraphNodeMasterList = NULL;
@@ -173,7 +120,6 @@ LookAt* gCurLookAt;
 // CVG_DST_WRAP Wrap the coverage value on overflow.
 // CVG_X_ALPHA  Coverage and alpha will be multiplied and both will be the same. This makes texture alpha work (eg. Wing Cap wings).
 // FORCE_BL     Force Blending.
-#define SIL_CVG_THRESHOLD    0x3F // 32..255, 63 seems to give best results
 #define SCHWA (AA_EN | IM_RD | CLR_ON_CVG | CVG_DST_WRAP | CVG_X_ALPHA | FORCE_BL)
 static const Gfx dl_silhouette_begin[] = {
     gsDPPipeSync(),
@@ -196,47 +142,6 @@ static const Gfx dl_silhouette_end[] = {
 #undef SCHWA
 #endif
 
-struct RenderPhase {
-    u8 startLayer;
-    u8 endLayer;
-};
-
-static struct RenderPhase sRenderPhases[] = {
-#if SILHOUETTE
-    [RENDER_PHASE_ZEX_BEFORE_SILHOUETTE]   = {
-        .startLayer = LAYER_FIRST,
-        .endLayer   = LAYER_LAST_BEFORE_SILHOUETTE,
-    },
-
-    [RENDER_PHASE_ZEX_SILHOUETTE]          = {
-        .startLayer = LAYER_SILHOUETTE_FIRST,
-        .endLayer   = LAYER_SILHOUETTE_LAST,
-    },
-
-    [RENDER_PHASE_ZEX_NON_SILHOUETTE]      = {
-        .startLayer = LAYER_SILHOUETTE_FIRST,
-        .endLayer   = LAYER_SILHOUETTE_LAST,
-    },
-
-    [RENDER_PHASE_ZEX_OCCLUDE_SILHOUETTE]  = {
-        .startLayer = LAYER_OCCLUDE_SILHOUETTE_FIRST,
-        .endLayer   = LAYER_OCCLUDE_SILHOUETTE_LAST,
-    },
-
-    [RENDER_PHASE_ZEX_AFTER_SILHOUETTE]    = {
-        .startLayer = LAYER_NON_ZB_FIRST,
-        .endLayer   = LAYER_LAST,
-    },
-#else
-    [RENDER_PHASE_ZEX_ALL]                 = {
-        .startLayer = LAYER_FIRST,
-        .endLayer   = LAYER_LAST,
-    },
-#endif
-};
-
-extern const Gfx init_rsp[];
-
 #define UPPER_FIXED(x) ((int)((unsigned int)((x) * 0x10000) >> 16))
 #define LOWER_FIXED(x) ((int)((unsigned int)((x) * 0x10000) & 0xFFFF))
 
@@ -252,113 +157,101 @@ Mtx identityMatrixWorldScale = {{
      0x00000000,                            LOWER_FIXED(1.0f)               <<  0}
 }};
 
-struct DisplayListDraw {
+struct RenderDraw {
+    struct RenderDraw *next;
     Mtx *transform;
-    const void *displayList;
+    const Gfx *list;
     union {
-        const Color *actorLight;
-        RGBA32 envColor;
+        const Color *light;
+        RGBA32 color;
     };
 };
 
-// A run owns one material. Its first packet points to its last so adding draws
-// to an earlier opaque run never moves the intervening runs.
-struct DisplayListBatch {
-    struct DisplayListBatch *next;
-    struct DisplayListBatch *lastPacket;
+struct MaterialBatch {
+    struct MaterialBatch *next;
     const struct GeoMaterial *material;
-    u16 count, capacity;
-    struct DisplayListDraw draws[];
+    struct RenderDraw *first, **tail;
 };
 
-static Gfx *geo_emit_layer(Gfx *head, struct DisplayListBatch *packet, UNUSED s32 silhouette) {
-    const Color *light = sNeutralLight.color;
-    const struct GeoMaterial *material = NULL;
-    RGBA32 envColor = COLOR_RGBA32_WHITE;
+// Only one master list is collected at a time.
+static struct {
+    struct MaterialBatch *first, *last;
+} sLayers[LAYER_COUNT];
 
-    for (; packet; packet = packet->next) {
-        if (material && material != packet->material) {
-            gSPDisplayList(head++, material->end);
-            material = NULL;
-        }
-        struct DisplayListDraw *end = packet->draws + packet->count;
-        for (struct DisplayListDraw *draw = packet->draws; draw < end; draw++) {
-            if (packet->material) {
-                if (!material || envColor != draw->envColor) {
-                    envColor = draw->envColor;
+static Gfx *geo_emit_layer(Gfx *head, struct MaterialBatch *batch, Mtx **lastMatrix, s32 silhouette) {
+    const Color *light = sNeutralLight.color;
+    Mtx *matrix = *lastMatrix;
+    RGBA32 color = COLOR_RGBA32_WHITE;
+
+    for (; batch; batch = batch->next) {
+        const struct GeoMaterial *material = batch->material;
+        for (struct RenderDraw *draw = batch->first; draw; draw = draw->next) {
+            if (material) {
+                if (draw == batch->first || color != draw->color) {
+                    color = draw->color;
                     gDPPipeSync(head++);
-                    gDPSetColor(head++, G_SETENVCOLOR, envColor);
+                    gDPSetColor(head++, G_SETENVCOLOR, color);
                 }
                 light = NULL;
-            } else if (light != draw->actorLight) {
-                light = draw->actorLight;
+            } else if (light != draw->light) {
+                light = draw->light;
                 gDPPipeSync(head++);
                 gDPSetEnvColor(head++, light[0], light[1], light[2], 255);
             }
-            gSPMatrix(head++, VIRTUAL_TO_PHYSICAL(draw->transform), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+            if (draw->transform && draw->transform != matrix) {
+                gSPMatrix(head++, VIRTUAL_TO_PHYSICAL(draw->transform), G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+            }
+            // Raw geometry can replace modelview. Material meshes inherit it.
+            if (draw->transform) matrix = material ? draw->transform : NULL;
 #if SILHOUETTE
             if (silhouette) gSPDisplayList(head++, dl_silhouette_begin);
 #endif
-            if (packet->material && !material) {
-                material = packet->material;
-                gSPDisplayList(head++, material->begin);
-            }
-            gSPDisplayList(head++, draw->displayList);
+            if (material && (draw == batch->first || silhouette)) gSPDisplayList(head++, material->begin);
+            gSPDisplayList(head++, draw->list);
+            if (material && (!draw->next || silhouette)) gSPDisplayList(head++, material->end);
 #if SILHOUETTE
             if (silhouette) {
-                if (material) {
-                    gSPDisplayList(head++, material->end);
-                    material = NULL;
-                }
                 gSPDisplayList(head++, dl_silhouette_end);
+                light = sNeutralLight.color;
             }
 #endif
         }
     }
-    if (material) gSPDisplayList(head++, material->end);
     if (light != sNeutralLight.color) {
         gDPPipeSync(head++);
         gDPSetEnvColor(head++, 255, 255, 255, 255);
     }
+    *lastMatrix = matrix;
     return head;
 }
 
-// Emit each layer in order, replaying the silhouette layers when enabled.
-void geo_process_master_list_sub(struct GraphNodeMasterList *node) {
-    s32 zBuffer = (node->node.flags & GRAPH_RENDER_Z_BUFFER) != 0;
-    s32 phaseCount = zBuffer ? RENDER_PHASE_END : 1;
+static void geo_draw_layers(s32 zBuffer) {
     Gfx *head = gDisplayListHead;
-
+    Mtx *matrix = NULL;
+    s32 last = zBuffer ? LAYER_LAST : LAYER_TRANSPARENT;
 #ifdef F3DEX_GBI_2
     gSPLookAt(head++, VIRTUAL_TO_PHYSICAL(gCurLookAt));
 #endif
-    for (s32 phase = RENDER_PHASE_FIRST; phase < phaseCount; phase++) {
-        s32 first = LAYER_FORCE, last = LAYER_TRANSPARENT;
-        if (zBuffer) {
-            first = sRenderPhases[phase].startLayer;
-            last = sRenderPhases[phase].endLayer;
-            gDPPipeSync(head++);
-            gSPSetGeometryMode(head++, G_ZBUFFER);
-        }
-        for (s32 layer = first; layer <= last; layer++) {
-            struct DisplayListBatch *packet = node->layers[layer].head;
-            // Preserve the render mode inherited by code following the master list.
-            if (!packet && !(phase == phaseCount - 1 && layer == last)) continue;
-            u32 mode1 = renderModeTable_1Cycle[zBuffer].modes[layer];
-            u32 mode2 = renderModeTable_2Cycle[zBuffer].modes[layer];
-#if SILHOUETTE && !defined(DISABLE_AA)
-            if (phase == RENDER_PHASE_NON_SILHOUETTE) {
-                mode1 &= ~IM_RD;
-                mode2 &= ~IM_RD;
-            }
-#endif
-            gDPSetRenderMode(head++, mode1, mode2);
+    if (zBuffer) {
+        gDPPipeSync(head++);
+        gSPSetGeometryMode(head++, G_ZBUFFER);
+    }
+    for (s32 layer = LAYER_FORCE; layer <= last; layer++) {
 #if SILHOUETTE
-            head = geo_emit_layer(head, packet, phase == RENDER_PHASE_SILHOUETTE);
-#else
-            head = geo_emit_layer(head, packet, FALSE);
-#endif
+        if (zBuffer && layer == LAYER_SILHOUETTE_OPAQUE) {
+            head = geo_emit_layer(head, sLayers[LAYER_SILHOUETTE_OPAQUE].first, &matrix, TRUE);
+            head = geo_emit_layer(head, sLayers[LAYER_SILHOUETTE_ALPHA].first, &matrix, TRUE);
         }
+#endif
+        // Code after the master list inherits the final layer's render mode.
+        if (!sLayers[layer].first && layer != last) continue;
+        const struct LayerRenderMode *mode = &gLayerRenderModes[layer][zBuffer];
+        u32 bits = mode->cycle1 | mode->cycle2;
+#if SILHOUETTE && !defined(DISABLE_AA)
+        if (zBuffer && (layer == LAYER_SILHOUETTE_OPAQUE || layer == LAYER_SILHOUETTE_ALPHA)) bits &= ~IM_RD;
+#endif
+        gDPSetRenderMode(head++, bits, 0);
+        head = geo_emit_layer(head, sLayers[layer].first, &matrix, FALSE);
     }
     if (zBuffer) {
         gDPPipeSync(head++);
@@ -384,75 +277,57 @@ static Mtx *geo_get_fixed_matrix(void) {
     return mtx;
 }
 
-static struct DisplayListDraw *geo_queue_display_list(const void *displayList, s32 layer,
-                                                      const struct GeoMaterial *material) {
+static void geo_queue_draw(const Gfx *list, s32 layer, const struct GeoMaterial *material, RGBA32 color, s32 stateOnly) {
+    if (!gCurGraphNodeMasterList) return;
 #if SILHOUETTE
-    if (gCurGraphNodeObject != NULL) {
-        if (gCurGraphNodeObject->node.flags & GRAPH_RENDER_SILHOUETTE) {
-            switch (layer) {
-                case LAYER_OPAQUE: layer = LAYER_SILHOUETTE_OPAQUE; break;
-                case LAYER_ALPHA:  layer = LAYER_SILHOUETTE_ALPHA;  break;
-            }
-        }
-        if (gCurGraphNodeObject->node.flags & GRAPH_RENDER_OCCLUDE_SILHOUETTE) {
-            switch (layer) {
-                case LAYER_OPAQUE: layer = LAYER_OCCLUDE_SILHOUETTE_OPAQUE; break;
-                case LAYER_ALPHA:  layer = LAYER_OCCLUDE_SILHOUETTE_ALPHA;  break;
-            }
-        }
+    if (gCurGraphNodeObject && (layer == LAYER_OPAQUE || layer == LAYER_ALPHA)) {
+        s32 flags = gCurGraphNodeObject->node.flags;
+        if (flags & GRAPH_RENDER_SILHOUETTE)
+            layer = layer == LAYER_ALPHA ? LAYER_SILHOUETTE_ALPHA : LAYER_SILHOUETTE_OPAQUE;
+        else if (flags & GRAPH_RENDER_OCCLUDE_SILHOUETTE)
+            layer = layer == LAYER_ALPHA ? LAYER_OCCLUDE_SILHOUETTE_ALPHA : LAYER_OCCLUDE_SILHOUETTE_OPAQUE;
     }
 #endif
-    if (!gCurGraphNodeMasterList) return NULL;
-    struct DisplayListLayer *queue = &gCurGraphNodeMasterList->layers[layer];
-    struct DisplayListBatch *run = queue->lastRun;
-    if (run && run->material != material) {
-        run = NULL;
+    struct RenderDraw *draw;
+    struct MaterialBatch *batch = sLayers[layer].last;
+    if (batch && batch->material != material) {
+        batch = NULL;
         if (material && (gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER)
-            && (layer == LAYER_ALPHA || layer == LAYER_OPAQUE
-                || layer == LAYER_OCCLUDE_SILHOUETTE_ALPHA || layer == LAYER_OCCLUDE_SILHOUETTE_OPAQUE)) {
-            run = queue->head;
-            while (run && run->material != material) run = run->lastPacket->next;
+            && (layer == LAYER_OPAQUE || layer == LAYER_ALPHA
+                || layer == LAYER_OCCLUDE_SILHOUETTE_OPAQUE || layer == LAYER_OCCLUDE_SILHOUETTE_ALPHA)) {
+            batch = sLayers[layer].first;
+            while (batch && batch->material != material) batch = batch->next;
         }
     }
-
-    struct DisplayListBatch *packet = run ? run->lastPacket : NULL;
-    if (!packet || packet->count == packet->capacity) {
-        // Most layers have a few draws. Larger continuations amortize the allocation
-        // and leave the inner emission loop reading adjacent 12-byte records.
-        u32 capacity = run ? 12 : 4;
-        struct DisplayListBatch *next = alloc_only_pool_alloc(gDisplayListHeap,
-            sizeof(*next) + capacity * sizeof(next->draws[0]));
-        if (!next) return NULL;
-        next->material = material;
-        next->count = 0;
-        next->capacity = capacity;
-        if (run) {
-            next->next = packet->next;
-            packet->next = next;
-            run->lastPacket = next;
-        } else {
-            next->next = NULL;
-            next->lastPacket = next;
-            if (queue->lastRun) queue->lastRun->lastPacket->next = next;
-            else queue->head = next;
-            queue->lastRun = next;
-        }
-        packet = next;
+    if (!batch) {
+        batch = alloc_only_pool_alloc(gDisplayListHeap, sizeof(*batch) + sizeof(*draw));
+        if (!batch) return;
+        draw = (struct RenderDraw *)(batch + 1);
+        batch->next = NULL;
+        batch->material = material;
+        batch->tail = &batch->first;
+        if (sLayers[layer].last) sLayers[layer].last->next = batch;
+        else sLayers[layer].first = batch;
+        sLayers[layer].last = batch;
+    } else {
+        draw = alloc_only_pool_alloc(gDisplayListHeap, sizeof(*draw));
+        if (!draw) return;
     }
-    struct DisplayListDraw *draw = &packet->draws[packet->count++];
-    draw->transform = geo_get_fixed_matrix();
-    draw->displayList = displayList;
-    return draw;
+    draw->list = list;
+    draw->transform = stateOnly ? NULL : geo_get_fixed_matrix();
+    if (material) draw->color = color;
+    else draw->light = gCurActorLight;
+    draw->next = NULL;
+    *batch->tail = draw;
+    batch->tail = &draw->next;
 }
 
-void geo_append_material(const Gfx *displayList, s32 layer, const struct GeoMaterial *material, RGBA32 envColor) {
-    struct DisplayListDraw *draw = geo_queue_display_list(displayList, layer, material);
-    if (draw) draw->envColor = envColor;
+void geo_append_material(const Gfx *list, s32 layer, const struct GeoMaterial *material, RGBA32 color) {
+    geo_queue_draw(list, layer, material, color, FALSE);
 }
 
-static void geo_append_display_list(const void *displayList, s32 layer, const Color *actorLight) {
-    struct DisplayListDraw *draw = geo_queue_display_list(displayList, layer, NULL);
-    if (draw) draw->actorLight = actorLight;
+static Gfx *geo_render_func(struct FnGraphNode *node) {
+    return node->func ? node->func(GEO_CONTEXT_RENDER, &node->node, gMatStack[gMatStackIndex]) : NULL;
 }
 
 static void push_mat_stack(void) {
@@ -462,11 +337,9 @@ static void push_mat_stack(void) {
 static void geo_process_transformed_node(struct GraphNodeDisplayList *node) {
     push_mat_stack();
     if (node->displayList != NULL) {
-        geo_append_display_list(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), gCurActorLight);
+        geo_append_material(node->displayList, GET_GRAPH_NODE_LAYER(node->node.flags), NULL, 0);
     }
-    if (node->node.children != NULL) {
-        geo_process_node_and_siblings(node->node.children);
-    }
+    geo_process_node_and_siblings(node->node.children);
     gMatStackIndex--;
 }
 
@@ -476,9 +349,9 @@ static void geo_process_transformed_node(struct GraphNodeDisplayList *node) {
 void geo_process_master_list(struct GraphNodeMasterList *node) {
     if (gCurGraphNodeMasterList == NULL && node->node.children != NULL) {
         gCurGraphNodeMasterList = node;
-        bzero(node->layers, sizeof(node->layers));
+        bzero(sLayers, sizeof(sLayers));
         geo_process_node_and_siblings(node->node.children);
-        geo_process_master_list_sub(gCurGraphNodeMasterList);
+        geo_draw_layers((node->node.flags & GRAPH_RENDER_Z_BUFFER) != 0);
         gCurGraphNodeMasterList = NULL;
     }
 }
@@ -486,7 +359,7 @@ void geo_process_master_list(struct GraphNodeMasterList *node) {
 /**
  * Process an orthographic projection node.
  */
- void geo_process_ortho_projection(struct GraphNodeOrthoProjection *node) {
+void geo_process_ortho_projection(struct GraphNodeOrthoProjection *node) {
     if (node->node.children != NULL) {
         Mtx *mtx = alloc_display_list(sizeof(*mtx));
         f32 scale = node->scale / 2.0f;
@@ -507,9 +380,7 @@ void geo_process_master_list(struct GraphNodeMasterList *node) {
  * Process a perspective projection node.
  */
 void geo_process_perspective(struct GraphNodePerspective *node) {
-    if (node->fnNode.func != NULL) {
-        node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, gMatStack[gMatStackIndex]);
-    }
+    geo_render_func(&node->fnNode);
     if (node->fnNode.node.children != NULL) {
         u16 perspNorm;
         Mtx *mtx = alloc_display_list(sizeof(*mtx));
@@ -522,7 +393,6 @@ void geo_process_perspective(struct GraphNodePerspective *node) {
 
         // Allow one degree for projection rounding at the screen edges.
         f32 vHalfFov = DEGREES(node->fov * 0.5f + 1.0f);
-        node->halfFovHorizontal = tans(vHalfFov * aspect);
         node->sphereSlope[1] = tans(vHalfFov);
         node->sphereSlope[0] = aspect * node->sphereSlope[1];
         for (s32 i = 0; i < 2; i++) {
@@ -564,8 +434,7 @@ void geo_process_level_of_detail(struct GraphNodeLevelOfDetail *node) {
 #endif
 
     if ((f32)node->minDistance <= distanceFromCam
-        && distanceFromCam < (f32)node->maxDistance
-        && node->node.children != 0) {
+        && distanceFromCam < (f32)node->maxDistance) {
         geo_process_node_and_siblings(node->node.children);
     }
 }
@@ -577,9 +446,7 @@ void geo_process_switch(struct GraphNodeSwitchCase *node) {
     struct GraphNode *selectedChild = node->fnNode.node.children;
     s32 i;
 
-    if (node->fnNode.func != NULL) {
-        node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, gMatStack[gMatStackIndex]);
-    }
+    geo_render_func(&node->fnNode);
     for (i = 0; selectedChild != NULL && node->selectedCase > i; i++) {
         selectedChild = selectedChild->next;
     }
@@ -691,128 +558,116 @@ static void draw_planet_sky(const struct Area *area, const Vec3f eye) {
 }
 
 #define NO_CULLING_EMULATOR_WHITELIST (EMU_PROJECT64 | EMU_PARALLEL_LAUNCHER | EMU_MUPEN)
-enum { OCCLUSION_COLS = 14, OCCLUSION_ROWS = 10 };
-
-static struct OcclusionView {
-    Vec3f eye, right, up, forward;
-    Vec2f step, scale;
-    f32 near, far;
-} sOcclusionView;
-
-static struct OcclusionRay {
-    struct Surface *blocker;
-    f32 depth;
+enum { DEPTH_COLS = 14, DEPTH_ROWS = 10 };
+static struct TerrainSample {
+    struct Surface *surface;
     u32 view;
-    u16 frame;
-} sOcclusionRays[OCCLUSION_ROWS + 1][OCCLUSION_COLS + 1];
-static u32 sOcclusionViewId;
-static u16 sOcclusionFrame;
-static s32 sOcclusionRaysLeft;
+    f32 depth;
+} sTerrainDepth[DEPTH_ROWS + 1][DEPTH_COLS + 1];
+static u32 sTerrainView;
+static s32 sRaysLeft;
+static s16 sTerrainRoll;
+static Vec2f sRayStep, sDepthScale;
 
 void geo_reset_occlusion(void) {
-    if (ACTOR_OCCLUSION_CULLING) {
-        bzero(sOcclusionRays, sizeof(sOcclusionRays));
-        sOcclusionViewId = 0;
-    }
+    if (ACTOR_OCCLUSION_CULLING) bzero(sTerrainDepth, sizeof(sTerrainDepth));
+    sTerrainView = 0;
 }
 
-static void geo_update_occlusion_view(struct GraphNodeCamera *camera) {
+static void begin_terrain_view(const struct GraphNodePerspective *f) {
+    static Mat4 camera;
+    static Vec2f slope;
+    static u16 near, far;
+    s16 roll = gCurGraphNodeCamera->rollScreen;
+    sRaysLeft = 8;
+    if (sTerrainView && sTerrainRoll == roll && near == f->near && far == f->far
+        && slope[0] == f->sphereSlope[0] && slope[1] == f->sphereSlope[1]
+        && bcmp(camera, gCameraTransform, sizeof(camera)) == 0) return;
+    mtxf_copy(camera, gCameraTransform);
+    vec2_copy(slope, f->sphereSlope);
+    sRayStep[0] = 2.f * slope[0] / DEPTH_COLS;
+    sRayStep[1] = 2.f * slope[1] / DEPTH_ROWS;
+    sDepthScale[0] = 1.f / sRayStep[0];
+    sDepthScale[1] = 1.f / sRayStep[1];
+    sTerrainRoll = roll;
+    near = f->near;
+    far = f->far;
+    if (!++sTerrainView) geo_reset_occlusion();
+}
+
+static f32 terrain_depth(s32 x, s32 y) {
+    struct TerrainSample *sample = &sTerrainDepth[y][x];
+    if (sample->view && (sample->view == sTerrainView
+        || (!sample->surface && sTerrainView - sample->view < 8))) return sample->depth;
+    if (!sample->surface && !sRaysLeft) return __FLT_MAX__;
+
     struct GraphNodePerspective *f = gCurGraphNodeCamFrustum;
-    struct OcclusionView view;
-    vec3_copy(view.eye, camera->pos);
-    f32 s = sins(camera->rollScreen), c = coss(camera->rollScreen);
-    for (s32 i = 0; i < 3; i++) {
-        view.right[i] = c * gCameraTransform[i][0] - s * gCameraTransform[i][1];
-        view.up[i] = s * gCameraTransform[i][0] + c * gCameraTransform[i][1];
-        view.forward[i] = -gCameraTransform[i][2];
+    f32 u = (x - 0.5f * DEPTH_COLS) * sRayStep[0];
+    f32 v = (y - 0.5f * DEPTH_ROWS) * sRayStep[1];
+    if (sTerrainRoll) {
+        f32 s = sins(sTerrainRoll), c = coss(sTerrainRoll);
+        f32 right = u * c + v * s;
+        v = v * c - u * s;
+        u = right;
     }
-    view.step[0] = (2.f / OCCLUSION_COLS) * f->sphereSlope[0];
-    view.step[1] = (2.f / OCCLUSION_ROWS) * f->sphereSlope[1];
-    view.near = f->near + 1.f;
-    view.far = f->far * 1.0625f;
-    // The sphere padding below covers subpixel jitter about the cached view.
-    Vec3f shift, turn, tilt;
-    vec3_diff(shift, view.eye, sOcclusionView.eye);
-    vec3_diff(turn, view.right, sOcclusionView.right);
-    vec3_diff(tilt, view.up, sOcclusionView.up);
-    f32 travelSq = vec3_sumsq(shift), turnSq = MAX(vec3_sumsq(turn), vec3_sumsq(tilt));
-    if (!sOcclusionViewId || sOcclusionFrame != gAreaUpdateCounter) {
-        sOcclusionFrame = gAreaUpdateCounter;
-        // Fill in the remaining rays as the camera settles. A fast pan gets a smaller budget.
-        sOcclusionRaysLeft = travelSq < 64.f && turnSq < .0001f ? 12 : 5;
-    }
-    if (sOcclusionViewId && view.near == sOcclusionView.near && view.far == sOcclusionView.far
-        && view.step[0] == sOcclusionView.step[0] && view.step[1] == sOcclusionView.step[1]
-        && travelSq < 1.f && turnSq < .000001f) return;
-    view.scale[0] = 1.f / view.step[0];
-    view.scale[1] = 1.f / view.step[1];
-    sOcclusionView = view;
-    sOcclusionViewId++;
-}
-
-// All actors share these screen-space rays. Reuse a clear ray briefly while the camera moves.
-static f32 geo_occlusion_depth(s32 x, s32 y) {
-    struct OcclusionRay *sample = &sOcclusionRays[y][x];
-    struct OcclusionView *view = &sOcclusionView;
-    if (sample->view == sOcclusionViewId) return sample->depth;
-    if (!sample->blocker && (!sOcclusionRaysLeft
-        || (sample->view && (u16)(gAreaUpdateCounter - sample->frame) < 8))) return view->far;
-    f32 u = (x - 0.5f * OCCLUSION_COLS) * view->step[0];
-    f32 v = (y - 0.5f * OCCLUSION_ROWS) * view->step[1];
     Vec3f ray;
-    for (s32 i = 0; i < 3; i++) ray[i] = view->forward[i] + u * view->right[i] + v * view->up[i];
-    sample->depth = collision_occlusion_depth(view->eye, ray, view->near, view->far, &sample->blocker, &sOcclusionRaysLeft);
-    if (sample->depth < 0.f) {
-        sample->view = 0;
-        return view->far;
+    for (s32 i = 0; i < 3; i++) {
+        ray[i] = u * gCameraTransform[i][0] + v * gCameraTransform[i][1] - gCameraTransform[i][2];
     }
-    sample->view = sOcclusionViewId;
-    sample->frame = gAreaUpdateCounter;
+    f32 depth = collision_occlusion_depth(gCurGraphNodeCamera->pos, ray, f->near + 1.f, f->far,
+                                          &sample->surface, &sRaysLeft);
+    if (depth < 0.f) {
+        sample->view = 0;
+        return __FLT_MAX__;
+    }
+    sample->view = sTerrainView;
+    sample->depth = sample->surface ? depth : __FLT_MAX__;
     return sample->depth;
 }
 
+// Every sampled ray around the visible part of the sphere must hit nearer terrain.
 s32 geo_sphere_is_occluded(const Vec3f center, f32 radius) {
-    if (!ACTOR_OCCLUSION_CULLING || !sOcclusionViewId || !gCurGraphNodeCamera || !gCurGraphNodeCamFrustum
+    struct GraphNodePerspective *f = gCurGraphNodeCamFrustum;
+    if (!ACTOR_OCCLUSION_CULLING || !f || !gCurGraphNodeCamera
         || !gCurGraphNodeMasterList || !(gCurGraphNodeMasterList->node.flags & GRAPH_RENDER_Z_BUFFER)
         || gCurGraphNodeObject == &gMirrorMario || gCurGraphNodeHeldObject) return FALSE;
 #if SILHOUETTE
     if (gCurGraphNodeObject && (gCurGraphNodeObject->node.flags & GRAPH_RENDER_SILHOUETTE)) return FALSE;
 #endif
-    struct OcclusionView *view = &sOcclusionView;
-    Vec3f to;
-    vec3_diff(to, center, view->eye);
-    f32 z = vec3_dot(to, view->forward);
-    if (z - radius <= view->near) return FALSE;
-    radius += 2.f + .003f * z;
-    f32 xy[2] = { vec3_dot(to, view->right), vec3_dot(to, view->up) };
-    f32 invZ = 1.f / z;
+    Vec3f pos;
+    linear_mtxf_mul_vec3f_and_translate(gCameraTransform, pos, center);
+    f32 z = -pos[2], near = z - radius;
+    if (near <= f->near) return FALSE;
+    if (sTerrainRoll) {
+        f32 s = sins(sTerrainRoll), c = coss(sTerrainRoll);
+        f32 x = pos[0] * c - pos[1] * s;
+        pos[1] = pos[0] * s + pos[1] * c;
+        pos[0] = x;
+    }
     s32 lo[2], hi[2];
+    f32 invZ = 1.f / z;
     for (s32 axis = 0; axis < 2; axis++) {
-        s32 cells = axis ? OCCLUSION_ROWS : OCCLUSION_COLS;
-        f32 scale = invZ * view->scale[axis];
-        f32 mid = 0.5f * cells + xy[axis] * scale;
-        f32 extent = radius * gCurGraphNodeCamFrustum->sphereExtent[axis] * scale;
+        s32 cells = axis ? DEPTH_ROWS : DEPTH_COLS;
+        f32 scale = invZ * sDepthScale[axis];
+        f32 mid = 0.5f * cells + pos[axis] * scale;
+        f32 extent = radius * f->sphereExtent[axis] * scale;
 #ifndef CULLING_ON_EMULATOR
         if ((gEmulator & NO_CULLING_EMULATOR_WHITELIST) && (mid - extent < 0.f || mid + extent > cells)) return FALSE;
 #endif
         if (mid + extent < 0.f || mid - extent > cells) return TRUE;
-        // Round out to enclose the visible silhouette, including on a diagonal wall edge.
         lo[axis] = (s32)MAX(0.f, mid - extent);
         hi[axis] = cells - (s32)MAX(0.f, cells - (mid + extent));
     }
-    // The surface of the sphere recedes from its nearest point toward the silhouette.
-    f32 edgeDepth = z - 0.75f * radius;
-    return geo_occlusion_depth((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2) < z - radius
-        && geo_occlusion_depth(lo[0], lo[1]) < edgeDepth && geo_occlusion_depth(hi[0], lo[1]) < edgeDepth
-        && geo_occlusion_depth(lo[0], hi[1]) < edgeDepth && geo_occlusion_depth(hi[0], hi[1]) < edgeDepth;
+    f32 edge = z - 0.75f * radius;
+    return terrain_depth((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2) < near
+        && terrain_depth(lo[0], lo[1]) < edge && terrain_depth(hi[0], lo[1]) < edge
+        && terrain_depth(lo[0], hi[1]) < edge && terrain_depth(hi[0], hi[1]) < edge;
 }
 
 void geo_process_camera(struct GraphNodeCamera *node) {
     Mtx *viewMtx = alloc_display_list(sizeof(Mtx));
 
-    if (node->fnNode.func != NULL) {
-        node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, gMatStack[gMatStackIndex]);
-    }
+    geo_render_func(&node->fnNode);
     if (node->rollScreen) {
         Mtx *rollMtx = alloc_display_list(sizeof(*rollMtx));
         mtxf_rotate_xy(rollMtx, node->rollScreen);
@@ -820,7 +675,6 @@ void geo_process_camera(struct GraphNodeCamera *node) {
     }
 
     mtxf_lookat(gCameraTransform, node->pos, node->focus, node->up);
-    if (ACTOR_OCCLUSION_CULLING && gCurGraphNodeCamFrustum) geo_update_occlusion_view(node);
 
     // Measure sprite roll in a level view, then carry that roll into the pitched view.
     sCameraVertical = node->fnNode.func == geo_camera_main ? node->config.camera->frame[1] : node->up;
@@ -833,24 +687,13 @@ void geo_process_camera(struct GraphNodeCamera *node) {
         sCameraVertical = NULL;
     }
 
-    // Calculate the lookAt
 #ifdef F3DEX_GBI_2
-    // @bug This is where the LookAt values should be calculated but aren't.
-    // As a result, environment mapping is broken on Fast3DEX2 without the
-    // changes below.
-    Mat4* cameraMatrix = &gCameraTransform;
-    /**
-    * HackerSM64 2.1: Now uses the correct "up" vector for the guLookAtReflect call in geo_process_master_list_sub.
-    * It was originally sideways in vanilla, with vanilla's environment map textures sideways to accommodate, but those
-    * textures are now rotated automatically on extraction to allow for this to be fixed.
-    */
-    gCurLookAt->l[0].l.dir[0] = (s8)(127.0f * (*cameraMatrix)[0][0]);
-    gCurLookAt->l[0].l.dir[1] = (s8)(127.0f * (*cameraMatrix)[1][0]);
-    gCurLookAt->l[0].l.dir[2] = (s8)(127.0f * (*cameraMatrix)[2][0]);
-    gCurLookAt->l[1].l.dir[0] = (s8)(127.0f * -(*cameraMatrix)[0][1]);
-    gCurLookAt->l[1].l.dir[1] = (s8)(127.0f * -(*cameraMatrix)[1][1]);
-    gCurLookAt->l[1].l.dir[2] = (s8)(127.0f * -(*cameraMatrix)[2][1]);
-#endif // F3DEX_GBI_2
+    // Environment mapping uses the camera's right and inverted up axes.
+    for (s32 i = 0; i < 3; i++) {
+        gCurLookAt->l[0].l.dir[i] = 127.f * gCameraTransform[i][0];
+        gCurLookAt->l[1].l.dir[i] = -127.f * gCameraTransform[i][1];
+    }
+#endif
 
 #if WORLD_SCALE > 1
     // Make a copy of the view matrix and scale its translation based on WORLD_SCALE
@@ -874,6 +717,7 @@ void geo_process_camera(struct GraphNodeCamera *node) {
     if (node->fnNode.node.children != 0) {
         gCurGraphNodeCamera = node;
         node->matrixPtr = &gCameraTransform;
+        if (ACTOR_OCCLUSION_CULLING && gCurGraphNodeCamFrustum) begin_terrain_view(gCurGraphNodeCamFrustum);
         geo_process_node_and_siblings(node->fnNode.node.children);
         gCurGraphNodeCamera = NULL;
     }
@@ -889,10 +733,10 @@ void geo_process_translation_rotation(struct GraphNodeTranslationRotation *node)
 }
 
 void geo_process_translation(struct GraphNodeTranslation *node) {
-    Vec3f translation;
-
-    vec3s_to_vec3f(translation, node->translation);
-    mtxf_rotate_zxy_and_translate_and_mul(gVec3sZero, translation, gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex]);
+    Mat4 *parent = &gMatStack[gMatStackIndex];
+    Mat4 *world = &gMatStack[gMatStackIndex + 1];
+    mtxf_copy(*world, *parent);
+    linear_mtxf_mul_vec3_and_translate(*parent, (*world)[3], node->translation);
 
     geo_process_transformed_node((struct GraphNodeDisplayList *) node);
 }
@@ -953,30 +797,36 @@ void geo_process_billboard(struct GraphNodeBillboard *node) {
 void geo_process_display_list(struct GraphNodeDisplayList *node) {
     if (node->displayList) {
         s32 layer = GET_GRAPH_NODE_LAYER(node->node.flags);
-        if (node->material) {
-            geo_append_material(node->displayList, layer, node->material, COLORRGB1_TO_RGBA32(gCurActorLight));
-        } else {
-            geo_append_display_list(node->displayList, layer, gCurActorLight);
-        }
+        geo_append_material(node->displayList, layer, node->material,
+                            node->material ? COLORRGB1_TO_RGBA32(gCurActorLight) : 0);
     }
-    if (node->node.children) geo_process_node_and_siblings(node->node.children);
+    geo_process_node_and_siblings(node->node.children);
 }
 
-/**
- * Process a generated list. Instead of storing a pointer to a display list,
- * the list is generated on the fly by a function.
- */
-void geo_process_generated_list(struct GraphNodeGenerated *node) {
-    if (node->fnNode.func != NULL) {
-        Gfx *list = node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
-
-        if (list != NULL) {
-            geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), gCurActorLight);
+// Short callback lists often only set render state. Read frame-pool commands
+// directly and leave nested lists, vertices and other RSP commands to the RSP.
+static void geo_queue_generated(const Gfx *list, s32 layer) {
+    const Gfx *end = gGfxPool->buffer + GFX_POOL_SIZE;
+    s32 stateOnly = FALSE;
+    if ((uintptr_t)list >= (uintptr_t)gGfxPool->buffer && (uintptr_t)list < (uintptr_t)end) {
+        for (s32 i = 0; i < 8 && list + i < end; i++) {
+            u32 op = list[i].words.w0 >> 24;
+            if (op == G_ENDDL) {
+                stateOnly = TRUE;
+                break;
+            }
+            if (op < G_TEXRECT && op != G_SETOTHERMODE_L && op != G_SETOTHERMODE_H) break;
         }
     }
-    if (node->fnNode.node.children != NULL) {
-        geo_process_node_and_siblings(node->fnNode.node.children);
+    geo_queue_draw((Gfx *) VIRTUAL_TO_PHYSICAL(list), layer, NULL, 0, stateOnly);
+}
+
+void geo_process_generated_list(struct GraphNodeGenerated *node) {
+    Gfx *list = geo_render_func(&node->fnNode);
+    if (list) {
+        geo_queue_generated(list, GET_GRAPH_NODE_LAYER(node->fnNode.node.flags));
     }
+    geo_process_node_and_siblings(node->fnNode.node.children);
 }
 
 /**
@@ -985,14 +835,9 @@ void geo_process_generated_list(struct GraphNodeGenerated *node) {
  * rectangle is drawn instead.
  */
 void geo_process_background(struct GraphNodeBackground *node) {
-    Gfx *list = NULL;
-
-    if (node->fnNode.func != NULL) {
-        list = node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node,
-                                 (struct AllocOnlyPool *) gMatStack[gMatStackIndex]);
-    }
+    Gfx *list = geo_render_func(&node->fnNode);
     if (list != NULL) {
-        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(list), GET_GRAPH_NODE_LAYER(node->fnNode.node.flags), sNeutralLight.color);
+        geo_queue_generated(list, GET_GRAPH_NODE_LAYER(node->fnNode.node.flags));
     } else if (gCurGraphNodeMasterList != NULL) {
 #ifndef F3DEX_GBI_2E
         Gfx *gfxStart = alloc_display_list(sizeof(Gfx) * 7);
@@ -1010,11 +855,9 @@ void geo_process_background(struct GraphNodeBackground *node) {
         gDPSetCycleType(gfx++, G_CYC_1CYCLE);
         gSPEndDisplayList(gfx++);
 
-        geo_append_display_list((void *) VIRTUAL_TO_PHYSICAL(gfxStart), LAYER_FORCE, sNeutralLight.color);
+        geo_queue_draw((Gfx *) VIRTUAL_TO_PHYSICAL(gfxStart), LAYER_FORCE, NULL, 0, TRUE);
     }
-    if (node->fnNode.node.children != NULL) {
-        geo_process_node_and_siblings(node->fnNode.node.children);
-    }
+    geo_process_node_and_siblings(node->fnNode.node.children);
 }
 
 /**
@@ -1127,40 +970,35 @@ void geo_process_shadow(struct GraphNodeShadow *node) {
         }
     }
 #endif
-    if (node->node.children != NULL) {
-        geo_process_node_and_siblings(node->node.children);
-    }
+    geo_process_node_and_siblings(node->node.children);
 }
 
 static s32 obj_is_in_view(struct GraphNodeObject *node) {
-    struct GraphNode *geo = node->sharedChild;
     struct GraphNodePerspective *frustum = gCurGraphNodeCamFrustum;
-    f32 depth = -node->cameraToObject[2];
+    struct GraphNode *geo = node->sharedChild;
     f32 radius = DEFAULT_CULLING_RADIUS;
     s32 sphere = FALSE;
-    f32 near = 100.f, far = 20000.f;
-
+    if (!frustum) return TRUE;
     if (geo && geo->type == GRAPH_NODE_TYPE_CULLING_RADIUS) {
         struct GraphNodeCullingRadius *bounds = (struct GraphNodeCullingRadius *) geo;
-        if (bounds->cullingRadius < 0) return TRUE;
-        radius = bounds->cullingRadius + ABS(bounds->yOffset);
+        radius = bounds->cullingRadius;
+        if (radius < 0.f) return TRUE;
+        radius += ABS(bounds->yOffset);
         sphere = bounds->cullingFlags & (GEO_CULL_SPHERE | GEO_FRUSTUM_SPHERE);
         if (sphere) {
-            // The local bound doesn't cover attachments or scale inherited from a parent.
+            // Attachments and parent scale can extend past the model's own bound.
             if (node->node.children || (node->transformFlags & GRAPH_OBJ_PARENT)) return TRUE;
             radius *= max_3f(absf(node->scale[0]), absf(node->scale[1]), absf(node->scale[2]));
-            // Some microcodes omit near clipping. Allow slack at the fixed-point far plane.
-            near = 0.f;
-            far = frustum->far * 1.0625f;
         }
     }
 
-    if (depth < near - radius || depth > far + radius) return FALSE;
+    f32 depth = -node->cameraToObject[2];
+    if (depth < -radius || depth > frustum->far * 1.0625f + radius) return FALSE;
 #ifndef CULLING_ON_EMULATOR
-    if (gEmulator & NO_CULLING_EMULATOR_WHITELIST) return TRUE;
+    if (!(gEmulator & NO_CULLING_EMULATOR_WHITELIST))
 #endif
-    f32 x = node->cameraToObject[0], y = node->cameraToObject[1];
-    if (sphere) {
+    {
+        f32 x = node->cameraToObject[0], y = node->cameraToObject[1];
         s16 roll = gCurGraphNodeCamera ? gCurGraphNodeCamera->rollScreen : 0;
         if (roll) {
             f32 s = sins(roll), c = coss(roll);
@@ -1168,32 +1006,26 @@ static s32 obj_is_in_view(struct GraphNodeObject *node) {
             y = x * s + y * c;
             x = screenX;
         }
-        // The side-plane normal has length sqrt(1 + slope^2) in camera space.
-        return absf(x) <= depth * frustum->sphereSlope[0] + radius * frustum->sphereExtent[0]
-            && absf(y) <= depth * frustum->sphereSlope[1] + radius * frustum->sphereExtent[1];
-    }
+        if (absf(x) > depth * frustum->sphereSlope[0] + radius * frustum->sphereExtent[0]) return FALSE;
+        f32 top = depth * frustum->sphereSlope[1] + radius * frustum->sphereExtent[1];
+        if (sphere && absf(y) > top) return FALSE;
 #ifdef VERTICAL_CULLING
-    if (y < -depth * frustum->sphereSlope[1] - radius) return FALSE;
+        if (y < -top) return FALSE;
 #endif
-    return absf(x) <= depth * frustum->halfFovHorizontal + radius;
-}
-
-static s32 geo_model_is_occluded(struct GraphNodeCullingRadius *bounds) {
-    struct GraphNodeObject *obj = gCurGraphNodeObject;
-    if (!obj || gMatStackIndex != sObjectMatrixIndex || (obj->transformFlags & GRAPH_OBJ_PARENT)) return FALSE;
-    Mat4 *world = &gMatStack[gMatStackIndex];
-    Vec3f center;
-    vec3_copy(center, (*world)[3]);
-    if (bounds->yOffset) {
-        for (s32 i = 0; i < 3; i++) center[i] += (*world)[1][i] * bounds->yOffset;
     }
-    f32 radius = bounds->cullingRadius * max_3f(absf(obj->scale[0]), absf(obj->scale[1]), absf(obj->scale[2])) + 1.f;
-    return geo_sphere_is_occluded(center, radius);
+    return TRUE;
 }
 
 static void geo_process_culling_radius(struct GraphNodeCullingRadius *bounds) {
-    if (!bounds->node.children) return;
-    if (ACTOR_OCCLUSION_CULLING && (bounds->cullingFlags & GEO_CULL_SPHERE) && geo_model_is_occluded(bounds)) return;
+    struct GraphNodeObject *obj = gCurGraphNodeObject;
+    if (ACTOR_OCCLUSION_CULLING && (bounds->cullingFlags & GEO_CULL_SPHERE) && obj
+        && gMatStackIndex == sObjectMatrixIndex && !(obj->transformFlags & GRAPH_OBJ_PARENT)) {
+        Mat4 *world = &gMatStack[gMatStackIndex];
+        Vec3f center;
+        for (s32 i = 0; i < 3; i++) center[i] = (*world)[3][i] + (*world)[1][i] * bounds->yOffset;
+        f32 radius = bounds->cullingRadius * max_3f(absf(obj->scale[0]), absf(obj->scale[1]), absf(obj->scale[2]));
+        if (geo_sphere_is_occluded(center, radius + 1.f)) return;
+    }
     geo_process_node_and_siblings(bounds->node.children);
 }
 
@@ -1206,7 +1038,7 @@ static void visualise_object_hitbox(struct Object *obj) {
         debug_box(&obj->oPosVec, bounds, DEBUG_SHAPE_BOX);
         return;
     }
-    debug_box_color(obj->oInteractType & (INTERACT_WARP | INTERACT_WARP_DOOR)
+    debug_box_color(obj->oInteractType == INTERACT_WARP || obj->oInteractType == INTERACT_WARP_DOOR
                     ? COLOR_RGBA32_DEBUG_WARP : COLOR_RGBA32_DEBUG_HITBOX);
     vec3_set(bounds, obj->hitboxRadius, obj->hitboxRadius, obj->hitboxRadius);
     if (obj->interactionHalfHeight > 0.0f) {
@@ -1332,9 +1164,7 @@ void geo_process_object(struct GraphNodeObject *node) {
             sObjectMatrixIndex = previousMatrixIndex;
             gCurGraphNodeObject = previousObject;
         }
-        if (node->node.children != NULL) {
-            geo_process_node_and_siblings(node->node.children);
-        }
+        geo_process_node_and_siblings(node->node.children);
         gMatStackIndex--;
     }
     sAnim.attribute = NULL;
@@ -1351,9 +1181,7 @@ void geo_process_object_parent(struct GraphNodeObjectParent *node) {
         geo_process_node_and_siblings(node->sharedChild);
         node->sharedChild->parent = NULL;
     }
-    if (node->node.children != NULL) {
-        geo_process_node_and_siblings(node->node.children);
-    }
+    geo_process_node_and_siblings(node->node.children);
 }
 
 /**
@@ -1362,9 +1190,7 @@ void geo_process_object_parent(struct GraphNodeObjectParent *node) {
 void geo_process_held_object(struct GraphNodeHeldObject *node) {
     Vec3f translation;
 
-    if (node->fnNode.func != NULL) {
-        node->fnNode.func(GEO_CONTEXT_RENDER, &node->fnNode.node, gMatStack[gMatStackIndex]);
-    }
+    geo_render_func(&node->fnNode);
     if (node->objNode != NULL && node->objNode->header.gfx.sharedChild != NULL) {
         vec3_scale_dest(translation, node->translation, 0.25f);
 
@@ -1375,7 +1201,7 @@ void geo_process_held_object(struct GraphNodeHeldObject *node) {
         vec3_add((*held)[3], gMatStack[gMatStackIndex][3]);
 
         if (node->fnNode.func != NULL) {
-            node->fnNode.func(GEO_CONTEXT_HELD_OBJ, &node->fnNode.node, (struct AllocOnlyPool *) gMatStack[gMatStackIndex + 1]);
+            node->fnNode.func(GEO_CONTEXT_HELD_OBJ, &node->fnNode.node, *held);
         }
 
         push_mat_stack();
@@ -1392,18 +1218,14 @@ void geo_process_held_object(struct GraphNodeHeldObject *node) {
         gMatStackIndex--;
     }
 
-    if (node->fnNode.node.children != NULL) {
-        geo_process_node_and_siblings(node->fnNode.node.children);
-    }
+    geo_process_node_and_siblings(node->fnNode.node.children);
 }
 
 /**
  * Processes the children of the given GraphNode if it has any
  */
 void geo_try_process_children(struct GraphNode *node) {
-    if (node->children != NULL) {
-        geo_process_node_and_siblings(node->children);
-    }
+    geo_process_node_and_siblings(node->children);
 }
 
 typedef void (*GeoProcessFunc)(struct GraphNode *);
@@ -1450,6 +1272,7 @@ static void geo_process_node(struct GraphNode *node) {
 
 void geo_process_node_and_siblings(struct GraphNode *firstNode) {
     struct GraphNode *node = firstNode;
+    if (!node) return;
     do {
         geo_process_node(node);
         node = node->next;
@@ -1492,9 +1315,7 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
                   G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
         gCurGraphNodeRoot = node;
         sAreaViewport = viewport;
-        if (node->node.children != NULL) {
-            geo_process_node_and_siblings(node->node.children);
-        }
+        geo_process_node_and_siblings(node->node.children);
         gCurGraphNodeRoot = NULL;
 #ifdef VANILLA_DEBUG
         if (gShowDebugText) {

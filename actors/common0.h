@@ -102,8 +102,7 @@ extern const struct Animation *const chuckya_seg8_anims_0800C070[];
 extern const GeoLayout exclamation_box_geo[];
 extern const Collision question_block_collision[];
 extern Gfx galaxy_question_block_galaxy_question_block_mesh[];
-Gfx *geo_question_block_shadow_origin(s32 context, struct GraphNode *node, Mat4 matrix);
-Gfx *geo_draw_question_block(s32 context, struct GraphNode *node, void *matrix);
+Gfx *geo_draw_question_block(s32 context, struct GraphNode *node, Mat4 matrix);
 
 // flyguy
 extern const GeoLayout flyguy_geo[];

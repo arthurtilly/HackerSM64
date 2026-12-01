@@ -80,27 +80,13 @@ enum RenderLayers {
 #define LAYER_FIRST                         LAYER_FORCE
 #define LAYER_LAST                          (LAYER_COUNT - 1)
 
-#define LAYER_ZB_FIRST                      LAYER_OPAQUE
-#if SILHOUETTE
-#define LAYER_ZB_LAST                       LAYER_OCCLUDE_SILHOUETTE_ALPHA
-#define LAYER_SILHOUETTE_FIRST              LAYER_SILHOUETTE_OPAQUE
-#define LAYER_LAST_BEFORE_SILHOUETTE        (LAYER_SILHOUETTE_FIRST - 1)
-#define LAYER_SILHOUETTE_LAST               LAYER_SILHOUETTE_ALPHA
-#define LAYER_OCCLUDE_SILHOUETTE_FIRST      LAYER_OCCLUDE_SILHOUETTE_OPAQUE
-#define LAYER_OCCLUDE_SILHOUETTE_LAST       LAYER_OCCLUDE_SILHOUETTE_ALPHA
-#define LAYER_OPAQUE_ORIG                   LAYER_OPAQUE
-#define LAYER_ALPHA_ORIG                    LAYER_ALPHA
-#else
-#define LAYER_ZB_LAST                       LAYER_ALPHA
+#if !SILHOUETTE
 #define LAYER_ALPHA_DECAL                   LAYER_ALPHA
 #define LAYER_SILHOUETTE_OPAQUE             LAYER_OPAQUE // is zbuffered
 #define LAYER_SILHOUETTE_ALPHA              LAYER_ALPHA  // is zbuffered
 #define LAYER_OCCLUDE_SILHOUETTE_OPAQUE     LAYER_OPAQUE // is zbuffered
 #define LAYER_OCCLUDE_SILHOUETTE_ALPHA      LAYER_ALPHA  // is zbuffered
 #endif
-
-#define LAYER_NON_ZB_FIRST                  (LAYER_ZB_LAST + 1)
-#define LAYER_NON_ZB_LAST                   LAYER_LAST
 
 enum MarioInput {
     INPUT_NONE                   = /* 0x0000 */ (0 <<  0),

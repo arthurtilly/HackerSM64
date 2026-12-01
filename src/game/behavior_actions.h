@@ -18,7 +18,6 @@ void cur_obj_spawn_strong_wind_particles(s32 windSpread, f32 scale, f32 relPosX,
 
 //! Lots of these are duplicates
 void bhv_cap_switch_loop(void);
-void bhv_tiny_star_particles_init(void);
 void bhv_grindel_thwomp_loop(void);
 void bhv_door_init(void);
 void bhv_door_loop(void);
@@ -90,11 +89,8 @@ void bhv_coin_formation_loop(void);
 void bhv_temp_coin_loop(void);
 void bhv_coin_sparkles_loop(void);
 void bhv_golden_coin_sparkles_loop(void);
-void bhv_wall_tiny_star_particle_loop(void);
-void bhv_pound_tiny_star_particle_loop(void);
-void bhv_pound_tiny_star_particle_init(void);
-void bhv_punch_tiny_triangle_loop(void);
-void bhv_punch_tiny_triangle_init(void);
+void spawn_mario_hit_particles(u32 flags);
+void bhv_hit_particle_loop(void);
 void bhv_tumbling_bridge_platform_loop(void);
 void bhv_tumbling_bridge_loop(void);
 void bhv_elevator_init(void);

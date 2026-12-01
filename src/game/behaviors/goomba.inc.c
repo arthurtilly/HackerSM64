@@ -1,8 +1,8 @@
 #include "actors/galaxy_goomba/motion.h"
 
-static struct ObjectHitbox sGoombaHitbox = { INTERACT_BOUNCE_TOP, 1, 0, 1, 75, 75, 45, 75 };
+static struct ObjectHitbox sGoombaHitbox = { INTERACT_ENEMY, 1, 0, 1, 75, 75, 45, 75 };
 #ifdef FLOOMBAS
-static struct ObjectHitbox sFloombaHitbox = { INTERACT_BOUNCE_TOP, 1, 0, 1, 38, 37, 30, 37 };
+static struct ObjectHitbox sFloombaHitbox = { INTERACT_ENEMY, 1, 0, 1, 38, 37, 30, 37 };
 #endif
 
 static const struct {
@@ -55,11 +55,11 @@ static s32 goomba_mario_overlap(struct Object *goomba, UNUSED const Vec3f marioC
 
     s32 damage;
     obj_sphere_center(goomba, &goomba->oPosVec, goomba->hitboxOffset, center);
-    goomba->marioAttackMask = mario_sphere_attacks(m, &m->marioObj->oPosVec, center, goomba->hitboxRadius,
+    goomba->oAttackMask = mario_sphere_attacks(m, &m->marioObj->oPosVec, center, goomba->hitboxRadius,
                                                    goomba->hurtboxRadius, &damage);
     damage = damage && goomba->oAction != GOOMBA_ACT_ATTACKED_MARIO && !(m->action == ACT_GROUND_POUND && m->vel[1] < 0.f);
-    COND_BIT(!damage, goomba->oInteractionSubtype, INT_SUBTYPE_DELAY_INVINCIBILITY);
-    return damage || goomba->marioAttackMask != INT_NONE;
+    goomba->marioDamageBlocked = !damage;
+    return damage || goomba->oAttackMask != INT_NONE;
 }
 
 void bhv_goomba_init(void) {
@@ -198,7 +198,7 @@ static void goomba_move(void) {
 
 static void goomba_handle_attack(void) {
     u32 status = o->oInteractStatus;
-    s32 attack = status & INT_STATUS_ATTACK_MASK;
+    u32 attack = status & INT_ANY_ATTACK;
     o->oInteractStatus = INT_STATUS_NONE;
     if (!(status & INT_STATUS_INTERACTED)) return;
 
@@ -215,21 +215,19 @@ static void goomba_handle_attack(void) {
         return;
     }
 
-    if (attack == ATTACK_FROM_ABOVE || attack == ATTACK_GROUND_POUND_OR_TWIRL) {
-        s32 groundPound = attack == ATTACK_GROUND_POUND_OR_TWIRL;
+    if (attack & INT_STOMP) {
+        s32 groundPound = attack == INT_GROUND_POUND_OR_TWIRL;
         goomba_animate(groundPound ? GALAXY_GOOMBA_ANIM_HIPDROPDOWN : GALAXY_GOOMBA_ANIM_FLATDOWN);
         if (groundPound && o->oGoombaSize == GOOMBA_SIZE_HUGE) o->oNumLootCoins = -1;
         o->oAction = OBJ_ACT_SQUISHED;
         o->oForwardVel = o->oVelY = 0.0f;
         o->oGoombaDefeatFrames = groundPound ? 20 : 10;
-    } else if (attack >= ATTACK_PUNCH && attack <= ATTACK_FROM_BELOW) {
+    } else if (attack) {
         if (o->oGoombaSize == GOOMBA_SIZE_HUGE) {
             o->oAction = GOOMBA_ACT_ATTACKED_MARIO;
             return;
         }
-        obj_set_knockback_action(attack);
-        o->oForwardVel = 36.f;
-        o->oVelY = 30.f;
+        obj_start_knockback(OBJ_ACT_HORIZONTAL_KNOCKBACK, 72.f, 60.f);
         goomba_animate(GALAXY_GOOMBA_ANIM_BLOW);
     } else {
         return;
@@ -237,24 +235,6 @@ static void goomba_handle_attack(void) {
     cur_obj_become_intangible();
     cur_obj_play_sound_2(SOUND_GALAXY_GOOMBA_CRASH);
     mark_goomba_as_dead();
-}
-
-static void goomba_knockback(void) {
-    for (s32 tick = 0; tick < 2; tick++) {
-        cur_obj_update_floor_and_walls();
-        if (2 * o->oTimer + tick >= 31) {
-            obj_spawn_star_bits(o, 3);
-            o->oNumLootCoins = 0;
-            obj_die_if_health_non_positive();
-            return;
-        }
-        s32 grounded = (o->oMoveFlags & OBJ_MOVE_MASK_ON_GROUND) && o->oVelY <= 0.f;
-        f32 friction = grounded ? 0.93f : 0.99f;
-        o->oGravity = grounded ? 0.f : -1.5f * friction;
-        o->oForwardVel *= friction;
-        o->oVelY *= friction;
-        cur_obj_move_standard(78);
-    }
 }
 
 void bhv_goomba_update(void) {
@@ -282,7 +262,7 @@ void bhv_goomba_update(void) {
 #endif
     if (o->oAction >= OBJ_ACT_HORIZONTAL_KNOCKBACK) {
         if (o->oAction == OBJ_ACT_SQUISHED) finish_squished_enemy(o->oGoombaDefeatFrames, 0.f);
-        else goomba_knockback();
+        else update_galaxy_enemy_knockback(15);
         return;
     }
     if (o->parentObj != o && o->parentObj->oAction == GOOMBA_TRIPLET_SPAWNER_ACT_UNLOADED) {

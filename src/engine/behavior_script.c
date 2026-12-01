@@ -195,12 +195,6 @@ static const BehaviorScript *run_behavior(struct Object *obj) {
                 obj_set_interaction_volume(obj, (s16) (cmd[0] >> 16), (s16) cmd[0], (s16) (cmd[1] >> 16));
                 cmd += 2;
                 break;
-            case BHV_CMD_SET_INTERACT_TYPE:
-                obj->oInteractType = *cmd++;
-                break;
-            case BHV_CMD_SET_INTERACT_SUBTYPE:
-                obj->oInteractionSubtype = *cmd++;
-                break;
             case BHV_CMD_LOAD_COLLISION_DATA:
                 obj->collisionData = segmented_to_virtual((const void *) *cmd++);
                 break;

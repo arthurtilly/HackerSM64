@@ -1,7 +1,7 @@
 // moneybag.inc.c
 
 static struct ObjectHitbox sMoneybagHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 1,
     /* numLootCoins:      */ 0,

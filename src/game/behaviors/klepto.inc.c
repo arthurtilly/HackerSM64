@@ -1,7 +1,7 @@
 // klepto.inc.c
 
 static struct ObjectHitbox sKleptoHitbox = {
-    /* interactType:      */ INTERACT_HIT_FROM_BELOW,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 0,
     /* health:            */ 1,
     /* numLootCoins:      */ 0,
@@ -16,8 +16,6 @@ static Vec3f sKleptoTargetPositions[] = {
     { -6200.0f, 1250.0f, -2800.0f },
     { -6200.0f, 1250.0f, 1150.0f },
 };
-
-static u8 sKleptoAttackHandlers[] = { 2, 2, 5, 5, 2, 2 };
 
 static void klepto_target_mario(void) {
     o->oKleptoDistanceToTarget = lateral_dist_between_objects(gMarioObject, o);
@@ -314,10 +312,6 @@ static void klepto_act_reset_position(void) {
     }
 }
 
-void obj_set_speed_to_zero(void) {
-    o->oForwardVel = o->oVelY = 0.0f;
-}
-
 void bhv_klepto_update(void) {
     cur_obj_update_floor_and_walls();
 
@@ -354,7 +348,13 @@ void bhv_klepto_update(void) {
                 break;
         }
 
-        if (obj_handle_attacks(&sKleptoHitbox, o->oAction, sKleptoAttackHandlers)) {
+        u32 attack = obj_take_attack(&sKleptoHitbox, o->oAction);
+        if (attack) {
+            if (attack & INT_STOMP) {
+                o->oForwardVel = o->oVelY = 0.0f;
+            } else if (attack & INT_ANY_ATTACK) {
+                obj_set_knockback_action(attack);
+            }
             cur_obj_play_sound_2(SOUND_OBJ_KLEPTO_ATTACKED);
 
             if (o->oAnimState == KLEPTO_ANIM_STATE_HOLDING_CAP) {

@@ -1,7 +1,7 @@
 // unagi.inc.c
 
 struct ObjectHitbox sUnagiHitbox = {
-    /* interactType:      */ INTERACT_CLAM_OR_BUBBA,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 3,
     /* health:            */ 99,
     /* numLootCoins:      */ 0,

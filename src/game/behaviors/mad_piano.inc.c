@@ -1,7 +1,7 @@
 // mad_piano.inc.c
 
 static struct ObjectHitbox sMadPianoHitbox = {
-    /* interactType:      */ INTERACT_MR_BLIZZARD,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 3,
     /* health:            */ 99,
     /* numLootCoins:      */ 0,

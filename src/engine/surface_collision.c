@@ -77,30 +77,49 @@ static s32 inside_triangle_3d(const struct Surface *s, const Vec3f p) {
 }
 
 // A vertical ray only needs an XZ point-in-triangle test. Flat faces also avoid a divide.
-static f32 vertical_ray(f32 x, f32 y, f32 z, f32 end, s32 upward, f32 minFacing,
-                        s32 flags, struct Surface **source) {
-    struct SurfaceBounds bounds = { { x, MIN(y, end), z }, { x, MAX(y, end), z } };
+static ALWAYS_INLINE f32 vertical_ray(f32 x, f32 y, f32 z, f32 end, s32 upward, f32 minFacing,
+                                      s32 flags, struct Surface **source) {
+    s32 ix = x, iz = z, minY = upward ? y : end, maxY = upward ? end : y;
     f32 best = end;
     s32 mask = surface_query_mask(flags);
     *source = NULL;
     for (s32 dynamic = !(flags & COLLISION_FLAG_EXCLUDE_DYNAMIC); dynamic >= 0; dynamic--) {
-        struct SurfaceIterator it = { .tree = dynamic ? gDynamicSurfaceIndex.first : gStaticSurfaceIndex.first };
-        while (next_surface_leaf(&it, &bounds)) {
-            for (struct Surface *s = it.surface; s < it.end; s++) {
-                if (s->lowerY > bounds.max[1] || s->upperY < bounds.min[1]) continue;
-                if (!(s->flags & mask) || (upward ? -s->normal.y : s->normal.y) <= minFacing) continue;
-                if (!inside_projection(s, 2, 0, z, x, upward ? -1.0f : 1.0f)) continue;
-                f32 h = s->lowerY == s->upperY ? s->lowerY : get_surface_height_at_location(x, z, s);
-                if (upward ? (h < y || h > best) : (h > y || h < best)) continue;
-                if (*source != NULL && h == best) continue;
-                *source = s;
-                best = h;
-                if (upward) bounds.max[1] = h;
-                else bounds.min[1] = h;
+        struct SurfaceTree *tree = dynamic ? gDynamicSurfaceIndex.first : gStaticSurfaceIndex.first;
+        for (; tree != NULL; tree = tree->next) {
+            for (u32 i = 0; i < tree->numNodes;) {
+                struct SurfaceBvhNode *node = &tree->nodes[i++];
+                if (node->max[0] < ix || node->min[0] > ix || node->max[2] < iz || node->min[2] > iz
+                 || node->max[1] < minY || node->min[1] > maxY) {
+                    if (!node->count) i = node->offset;
+                    continue;
+                }
+                u32 bits = node->floorMask;
+                if (upward) bits ^= (1u << node->count) - 1;
+                if (!bits) continue;
+                for (struct Surface *s = tree->surfaces + node->offset; bits; s++, bits >>= 1) {
+                    if (!(bits & 1) || s->lowerY > maxY || s->upperY < minY || !(s->flags & mask)) continue;
+                    if (upward ? -s->normal.y <= minFacing : (minFacing > 0.f && s->normal.y <= minFacing)) continue;
+                    if (!inside_projection(s, 2, 0, z, x, upward ? -1.f : 1.f)) continue;
+                    f32 h = s->lowerY == s->upperY ? s->lowerY : get_surface_height_at_location(x, z, s);
+                    if (upward ? (h < y || h > best) : (h > y || h < best)) continue;
+                    if (*source != NULL && h == best) continue;
+                    *source = s;
+                    best = h;
+                    if (upward) maxY = h;
+                    else minY = h;
+                }
             }
         }
     }
     return best;
+}
+
+static f32 floor_ray(f32 x, f32 y, f32 z, f32 end, f32 minFacing, s32 flags, struct Surface **source) {
+    return vertical_ray(x, y, z, end, FALSE, minFacing, flags, source);
+}
+
+static f32 ceil_ray(f32 x, f32 y, f32 z, f32 end, f32 minFacing, s32 flags, struct Surface **source) {
+    return vertical_ray(x, y, z, end, TRUE, minFacing, flags, source);
 }
 
 static s32 ray_intersects_node(const struct SurfaceBvhNode *node, const Vec3f origin, const Vec3f invDir, f32 end) {
@@ -125,10 +144,11 @@ f32 collision_raycast(const Vec3f origin, const Vec3f dir, f32 length, f32 minFa
     PUPPYPRINT_GET_SNAPSHOT();
     struct Surface *nearest = NULL;
     if (length < 0.0f) goto done;
-    if (!(flags & COLLISION_FLAG_TWO_SIDED) && dir[0] == 0.0f && dir[2] == 0.0f) {
+    if (!(flags & COLLISION_FLAG_TWO_SIDED) && dir[0] == 0.0f && dir[2] == 0.0f && minFacing >= 0.0f) {
         if (dir[1] == 0.0f) goto done;
-        f32 h = vertical_ray(origin[0], origin[1], origin[2], origin[1] + dir[1] * length,
-                             dir[1] > 0.0f, minFacing, flags, &nearest);
+        f32 end = origin[1] + dir[1] * length;
+        f32 h = dir[1] > 0.0f ? ceil_ray(origin[0], origin[1], origin[2], end, minFacing, flags, &nearest)
+                              : floor_ray(origin[0], origin[1], origin[2], end, minFacing, flags, &nearest);
         length = absf(h - origin[1]);
     } else {
         Vec3f invDir;
@@ -204,7 +224,7 @@ static f32 cast_floor(f32 x, f32 y, f32 z, f32 minFacing, s32 flags, struct Surf
     *source = NULL;
     y += FIND_FLOOR_BUFFER;
     if (!is_outside_level_bounds(x, z) && y >= h) {
-        h = vertical_ray(x, y, z, h, FALSE, minFacing, flags, source);
+        h = floor_ray(x, y, z, h, minFacing, flags, source);
         if (*source == NULL) gNumFindFloorMisses++;
     }
 #ifdef VANILLA_DEBUG
@@ -244,7 +264,7 @@ static f32 cast_ceil(f32 x, f32 y, f32 z, f32 end, struct Surface **source) {
     f32 h = CELL_HEIGHT_LIMIT;
     *source = NULL;
     if (!is_outside_level_bounds(x, z) && end >= y) {
-        h = vertical_ray(x, y, z, end, TRUE, WALL_MAX_UP, flags, source);
+        h = ceil_ray(x, y, z, end, WALL_MAX_UP, flags, source);
     }
 #ifdef VANILLA_DEBUG
     gNumCalls.ceil++;

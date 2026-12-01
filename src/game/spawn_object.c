@@ -144,7 +144,6 @@ struct Object *allocate_object(struct ObjectNode *objList) {
     obj->activeFlags = ACTIVE_FLAG_ACTIVE | ACTIVE_FLAG_ALLOCATED;
     obj->parentObj = obj;
     obj->prevObj = NULL;
-    obj->collidedObjInteractTypes = 0;
     obj->numCollidedObjs = 0;
 
 #if IS_64_BIT
@@ -168,7 +167,7 @@ struct Object *allocate_object(struct ObjectNode *objList) {
     obj->hurtboxOffset = 0.0f;
     obj->interactionHalfHeight = 0.0f;
     obj->oWallHitboxOffset = 10.f;
-    obj->marioAttackMask = INT_ANY_ATTACK;
+    obj->oAttackMask = INT_ATTACK_NOT_FROM_BELOW;
     obj->collisionFrame = gGlobalTimer - 1;
 
     obj->platform = NULL;

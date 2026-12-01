@@ -56,6 +56,7 @@ extern const struct GeoMaterial coin_materials[];
 const struct GeoMaterial *coin_frame(s32 timer, s32 color, const Gfx **mesh);
 
 // dirt
+extern const struct GeoMaterial hit_particle_material;
 extern const GeoLayout dirt_animation_geo[];
 extern const GeoLayout cartoon_star_geo[];
 extern const Gfx dirt_seg3_sub_dl_dirt_particle[];

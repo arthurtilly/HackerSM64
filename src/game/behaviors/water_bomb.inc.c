@@ -13,7 +13,7 @@
  * bombs that are shot from cannons are intangible.
  */
 static struct ObjectHitbox sWaterBombHitbox = {
-    /* interactType:      */ INTERACT_MR_BLIZZARD,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 1,
     /* health:            */ 99,
     /* numLootCoins:      */ 0,

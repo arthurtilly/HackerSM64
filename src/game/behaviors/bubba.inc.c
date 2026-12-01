@@ -1,7 +1,7 @@
 // bubba.inc.c
 
 static struct ObjectHitbox sBubbaHitbox = {
-    /* interactType:      */ INTERACT_CLAM_OR_BUBBA,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 1,
     /* health:            */ 99,
     /* numLootCoins:      */ 0,

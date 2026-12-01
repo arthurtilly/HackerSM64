@@ -1,7 +1,7 @@
 // fire_piranha_plant.inc.c
 
 struct ObjectHitbox sFirePiranhaPlantHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 0,
     /* numLootCoins:      */ 1,

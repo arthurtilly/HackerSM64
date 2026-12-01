@@ -9,7 +9,7 @@
  * Hitbox for evil lakitu.
  */
 static struct ObjectHitbox sEnemyLakituHitbox = {
-    /* interactType:      */ INTERACT_HIT_FROM_BELOW,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 0,
     /* numLootCoins:      */ 5,

@@ -134,15 +134,24 @@ const Gfx dirt_seg3_dl_cartoon_star_yellow[] = {
     gsSPEndDisplayList(),
 };
 
-// 0x0302C318 - 0x0302C378
-const Gfx dirt_seg3_dl_cartoon_star_billboard[] = {
+static const Gfx hit_particle_begin[] = {
     gsSPClearGeometryMode(G_LIGHTING | G_CULL_BACK),
+    gsSPEndDisplayList(),
+};
+
+static const Gfx hit_particle_end[] = {
+    gsSPSetGeometryMode(G_LIGHTING | G_CULL_BACK),
+    gsSPEndDisplayList(),
+};
+
+const struct GeoMaterial hit_particle_material = { hit_particle_begin, hit_particle_end };
+
+const Gfx dirt_seg3_dl_cartoon_star_billboard[] = {
     gsSPVertex(dirt_seg3_vertex_cartoon_star_billboard, 10, 0),
     gsSP2Triangles( 0,  1,  2, 0x0,  3,  4,  1, 0x0),
     gsSP2Triangles( 0,  5,  3, 0x0,  6,  7,  0, 0x0),
     gsSP2Triangles( 2,  8,  6, 0x0,  1,  9,  2, 0x0),
     gsSP2Triangles( 0,  3,  1, 0x0,  2,  6,  0, 0x0),
-    gsSPSetGeometryMode(G_LIGHTING | G_CULL_BACK),
     gsSPEndDisplayList(),
 };
 
@@ -192,9 +201,7 @@ const Gfx dirt_seg3_dl_tiny_particle_yellow[] = {
 
 // 0x0302C458 - 0x0302C480
 const Gfx dirt_seg3_dl_tiny_particle_billboard[] = {
-    gsSPClearGeometryMode(G_LIGHTING | G_CULL_BACK),
     gsSPVertex(dirt_seg3_vertex_tiny_particle_billboard, 3, 0),
     gsSP1Triangle( 0,  1,  2, 0x0),
-    gsSPSetGeometryMode(G_LIGHTING | G_CULL_BACK),
     gsSPEndDisplayList(),
 };

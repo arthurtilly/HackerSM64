@@ -58,8 +58,6 @@ enum ObjPositionOperation {
 
 Vec3f sObjSavedPos;
 
-void wiggler_jumped_on_attack_handler(void);
-
 static s32 obj_is_rendering_enabled(void) {
     if (o->header.gfx.node.flags & GRAPH_RENDER_ACTIVE) {
         return TRUE;
@@ -411,7 +409,17 @@ static s32 obj_resolve_object_collisions(s32 *targetYaw) {
     for (s32 i = 0; i < o->numCollidedObjs; i++) {
         struct Object *other = o->collidedObjs[i];
         Vec3f push;
-        if (other == gMarioObject || (other->oInteractType & INTERACT_MASK_NO_OBJ_COLLISIONS)) continue;
+        if (other == gMarioObject) continue;
+        switch (other->oInteractType) {
+            case INTERACT_COIN:
+            case INTERACT_CAP:
+            case INTERACT_STRONG_WIND:
+            case INTERACT_STAR_OR_KEY:
+            case INTERACT_WARP:
+            case INTERACT_WATER_RING:
+            case INTERACT_FLAME:
+                continue;
+        }
         if (!obj_sphere_push(o, &o->oPosVec, other, 0.0f, TRUE, push)) continue;
         vec3_add(&o->oPosVec, push);
         if (targetYaw != NULL) {
@@ -481,34 +489,35 @@ static void finish_squished_enemy(s32 duration, f32 coinOffset) {
     obj_die_if_health_non_positive();
 }
 
-UNUSED static void obj_unused_die(void) {
-    o->oHealth = 0;
-    obj_die_if_health_non_positive();
-}
-
-static void obj_set_knockback_action(s32 attackType) {
-    switch (attackType) {
-        case ATTACK_KICK_OR_TRIP:
-        case ATTACK_FAST_ATTACK:
-            o->oAction = OBJ_ACT_VERTICAL_KNOCKBACK;
-            o->oForwardVel = 20.0f;
-            o->oVelY = 50.0f;
-            break;
-
-        default:
-            o->oAction = OBJ_ACT_HORIZONTAL_KNOCKBACK;
-            o->oForwardVel = 50.0f;
-            o->oVelY = 30.0f;
-            break;
-    }
-
+static void obj_start_knockback(s32 action, f32 forwardVel, f32 velY) {
+    o->oAction = action;
+    o->oForwardVel = forwardVel;
+    o->oVelY = velY;
     o->oFlags &= ~OBJ_FLAG_SET_FACE_YAW_TO_MOVE_YAW;
     o->oMoveAngleYaw = obj_angle_to_object(o, gMarioObject) + 0x8000;
 }
 
-static void obj_set_squished_action(void) {
-    cur_obj_play_sound_2(SOUND_OBJ_STOMPED);
-    o->oAction = OBJ_ACT_SQUISHED;
+static void obj_set_knockback_action(u32 attack) {
+    if (attack & (INT_KICK | INT_TRIP | INT_SLIDE_KICK | INT_FAST_ATTACK_OR_SHELL)) {
+        obj_start_knockback(OBJ_ACT_VERTICAL_KNOCKBACK, 20.f, 50.f);
+    } else {
+        obj_start_knockback(OBJ_ACT_HORIZONTAL_KNOCKBACK, 50.f, 30.f);
+    }
+}
+
+static void update_galaxy_enemy_knockback(s32 duration) {
+    cur_obj_update_floor_and_walls();
+    s32 landed = (o->oMoveFlags & OBJ_MOVE_MASK_ON_GROUND) && o->oVelY <= 0.f;
+    if (o->oTimer >= duration || (o->oTimer && (landed || (o->oMoveFlags & OBJ_MOVE_HIT_WALL)))) {
+        obj_spawn_star_bits(o, 3);
+        o->oNumLootCoins = 0;
+        obj_die_if_health_non_positive();
+        return;
+    }
+    o->oForwardVel *= 0.98f;
+    o->oVelY *= 0.98f;
+    o->oGravity = -6.f;
+    cur_obj_move_standard(78);
 }
 
 static s32 obj_die_if_above_lava_and_health_non_positive(void) {
@@ -538,146 +547,62 @@ static s32 obj_die_if_above_lava_and_health_non_positive(void) {
     return FALSE;
 }
 
-static s32 obj_handle_attacks(struct ObjectHitbox *hitbox, s32 attackedMarioAction,
-                              u8 *attackHandlers) {
-    s32 attackType;
+// Terrain hits also notify actors that track defeated parts or drop carried items.
+#define OBJ_HIT_ENVIRONMENT (1 << 8)
 
-    obj_set_hitbox(o, hitbox);
-
-    //! Die immediately if above lava
-    if (obj_die_if_above_lava_and_health_non_positive()) {
-        return ATTACK_HANDLER_DIE_IF_HEALTH_NON_POSITIVE;
-    } else if (o->oInteractStatus & INT_STATUS_INTERACTED) {
-        if (o->oInteractStatus & INT_STATUS_ATTACKED_MARIO) {
-            if (o->oAction != attackedMarioAction) {
-                o->oAction = attackedMarioAction;
-                o->oTimer = 0;
-            }
-        } else {
-            attackType = o->oInteractStatus & INT_STATUS_ATTACK_MASK;
-
-            switch (attackHandlers[attackType - 1]) {
-                case ATTACK_HANDLER_NOP:
-                    break;
-
-                case ATTACK_HANDLER_DIE_IF_HEALTH_NON_POSITIVE:
-                    obj_die_if_health_non_positive();
-                    break;
-
-                case ATTACK_HANDLER_KNOCKBACK:
-                    obj_set_knockback_action(attackType);
-                    break;
-
-                case ATTACK_HANDLER_SQUISHED:
-                    obj_set_squished_action();
-                    break;
-
-                case ATTACK_HANDLER_SPECIAL_KOOPA_LOSE_SHELL:
-                    shelled_koopa_attack_handler(attackType);
-                    break;
-
-                case ATTACK_HANDLER_SET_SPEED_TO_ZERO:
-                    obj_set_speed_to_zero();
-                    break;
-
-                case ATTACK_HANDLER_SPECIAL_WIGGLER_JUMPED_ON:
-                    wiggler_jumped_on_attack_handler();
-                    break;
-
-            }
-
-            o->oInteractStatus = INT_STATUS_NONE;
-            return attackType;
-        }
-    }
-
+static u32 obj_take_attack(struct ObjectHitbox *hitbox, s32 attackedMarioAction) {
+    u32 status = o->oInteractStatus;
     o->oInteractStatus = INT_STATUS_NONE;
-    return ATTACK_HANDLER_NOP;
-}
+    obj_set_hitbox(o, hitbox);
+    if (obj_die_if_above_lava_and_health_non_positive()) return OBJ_HIT_ENVIRONMENT;
 
-static void obj_act_knockback(UNUSED f32 baseScale) {
-    cur_obj_update_floor_and_walls();
-
-    if (o->header.gfx.animInfo.curAnim != NULL) {
-        cur_obj_extend_animation_if_at_end();
-    }
-
-    //! Dies immediately if above lava
-    if ((o->oMoveFlags
-         & (OBJ_MOVE_MASK_ON_GROUND | OBJ_MOVE_MASK_IN_WATER | OBJ_MOVE_HIT_WALL | OBJ_MOVE_ABOVE_LAVA))
-        || (o->oAction == OBJ_ACT_VERTICAL_KNOCKBACK && o->oTimer >= 9)) {
-        obj_die_if_health_non_positive();
-    }
-
-    cur_obj_move_standard(-78);
-}
-
-static void obj_act_squished(f32 baseScale) {
-    f32 targetScaleY = baseScale * 0.3f;
-
-    cur_obj_update_floor_and_walls();
-
-    if (o->header.gfx.animInfo.curAnim != NULL) {
-        cur_obj_extend_animation_if_at_end();
-    }
-
-    if (approach_f32_ptr(&o->header.gfx.scale[1], targetScaleY, baseScale * 0.14f)) {
-        o->header.gfx.scale[0] = o->header.gfx.scale[2] = baseScale * 2.0f - o->header.gfx.scale[1];
-
-        if (o->oTimer >= 16) {
-            obj_die_if_health_non_positive();
+    if (status & INT_STATUS_ATTACKED_MARIO) {
+        if (o->oAction != attackedMarioAction) {
+            o->oAction = attackedMarioAction;
+            o->oTimer = 0;
         }
+    } else if (status & INT_STATUS_WAS_ATTACKED) {
+        return status & INT_ANY_ATTACK;
     }
+    return INT_NONE;
+}
 
-    o->oForwardVel = 0.0f;
-    cur_obj_move_standard(-78);
+static u32 obj_check_attacks(struct ObjectHitbox *hitbox, s32 attackedMarioAction) {
+    u32 attack = obj_take_attack(hitbox, attackedMarioAction);
+    if (attack & INT_ANY_ATTACK) obj_die_if_health_non_positive();
+    return attack;
+}
+
+static u32 obj_squish_or_knock_back(struct ObjectHitbox *hitbox, s32 attackedMarioAction) {
+    u32 attack = obj_take_attack(hitbox, attackedMarioAction);
+    if (attack & INT_STOMP) {
+        cur_obj_play_sound_2(SOUND_OBJ_STOMPED);
+        o->oAction = OBJ_ACT_SQUISHED;
+    } else if (attack & INT_ANY_ATTACK) {
+        obj_set_knockback_action(attack);
+    }
+    return attack;
 }
 
 static s32 obj_update_standard_actions(f32 scale) {
-    if (o->oAction < 100) {
-        return TRUE;
-    } else {
-        cur_obj_become_intangible();
+    if (o->oAction < OBJ_ACT_HORIZONTAL_KNOCKBACK) return TRUE;
 
-        switch (o->oAction) {
-            case OBJ_ACT_HORIZONTAL_KNOCKBACK:
-            case OBJ_ACT_VERTICAL_KNOCKBACK:
-                obj_act_knockback(scale);
-                break;
+    cur_obj_become_intangible();
+    cur_obj_update_floor_and_walls();
+    if (o->header.gfx.animInfo.curAnim) cur_obj_extend_animation_if_at_end();
 
-            case OBJ_ACT_SQUISHED:
-                obj_act_squished(scale);
-                break;
+    if (o->oAction == OBJ_ACT_SQUISHED) {
+        if (approach_f32_ptr(&o->header.gfx.scale[1], scale * 0.3f, scale * 0.14f)) {
+            o->header.gfx.scale[0] = o->header.gfx.scale[2] = 2.0f * scale - o->header.gfx.scale[1];
+            if (o->oTimer >= 16) obj_die_if_health_non_positive();
         }
-
-        return FALSE;
+        o->oForwardVel = 0.0f;
+    } else if ((o->oMoveFlags & (OBJ_MOVE_MASK_ON_GROUND | OBJ_MOVE_MASK_IN_WATER | OBJ_MOVE_HIT_WALL | OBJ_MOVE_ABOVE_LAVA))
+               || (o->oAction == OBJ_ACT_VERTICAL_KNOCKBACK && o->oTimer >= 9)) {
+        obj_die_if_health_non_positive();
     }
-}
-
-static s32 obj_check_attacks(struct ObjectHitbox *hitbox, s32 attackedMarioAction) {
-    s32 attackType;
-
-    obj_set_hitbox(o, hitbox);
-
-    //! Dies immediately if above lava
-    if (obj_die_if_above_lava_and_health_non_positive()) {
-        return ATTACK_HANDLER_DIE_IF_HEALTH_NON_POSITIVE;
-    } else if (o->oInteractStatus & INT_STATUS_INTERACTED) {
-        if (o->oInteractStatus & INT_STATUS_ATTACKED_MARIO) {
-            if (o->oAction != attackedMarioAction) {
-                o->oAction = attackedMarioAction;
-                o->oTimer = 0;
-            }
-        } else {
-            attackType = o->oInteractStatus & INT_STATUS_ATTACK_MASK;
-            obj_die_if_health_non_positive();
-            o->oInteractStatus = INT_STATUS_NONE;
-            return attackType;
-        }
-    }
-
-    o->oInteractStatus = INT_STATUS_NONE;
-    return ATTACK_HANDLER_NOP;
+    cur_obj_move_standard(-78);
+    return FALSE;
 }
 
 static s32 obj_move_for_one_second(s32 endAction) {

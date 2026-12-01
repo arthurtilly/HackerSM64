@@ -309,7 +309,7 @@ static void monty_mole_act_jump_out_of_hole(void) {
  * Hitbox for monty mole.
  */
 static struct ObjectHitbox sMontyMoleHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ -1,
     /* numLootCoins:      */ 0,
@@ -421,7 +421,7 @@ static void monty_mole_rock_act_held(void) {
  * Hitbox for monty mole rock.
  */
 static struct ObjectHitbox sMontyMoleRockHitbox = {
-    /* interactType:      */ INTERACT_MR_BLIZZARD,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 1,
     /* health:            */ 99,
     /* numLootCoins:      */ 0,

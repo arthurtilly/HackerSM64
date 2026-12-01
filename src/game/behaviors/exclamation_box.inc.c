@@ -67,7 +67,6 @@ static void release_box_star_bits(void) {
 void bhv_exclamation_box_loop(void) {
     u32 kind = o->oBehParams2ndByte;
     s32 timed = kind == EXCLAMATION_BOX_BP_TIMER_STAR_BITS;
-    s32 frame = 0;
     o->oAnimState = (o->oAnimState + 1) % 60;
 
     switch (o->oAction) {
@@ -81,13 +80,14 @@ void bhv_exclamation_box_loop(void) {
 #endif
             cur_obj_unhide();
             cur_obj_become_tangible();
+            if (!o->oBoxCollisionTree) o->oBoxCollisionTree = cache_object_collision_model();
             if (timed) o->hitboxRadius = 0.f; // The timed block takes only a jump into its bottom face.
             o->oAction = EXCLAMATION_BOX_ACT_ACTIVE;
             break;
 
         case EXCLAMATION_BOX_ACT_ACTIVE:
             if (timed && o->oBoxTimeLeft > 0) o->oBoxTimeLeft--;
-            if (timed ? (o->oInteractStatus & INT_STATUS_ATTACK_MASK) != ATTACK_FROM_BELOW
+            if (timed ? !(o->oInteractStatus & INT_HIT_FROM_BELOW)
                       : !cur_obj_was_attacked_or_ground_pounded()) break;
             o->oInteractStatus = INT_STATUS_NONE;
             cur_obj_become_intangible();
@@ -101,11 +101,8 @@ void bhv_exclamation_box_loop(void) {
 
         case EXCLAMATION_BOX_ACT_APPEAR_ITEM:
         case EXCLAMATION_BOX_ACT_BOMB:
-            frame = o->oTimer + 1;
             if (o->oBoxTimeLeft > 0) o->oBoxTimeLeft--;
-            if (frame == ARRAY_COUNT(sBoxAppear)) {
-                cur_obj_scale(1.f);
-                vec3_copy(&o->oPosVec, &o->oHomeVec);
+            if (o->oTimer == ARRAY_COUNT(sBoxAppear) - 1) {
                 if (o->oBoxTimeLeft) {
                     o->oAction = EXCLAMATION_BOX_ACT_ACTIVE;
                     cur_obj_become_tangible();
@@ -129,12 +126,7 @@ void bhv_exclamation_box_loop(void) {
             return;
     }
 
-    if (o->oAction == EXCLAMATION_BOX_ACT_APPEAR_ITEM || o->oAction == EXCLAMATION_BOX_ACT_BOMB) {
-        const f32 *pose = o->oAction == EXCLAMATION_BOX_ACT_BOMB ? sBoxBomb[frame] : sBoxAppear[frame];
-        obj_scale_xyz(o, pose[0], pose[1], pose[0]);
-        obj_offset_up(o, &o->oPosVec, &o->oHomeVec, pose[2]);
-    }
-    load_object_collision_model();
+    load_cached_object_collision_model(o->oBoxCollisionTree);
 }
 
 /* Primitive RGB follows CoinBlock's 120-tick BRK, sampled at 30 Hz. */
@@ -177,18 +169,20 @@ static u8 glyph_register(u8 glyph, u8 shell) {
     return target + (difference > 128) - (difference <= -128);
 }
 
-// Only the shell and collision follow the bouncing joint. Project from the placed base.
-Gfx *geo_question_block_shadow_origin(s32 context, UNUSED struct GraphNode *node, Mat4 matrix) {
-    if (context == GEO_CONTEXT_RENDER) vec3_copy(matrix[3], &gCurGraphNodeObjectNode->oHomeVec);
-    return NULL;
-}
-
-Gfx *geo_draw_question_block(s32 context, struct GraphNode *node, UNUSED void *matrix) {
+Gfx *geo_draw_question_block(s32 context, struct GraphNode *node, Mat4 matrix) {
     if (context != GEO_CONTEXT_RENDER) return NULL;
     Gfx *dl = alloc_display_list(8 * sizeof(*dl));
     if (dl == NULL) return NULL;
 
     struct Object *block = gCurGraphNodeObjectNode;
+    if ((block->oAction == EXCLAMATION_BOX_ACT_APPEAR_ITEM || block->oAction == EXCLAMATION_BOX_ACT_BOMB)
+        && (u32)block->oTimer < ARRAY_COUNT(sBoxAppear)) {
+        const Vec3f *frames = block->oAction == EXCLAMATION_BOX_ACT_BOMB ? sBoxBomb : sBoxAppear;
+        const f32 *pose = frames[block->oTimer];
+        Vec3f scale = { pose[0], pose[1], pose[0] };
+        obj_add_up(block, matrix[3], pose[2]);
+        mtxf_scale_vec3f(matrix, matrix, scale);
+    }
     u8 kind = block->oBehParams2ndByte;
     const u8 *shell = sShellColors[MIN(kind, EXCLAMATION_BOX_BP_KOOPA_SHELL)];
     const u8 *ink = sGlyphColor[block->oAnimState];

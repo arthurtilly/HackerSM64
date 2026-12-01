@@ -1,7 +1,7 @@
 // clam.inc.c
 
 struct ObjectHitbox sClamShellHitbox = {
-    /* interactType:      */ INTERACT_CLAM_OR_BUBBA,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 99,
     /* numLootCoins:      */ 0,

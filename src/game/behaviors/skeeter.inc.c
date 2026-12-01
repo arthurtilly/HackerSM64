@@ -6,7 +6,7 @@ struct SkeeterRelPos {
 };
 
 struct ObjectHitbox sSkeeterHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 0,
     /* numLootCoins:      */ 3,

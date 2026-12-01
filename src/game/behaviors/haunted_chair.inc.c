@@ -1,7 +1,7 @@
 // haunted_chair.inc.c
 
 struct ObjectHitbox sHauntedChairHitbox = {
-    /* interactType:      */ INTERACT_MR_BLIZZARD,
+    /* interactType:      */ INTERACT_DAMAGE,
     /* damageOrCoinValue: */ 2,
     /* health:            */ 0,
     /* numLootCoins:      */ 0,

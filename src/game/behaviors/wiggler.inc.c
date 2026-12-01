@@ -11,7 +11,7 @@
  * Hitbox for wiggler's non-head body parts.
  */
 static struct ObjectHitbox sWigglerBodyPartHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 3,
     /* health:            */ 99, // never decreases
     /* numLootCoins:      */ 0,
@@ -25,7 +25,7 @@ static struct ObjectHitbox sWigglerBodyPartHitbox = {
  * Hitbox for wiggler's head.
  */
 static struct ObjectHitbox sWigglerHitbox = {
-    /* interactType:      */ INTERACT_BOUNCE_TOP,
+    /* interactType:      */ INTERACT_ENEMY,
     /* damageOrCoinValue: */ 3,
     /* health:            */ 4,
     /* numLootCoins:      */ 0,
@@ -33,18 +33,6 @@ static struct ObjectHitbox sWigglerHitbox = {
     /* offset:            */ 14,
     /* hurtboxRadius:     */ 20,
     /* hurtboxOffset:     */ 16,
-};
-
-/**
- * Attack handler for wiggler while in the walking action.
- */
-static u8 sWigglerAttackHandlers[] = {
-    /* ATTACK_PUNCH:                 */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_KICK_OR_TRIP:          */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_ABOVE:            */ ATTACK_HANDLER_SPECIAL_WIGGLER_JUMPED_ON,
-    /* ATTACK_GROUND_POUND_OR_TWIRL: */ ATTACK_HANDLER_SPECIAL_WIGGLER_JUMPED_ON,
-    /* ATTACK_FAST_ATTACK:           */ ATTACK_HANDLER_KNOCKBACK,
-    /* ATTACK_FROM_BELOW:            */ ATTACK_HANDLER_KNOCKBACK,
 };
 
 /**
@@ -239,10 +227,15 @@ static void wiggler_act_walk(void) {
         obj_face_pitch_approach(0, 0x320);
 
         // For the first two seconds of walking, stay invulnerable
-        if (o->oTimer < 60) {
-            obj_check_attacks(&sWigglerHitbox, o->oAction);
-        } else if (obj_handle_attacks(&sWigglerHitbox, o->oAction, sWigglerAttackHandlers)) {
-            if (o->oAction != WIGGLER_ACT_JUMPED_ON) {
+        u32 attack = obj_take_attack(&sWigglerHitbox, o->oAction);
+        if (o->oTimer >= 60 && attack) {
+            if (attack & INT_STOMP) {
+                cur_obj_play_sound_2(SOUND_OBJ_WIGGLER_ATTACKED);
+                o->oAction = WIGGLER_ACT_JUMPED_ON;
+                o->oForwardVel = o->oVelY = 0.0f;
+                o->oWigglerSquishSpeed = 0.4f;
+            } else {
+                if (attack & INT_ANY_ATTACK) obj_set_knockback_action(attack);
                 o->oAction = WIGGLER_ACT_KNOCKBACK;
             }
 
@@ -350,17 +343,6 @@ static void wiggler_act_fall_through_floor(void) {
 
         cur_obj_move_using_fvel_and_gravity();
     }
-}
-
-/**
- * Attack handler for when wiggler is jumped or ground pounded on.
- * Stop and enter the jumped on action.
- */
-void wiggler_jumped_on_attack_handler(void) {
-    cur_obj_play_sound_2(SOUND_OBJ_WIGGLER_ATTACKED);
-    o->oAction = WIGGLER_ACT_JUMPED_ON;
-    o->oForwardVel = o->oVelY = 0.0f;
-    o->oWigglerSquishSpeed = 0.4f;
 }
 
 /**

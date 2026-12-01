@@ -146,16 +146,6 @@ void quat_nlerp(Quat *dest, const Quat *a, const Quat *b, f32 t) {
     quat_normalize(dest);
 }
 
-void quat_slerp(Quat *dest, const Quat *a, const Quat *b, f32 t) {
-    f32 dot = absf(a->x * b->x + a->y * b->y + a->z * b->z + a->w * b->w);
-    if (dot < .9995f) {
-        f32 angle = atan2f(dot, sqrtf(1.f - dot * dot));
-        f32 weight = sinf(t * angle);
-        t = weight / (sinf((1.f - t) * angle) + weight);
-    }
-    quat_nlerp(dest, a, b, t);
-}
-
 void quat_from_zxy(Quat *dest, const Vec3s angle) {
     if (angle[0] == 0 && angle[2] == 0) {
         quat_from_yaw(dest, angle[1]);
@@ -751,6 +741,27 @@ s16 atan2s(f32 y, f32 x) {
  */
 f32 atan2f(f32 y, f32 x) {
     return angle_to_radians(atan2s(y, x));
+}
+
+// Uniform Catmull-Rom through the waypoints. One-sided endpoint tangents keep launch
+// and release at full speed, including on a straight two-point rail.
+void rail_sample(const Vec3s *points, s32 count, f32 progress, Vec3f pos, Vec3f direction) {
+    f32 step = CLAMP(progress, 0.f, 1.f) * (count - 1);
+    s32 i = MIN((s32)step, count - 2);
+    f32 t = step - i;
+    for (s32 axis = 0; axis < 3; axis++) {
+        f32 start = points[i][axis], end = points[i + 1][axis];
+        f32 delta = end - start;
+        f32 m0 = i > 0 ? .5f * (end - points[i - 1][axis]) : delta;
+        f32 m1 = i + 2 < count ? .5f * (points[i + 2][axis] - start) : delta;
+        f32 b = 3.f * delta - 2.f * m0 - m1;
+        f32 a = m0 + m1 - 2.f * delta;
+        pos[axis] = start + t * (m0 + t * (b + t * a));
+        direction[axis] = m0 + t * (2.f * b + 3.f * t * a);
+    }
+    // At a turnaround the tangent vanishes. Face into the outgoing span.
+    if (vec3_sumsq(direction) < NEAR_ZERO) vec3_diff(direction, points[i + 1], points[i]);
+    vec3_normalize(direction);
 }
 
 // Variables for a spline curve animation (used for the flight path in the grand star cutscene)

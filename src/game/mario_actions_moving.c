@@ -464,7 +464,7 @@ s32 check_ground_dive_or_punch(struct MarioState *m) {
 }
 
 s32 begin_braking_action(struct MarioState *m) {
-    mario_drop_held_object(m);
+    mario_release_held_object(m, HELD_DROPPED);
 
     if (m->actionState == ACT_STATE_WALKING_REACH_WALL) {
         m->faceAngle[1] = m->actionArg;
@@ -720,7 +720,7 @@ s32 act_walking(struct MarioState *m) {
     Vec3f startPos;
     s16 startYaw = m->faceAngle[1];
 
-    mario_drop_held_object(m);
+    mario_release_held_object(m, HELD_DROPPED);
 
     if (should_begin_sliding(m)) {
         return set_mario_action(m, ACT_BEGIN_SLIDING, 0);
