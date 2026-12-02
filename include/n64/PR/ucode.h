@@ -168,6 +168,8 @@ extern u64  gspL3DEX_fifoDataStart[],     gspL3DEX_fifoDataEnd[];
 /*========== F3DEX2/F3DLX2/F3DLP2/L3DEX2 ==========*/
 /* FIFO version */
 extern u64 gspF3DEX2_fifoTextStart[],    gspF3DEX2_fifoTextEnd[];
+extern u64 gspF3DEX3TextStart[], gspF3DEX3TextEnd[];
+extern u64 gspF3DEX3DataStart[], gspF3DEX3DataEnd[];
 extern u64 gspF3DEX2_fifoDataStart[],    gspF3DEX2_fifoDataEnd[];
 extern u64 gspF3DEX2_NoN_fifoTextStart[],gspF3DEX2_NoN_fifoTextEnd[];
 extern u64 gspF3DEX2_NoN_fifoDataStart[],gspF3DEX2_NoN_fifoDataEnd[];

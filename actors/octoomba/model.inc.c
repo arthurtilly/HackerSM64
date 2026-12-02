@@ -1316,8 +1316,7 @@ Vtx octoomba_Body_mesh_layer_1_vtx_0[5] = {
 
 Gfx octoomba_Body_mesh_layer_1_tri_0[] = {
 	gsSPVertex(octoomba_Body_mesh_layer_1_vtx_0 + 0, 5, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 0, 2, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 0, 2, 0),
 	gsSP1Triangle(3, 4, 0, 0),
 	gsSPEndDisplayList(),
 };
@@ -1363,7 +1362,7 @@ Gfx octoomba_Head_skinned_mesh_layer_1_tri_3[] = {
 	gsSPEndDisplayList(),
 };
 
-Vtx octoomba_Head_mesh_layer_1_vtx_0[10] = {
+Vtx octoomba_Head_mesh_layer_1_vtx_0[9] = {
 	{{ {-86, -16, -90}, 0, {-16, -16}, {11, 19, 73, 255} }},
 	{{ {-98, -19, -27}, 0, {-16, -16}, {11, 20, 87, 255} }},
 	{{ {0, 13, -149}, 0, {-16, -16}, {37, 50, 120, 255} }},
@@ -1371,27 +1370,19 @@ Vtx octoomba_Head_mesh_layer_1_vtx_0[10] = {
 	{{ {97, -17, 8}, 0, {-16, -16}, {22, 24, 67, 255} }},
 	{{ {75, 4, 73}, 0, {-16, -16}, {44, 70, 124, 255} }},
 	{{ {27, 8, 93}, 0, {-16, -16}, {9, 13, 54, 255} }},
-	{{ {27, 8, 93}, 0, {-16, -16}, {9, 13, 54, 255} }},
 	{{ {0, -1, 95}, 0, {-16, -16}, {11, 14, 46, 255} }},
 	{{ {-26, 8, 93}, 0, {-16, -16}, {32, 40, 75, 255} }},
 };
 
 Gfx octoomba_Head_mesh_layer_1_tri_0[] = {
-	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_0 + 0, 7, 9),
-	gsSP1Triangle(9, 0, 10, 0),
-	gsSP1Triangle(9, 1, 0, 0),
-	gsSP1Triangle(2, 1, 9, 0),
-	gsSP1Triangle(11, 1, 2, 0),
-	gsSP1Triangle(11, 4, 1, 0),
-	gsSP1Triangle(4, 12, 5, 0),
-	gsSP1Triangle(5, 12, 13, 0),
-	gsSP1Triangle(3, 5, 13, 0),
-	gsSP1Triangle(13, 14, 3, 0),
-	gsSP1Triangle(14, 15, 3, 0),
-	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_0 + 7, 3, 9),
-	gsSP1Triangle(3, 9, 10, 0),
-	gsSP1Triangle(3, 10, 0, 0),
-	gsSP1Triangle(0, 10, 11, 0),
+	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_0 + 0, 9, 9),
+	gsSP2Triangles(9, 0, 10, 0, 9, 1, 0, 0),
+	gsSP2Triangles(2, 1, 9, 0, 11, 1, 2, 0),
+	gsSP2Triangles(11, 4, 1, 0, 4, 12, 5, 0),
+	gsSP2Triangles(5, 12, 13, 0, 3, 5, 13, 0),
+	gsSP2Triangles(13, 14, 3, 0, 14, 15, 3, 0),
+	gsSP2Triangles(3, 15, 16, 0, 3, 16, 0, 0),
+	gsSP1Triangle(0, 16, 17, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1403,8 +1394,7 @@ Vtx octoomba_Head_mesh_layer_1_vtx_1[3] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_1[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_1 + 0, 3, 9),
-	gsSP1Triangle(6, 9, 10, 0),
-	gsSP1Triangle(10, 11, 6, 0),
+	gsSP2Triangles(6, 9, 10, 0, 10, 11, 6, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1416,8 +1406,7 @@ Vtx octoomba_Head_mesh_layer_1_vtx_2[3] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_2[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_2 + 0, 3, 9),
-	gsSP1Triangle(7, 9, 10, 0),
-	gsSP1Triangle(10, 11, 7, 0),
+	gsSP2Triangles(7, 9, 10, 0, 10, 11, 7, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1429,12 +1418,11 @@ Vtx octoomba_Head_mesh_layer_1_vtx_3[3] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_3[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_3 + 0, 3, 9),
-	gsSP1Triangle(9, 8, 10, 0),
-	gsSP1Triangle(8, 11, 10, 0),
+	gsSP2Triangles(9, 8, 10, 0, 8, 11, 10, 0),
 	gsSPEndDisplayList(),
 };
 
-Vtx octoomba_Head_mesh_layer_1_vtx_4[46] = {
+Vtx octoomba_Head_mesh_layer_1_vtx_4[40] = {
 	{{ {-94, 63, 33}, 0, {-16, -16}, {51, 77, 186, 255} }},
 	{{ {-71, 57, 55}, 0, {-16, -16}, {69, 80, 135, 255} }},
 	{{ {-68, 91, 43}, 0, {-16, -16}, {56, 77, 134, 255} }},
@@ -1451,17 +1439,12 @@ Vtx octoomba_Head_mesh_layer_1_vtx_4[46] = {
 	{{ {-39, 126, -108}, 0, {-16, -16}, {146, 193, 236, 255} }},
 	{{ {0, 151, -97}, 0, {-16, -16}, {171, 221, 255, 255} }},
 	{{ {0, 172, -58}, 0, {-16, -16}, {166, 212, 238, 255} }},
-	{{ {-53, 149, -72}, 0, {-16, -16}, {163, 215, 252, 255} }},
 	{{ {-43, 164, -34}, 0, {-16, -16}, {184, 232, 254, 255} }},
-	{{ {0, 172, -58}, 0, {-16, -16}, {166, 212, 238, 255} }},
 	{{ {-15, 174, -25}, 0, {-16, -16}, {155, 196, 228, 255} }},
 	{{ {-10, 175, -10}, 0, {-16, -16}, {137, 179, 221, 255} }},
-	{{ {-20, 167, 11}, 0, {-16, -16}, {160, 211, 254, 255} }},
 	{{ {10, 175, -10}, 0, {-16, -16}, {141, 171, 201, 255} }},
 	{{ {3, 176, -31}, 0, {-16, -16}, {156, 194, 214, 255} }},
 	{{ {0, 94, -136}, 0, {-16, -16}, {115, 143, 196, 255} }},
-	{{ {-39, 126, -108}, 0, {-16, -16}, {146, 193, 236, 255} }},
-	{{ {0, 151, -97}, 0, {-16, -16}, {171, 221, 255, 255} }},
 	{{ {40, 126, -108}, 0, {-16, -16}, {143, 193, 246, 255} }},
 	{{ {54, 58, -132}, 0, {-16, -16}, {76, 105, 182, 255} }},
 	{{ {96, 58, -89}, 0, {-16, -16}, {106, 133, 211, 255} }},
@@ -1469,7 +1452,6 @@ Vtx octoomba_Head_mesh_layer_1_vtx_4[46] = {
 	{{ {-22, 53, 81}, 0, {-16, -16}, {41, 50, 100, 255} }},
 	{{ {-34, 58, 76}, 0, {-16, -16}, {91, 106, 129, 255} }},
 	{{ {53, 149, -72}, 0, {-16, -16}, {166, 215, 247, 255} }},
-	{{ {10, 175, -10}, 0, {-16, -16}, {141, 171, 201, 255} }},
 	{{ {43, 164, -34}, 0, {-16, -16}, {200, 246, 254, 255} }},
 	{{ {97, 96, -38}, 0, {-16, -16}, {189, 233, 255, 255} }},
 	{{ {69, 91, 43}, 0, {-16, -16}, {60, 85, 147, 255} }},
@@ -1484,44 +1466,25 @@ Vtx octoomba_Head_mesh_layer_1_vtx_4[46] = {
 };
 
 Gfx octoomba_Head_mesh_layer_1_tri_4[] = {
-	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_4 + 0, 16, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 0, 2, 0),
-	gsSP1Triangle(4, 3, 2, 0),
-	gsSP1Triangle(4, 2, 5, 0),
-	gsSP1Triangle(4, 5, 6, 0),
-	gsSP1Triangle(7, 4, 6, 0),
-	gsSP1Triangle(8, 7, 6, 0),
-	gsSP1Triangle(6, 9, 8, 0),
-	gsSP1Triangle(10, 0, 3, 0),
-	gsSP1Triangle(11, 10, 3, 0),
-	gsSP1Triangle(3, 12, 11, 0),
-	gsSP1Triangle(12, 13, 11, 0),
-	gsSP1Triangle(14, 13, 12, 0),
-	gsSP1Triangle(14, 12, 15, 0),
-	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_4 + 16, 14, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(2, 1, 3, 0),
-	gsSP1Triangle(1, 4, 3, 0),
-	gsSP1Triangle(5, 4, 1, 0),
-	gsSP1Triangle(6, 4, 5, 0),
-	gsSP1Triangle(3, 7, 2, 0),
-	gsSP1Triangle(7, 6, 2, 0),
-	gsSP1Triangle(8, 9, 10, 0),
-	gsSP1Triangle(10, 11, 8, 0),
-	gsSP1Triangle(8, 11, 12, 0),
-	gsSP1Triangle(11, 13, 12, 0),
-	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_4 + 30, 16, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 4, 5, 0),
-	gsSP1Triangle(5, 6, 3, 0),
-	gsSP1Triangle(7, 8, 9, 0),
-	gsSP1Triangle(9, 8, 10, 0),
-	gsSP1Triangle(8, 11, 10, 0),
-	gsSP1Triangle(10, 11, 12, 0),
-	gsSP1Triangle(10, 13, 9, 0),
-	gsSP1Triangle(14, 13, 10, 0),
-	gsSP1Triangle(9, 13, 15, 0),
+	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_4 + 0, 40, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 0, 2, 0),
+	gsSP2Triangles(4, 3, 2, 0, 4, 2, 5, 0),
+	gsSP2Triangles(4, 5, 6, 0, 7, 4, 6, 0),
+	gsSP2Triangles(8, 7, 6, 0, 6, 9, 8, 0),
+	gsSP2Triangles(10, 0, 3, 0, 11, 10, 3, 0),
+	gsSP2Triangles(3, 12, 11, 0, 12, 13, 11, 0),
+	gsSP2Triangles(14, 13, 12, 0, 14, 12, 15, 0),
+	gsSP2Triangles(12, 16, 15, 0, 15, 16, 17, 0),
+	gsSP2Triangles(16, 18, 17, 0, 7, 18, 16, 0),
+	gsSP2Triangles(19, 18, 7, 0, 17, 20, 15, 0),
+	gsSP2Triangles(20, 19, 15, 0, 21, 13, 14, 0),
+	gsSP2Triangles(14, 22, 21, 0, 21, 22, 23, 0),
+	gsSP2Triangles(22, 24, 23, 0, 25, 26, 27, 0),
+	gsSP2Triangles(28, 19, 29, 0, 29, 30, 28, 0),
+	gsSP2Triangles(31, 32, 33, 0, 33, 32, 34, 0),
+	gsSP2Triangles(32, 35, 34, 0, 34, 35, 36, 0),
+	gsSP2Triangles(34, 37, 33, 0, 38, 37, 34, 0),
+	gsSP1Triangle(33, 37, 39, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1541,16 +1504,11 @@ Vtx octoomba_Head_mesh_layer_1_vtx_5[11] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_5[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_5 + 0, 11, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(2, 3, 0, 0),
-	gsSP1Triangle(2, 4, 3, 0),
-	gsSP1Triangle(5, 4, 2, 0),
-	gsSP1Triangle(3, 4, 6, 0),
-	gsSP1Triangle(6, 4, 7, 0),
-	gsSP1Triangle(7, 8, 6, 0),
-	gsSP1Triangle(6, 8, 9, 0),
-	gsSP1Triangle(6, 9, 10, 0),
-	gsSP1Triangle(3, 6, 10, 0),
+	gsSP2Triangles(0, 1, 2, 0, 2, 3, 0, 0),
+	gsSP2Triangles(2, 4, 3, 0, 5, 4, 2, 0),
+	gsSP2Triangles(3, 4, 6, 0, 6, 4, 7, 0),
+	gsSP2Triangles(7, 8, 6, 0, 6, 8, 9, 0),
+	gsSP2Triangles(6, 9, 10, 0, 3, 6, 10, 0),
 	gsSP1Triangle(0, 3, 10, 0),
 	gsSPEndDisplayList(),
 };
@@ -1574,18 +1532,12 @@ Vtx octoomba_Head_mesh_layer_1_vtx_6[14] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_6[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_6 + 0, 14, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 3, 1, 0),
-	gsSP1Triangle(0, 4, 3, 0),
-	gsSP1Triangle(5, 4, 0, 0),
-	gsSP1Triangle(5, 0, 6, 0),
-	gsSP1Triangle(5, 6, 7, 0),
-	gsSP1Triangle(7, 8, 5, 0),
-	gsSP1Triangle(8, 9, 5, 0),
-	gsSP1Triangle(5, 9, 10, 0),
-	gsSP1Triangle(9, 11, 10, 0),
-	gsSP1Triangle(9, 12, 11, 0),
-	gsSP1Triangle(9, 13, 12, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 3, 1, 0),
+	gsSP2Triangles(0, 4, 3, 0, 5, 4, 0, 0),
+	gsSP2Triangles(5, 0, 6, 0, 5, 6, 7, 0),
+	gsSP2Triangles(7, 8, 5, 0, 8, 9, 5, 0),
+	gsSP2Triangles(5, 9, 10, 0, 9, 11, 10, 0),
+	gsSP2Triangles(9, 12, 11, 0, 9, 13, 12, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1599,8 +1551,7 @@ Vtx octoomba_Head_mesh_layer_1_vtx_7[5] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_7[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_7 + 0, 5, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 0, 2, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 0, 2, 0),
 	gsSP1Triangle(4, 0, 3, 0),
 	gsSPEndDisplayList(),
 };
@@ -1617,10 +1568,8 @@ Vtx octoomba_Head_mesh_layer_1_vtx_8[7] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_8[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_8 + 0, 7, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 1, 0, 0),
-	gsSP1Triangle(3, 0, 4, 0),
-	gsSP1Triangle(0, 5, 4, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 1, 0, 0),
+	gsSP2Triangles(3, 0, 4, 0, 0, 5, 4, 0),
 	gsSP1Triangle(6, 5, 0, 0),
 	gsSPEndDisplayList(),
 };
@@ -1636,10 +1585,8 @@ Vtx octoomba_Head_mesh_layer_1_vtx_9[6] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_9[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_9 + 0, 6, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(2, 3, 0, 0),
-	gsSP1Triangle(0, 3, 4, 0),
-	gsSP1Triangle(4, 5, 0, 0),
+	gsSP2Triangles(0, 1, 2, 0, 2, 3, 0, 0),
+	gsSP2Triangles(0, 3, 4, 0, 4, 5, 0, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1656,14 +1603,10 @@ Vtx octoomba_Head_mesh_layer_1_vtx_10[8] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_10[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_10 + 0, 8, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(2, 3, 0, 0),
-	gsSP1Triangle(2, 4, 3, 0),
-	gsSP1Triangle(4, 2, 5, 0),
-	gsSP1Triangle(6, 4, 5, 0),
-	gsSP1Triangle(3, 4, 6, 0),
-	gsSP1Triangle(7, 3, 6, 0),
-	gsSP1Triangle(7, 0, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 2, 3, 0, 0),
+	gsSP2Triangles(2, 4, 3, 0, 4, 2, 5, 0),
+	gsSP2Triangles(6, 4, 5, 0, 3, 4, 6, 0),
+	gsSP2Triangles(7, 3, 6, 0, 7, 0, 3, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1678,10 +1621,8 @@ Vtx octoomba_Head_mesh_layer_1_vtx_11[6] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_11[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_11 + 0, 6, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 1, 0, 0),
-	gsSP1Triangle(4, 3, 0, 0),
-	gsSP1Triangle(5, 3, 4, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 1, 0, 0),
+	gsSP2Triangles(4, 3, 0, 0, 5, 3, 4, 0),
 	gsSP1Triangle(3, 5, 1, 0),
 	gsSPEndDisplayList(),
 };
@@ -1696,8 +1637,7 @@ Vtx octoomba_Head_mesh_layer_1_vtx_12[5] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_12[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_12 + 0, 5, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 4, 2, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 4, 2, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1716,14 +1656,10 @@ Vtx octoomba_Head_mesh_layer_1_vtx_13[10] = {
 
 Gfx octoomba_Head_mesh_layer_1_tri_13[] = {
 	gsSPVertex(octoomba_Head_mesh_layer_1_vtx_13 + 0, 10, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(2, 3, 0, 0),
-	gsSP1Triangle(4, 3, 2, 0),
-	gsSP1Triangle(5, 3, 4, 0),
-	gsSP1Triangle(5, 6, 3, 0),
-	gsSP1Triangle(6, 7, 3, 0),
-	gsSP1Triangle(8, 3, 7, 0),
-	gsSP1Triangle(3, 8, 9, 0),
+	gsSP2Triangles(0, 1, 2, 0, 2, 3, 0, 0),
+	gsSP2Triangles(4, 3, 2, 0, 5, 3, 4, 0),
+	gsSP2Triangles(5, 6, 3, 0, 6, 7, 3, 0),
+	gsSP2Triangles(8, 3, 7, 0, 3, 8, 9, 0),
 	gsSP1Triangle(0, 3, 9, 0),
 	gsSPEndDisplayList(),
 };
@@ -1749,14 +1685,10 @@ Vtx octoomba_Antenna_mesh_layer_1_vtx_0[4] = {
 
 Gfx octoomba_Antenna_mesh_layer_1_tri_0[] = {
 	gsSPVertex(octoomba_Antenna_mesh_layer_1_vtx_0 + 0, 4, 4),
-	gsSP1Triangle(4, 0, 1, 0),
-	gsSP1Triangle(4, 5, 0, 0),
-	gsSP1Triangle(5, 6, 0, 0),
-	gsSP1Triangle(6, 3, 0, 0),
-	gsSP1Triangle(6, 2, 3, 0),
-	gsSP1Triangle(6, 7, 2, 0),
-	gsSP1Triangle(7, 1, 2, 0),
-	gsSP1Triangle(7, 4, 1, 0),
+	gsSP2Triangles(4, 0, 1, 0, 4, 5, 0, 0),
+	gsSP2Triangles(5, 6, 0, 0, 6, 3, 0, 0),
+	gsSP2Triangles(6, 2, 3, 0, 6, 7, 2, 0),
+	gsSP2Triangles(7, 1, 2, 0, 7, 4, 1, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1775,16 +1707,11 @@ Vtx octoomba_Antenna_mesh_layer_1_vtx_1[10] = {
 
 Gfx octoomba_Antenna_mesh_layer_1_tri_1[] = {
 	gsSPVertex(octoomba_Antenna_mesh_layer_1_vtx_1 + 0, 10, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 3, 1, 0),
-	gsSP1Triangle(0, 4, 3, 0),
-	gsSP1Triangle(5, 4, 0, 0),
-	gsSP1Triangle(5, 6, 4, 0),
-	gsSP1Triangle(5, 7, 6, 0),
-	gsSP1Triangle(8, 7, 5, 0),
-	gsSP1Triangle(8, 9, 7, 0),
-	gsSP1Triangle(2, 9, 8, 0),
-	gsSP1Triangle(2, 1, 9, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 3, 1, 0),
+	gsSP2Triangles(0, 4, 3, 0, 5, 4, 0, 0),
+	gsSP2Triangles(5, 6, 4, 0, 5, 7, 6, 0),
+	gsSP2Triangles(8, 7, 5, 0, 8, 9, 7, 0),
+	gsSP2Triangles(2, 9, 8, 0, 2, 1, 9, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1811,16 +1738,11 @@ Vtx octoomba_Bulb_mesh_layer_1_vtx_0[4] = {
 
 Gfx octoomba_Bulb_mesh_layer_1_tri_0[] = {
 	gsSPVertex(octoomba_Bulb_mesh_layer_1_vtx_0 + 0, 4, 6),
-	gsSP1Triangle(2, 6, 0, 0),
-	gsSP1Triangle(1, 6, 2, 0),
-	gsSP1Triangle(6, 1, 7, 0),
-	gsSP1Triangle(1, 3, 7, 0),
-	gsSP1Triangle(7, 3, 8, 0),
-	gsSP1Triangle(8, 3, 5, 0),
-	gsSP1Triangle(4, 8, 5, 0),
-	gsSP1Triangle(4, 9, 8, 0),
-	gsSP1Triangle(0, 9, 4, 0),
-	gsSP1Triangle(6, 9, 0, 0),
+	gsSP2Triangles(2, 6, 0, 0, 1, 6, 2, 0),
+	gsSP2Triangles(6, 1, 7, 0, 1, 3, 7, 0),
+	gsSP2Triangles(7, 3, 8, 0, 8, 3, 5, 0),
+	gsSP2Triangles(4, 8, 5, 0, 4, 9, 8, 0),
+	gsSP2Triangles(0, 9, 4, 0, 6, 9, 0, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1842,26 +1764,16 @@ Vtx octoomba_Bulb_mesh_layer_1_vtx_1[13] = {
 
 Gfx octoomba_Bulb_mesh_layer_1_tri_1[] = {
 	gsSPVertex(octoomba_Bulb_mesh_layer_1_vtx_1 + 0, 13, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 1, 0, 0),
-	gsSP1Triangle(4, 3, 0, 0),
-	gsSP1Triangle(0, 5, 4, 0),
-	gsSP1Triangle(6, 5, 0, 0),
-	gsSP1Triangle(7, 6, 0, 0),
-	gsSP1Triangle(7, 0, 2, 0),
-	gsSP1Triangle(2, 8, 7, 0),
-	gsSP1Triangle(7, 8, 9, 0),
-	gsSP1Triangle(9, 8, 10, 0),
-	gsSP1Triangle(10, 11, 9, 0),
-	gsSP1Triangle(10, 3, 11, 0),
-	gsSP1Triangle(10, 1, 3, 0),
-	gsSP1Triangle(3, 4, 11, 0),
-	gsSP1Triangle(11, 4, 5, 0),
-	gsSP1Triangle(11, 5, 12, 0),
-	gsSP1Triangle(12, 5, 6, 0),
-	gsSP1Triangle(7, 12, 6, 0),
-	gsSP1Triangle(12, 7, 9, 0),
-	gsSP1Triangle(9, 11, 12, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 1, 0, 0),
+	gsSP2Triangles(4, 3, 0, 0, 0, 5, 4, 0),
+	gsSP2Triangles(6, 5, 0, 0, 7, 6, 0, 0),
+	gsSP2Triangles(7, 0, 2, 0, 2, 8, 7, 0),
+	gsSP2Triangles(7, 8, 9, 0, 9, 8, 10, 0),
+	gsSP2Triangles(10, 11, 9, 0, 10, 3, 11, 0),
+	gsSP2Triangles(10, 1, 3, 0, 3, 4, 11, 0),
+	gsSP2Triangles(11, 4, 5, 0, 11, 5, 12, 0),
+	gsSP2Triangles(12, 5, 6, 0, 7, 12, 6, 0),
+	gsSP2Triangles(12, 7, 9, 0, 9, 11, 12, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1874,8 +1786,7 @@ Vtx octoomba_Glow_size_mesh_layer_5_vtx_0[4] = {
 
 Gfx octoomba_Glow_size_mesh_layer_5_tri_0[] = {
 	gsSPVertex(octoomba_Glow_size_mesh_layer_5_vtx_0 + 0, 4, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1908,22 +1819,14 @@ Vtx octoomba_Snout_mesh_layer_1_vtx_0[8] = {
 
 Gfx octoomba_Snout_mesh_layer_1_tri_0[] = {
 	gsSPVertex(octoomba_Snout_mesh_layer_1_vtx_0 + 0, 8, 8),
-	gsSP1Triangle(8, 9, 0, 0),
-	gsSP1Triangle(0, 9, 3, 0),
-	gsSP1Triangle(9, 10, 3, 0),
-	gsSP1Triangle(3, 10, 4, 0),
-	gsSP1Triangle(5, 4, 10, 0),
-	gsSP1Triangle(5, 10, 11, 0),
-	gsSP1Triangle(11, 6, 5, 0),
-	gsSP1Triangle(12, 6, 11, 0),
-	gsSP1Triangle(7, 6, 12, 0),
-	gsSP1Triangle(13, 7, 12, 0),
-	gsSP1Triangle(2, 7, 13, 0),
-	gsSP1Triangle(14, 2, 13, 0),
-	gsSP1Triangle(2, 14, 15, 0),
-	gsSP1Triangle(1, 2, 15, 0),
-	gsSP1Triangle(15, 8, 1, 0),
-	gsSP1Triangle(1, 8, 0, 0),
+	gsSP2Triangles(8, 9, 0, 0, 0, 9, 3, 0),
+	gsSP2Triangles(9, 10, 3, 0, 3, 10, 4, 0),
+	gsSP2Triangles(5, 4, 10, 0, 5, 10, 11, 0),
+	gsSP2Triangles(11, 6, 5, 0, 12, 6, 11, 0),
+	gsSP2Triangles(7, 6, 12, 0, 13, 7, 12, 0),
+	gsSP2Triangles(2, 7, 13, 0, 14, 2, 13, 0),
+	gsSP2Triangles(2, 14, 15, 0, 1, 2, 15, 0),
+	gsSP2Triangles(15, 8, 1, 0, 1, 8, 0, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1941,14 +1844,10 @@ Vtx octoomba_Snout_mesh_layer_1_vtx_1[9] = {
 
 Gfx octoomba_Snout_mesh_layer_1_tri_1[] = {
 	gsSPVertex(octoomba_Snout_mesh_layer_1_vtx_1 + 0, 9, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(1, 3, 2, 0),
-	gsSP1Triangle(3, 4, 2, 0),
-	gsSP1Triangle(5, 2, 4, 0),
-	gsSP1Triangle(6, 2, 5, 0),
-	gsSP1Triangle(7, 2, 6, 0),
-	gsSP1Triangle(8, 2, 7, 0),
-	gsSP1Triangle(8, 0, 2, 0),
+	gsSP2Triangles(0, 1, 2, 0, 1, 3, 2, 0),
+	gsSP2Triangles(3, 4, 2, 0, 5, 2, 4, 0),
+	gsSP2Triangles(6, 2, 5, 0, 7, 2, 6, 0),
+	gsSP2Triangles(8, 2, 7, 0, 8, 0, 2, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -1970,24 +1869,15 @@ Vtx octoomba_Foot_L_mesh_layer_1_vtx_0[13] = {
 
 Gfx octoomba_Foot_L_mesh_layer_1_tri_0[] = {
 	gsSPVertex(octoomba_Foot_L_mesh_layer_1_vtx_0 + 0, 13, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(2, 1, 3, 0),
-	gsSP1Triangle(4, 2, 3, 0),
-	gsSP1Triangle(4, 3, 5, 0),
-	gsSP1Triangle(3, 6, 5, 0),
-	gsSP1Triangle(3, 7, 6, 0),
-	gsSP1Triangle(6, 7, 8, 0),
-	gsSP1Triangle(6, 8, 9, 0),
-	gsSP1Triangle(9, 8, 10, 0),
-	gsSP1Triangle(10, 8, 11, 0),
-	gsSP1Triangle(10, 11, 0, 0),
-	gsSP1Triangle(10, 0, 12, 0),
-	gsSP1Triangle(0, 2, 12, 0),
-	gsSP1Triangle(12, 2, 4, 0),
-	gsSP1Triangle(6, 12, 4, 0),
-	gsSP1Triangle(6, 4, 5, 0),
-	gsSP1Triangle(6, 9, 12, 0),
-	gsSP1Triangle(10, 12, 9, 0),
+	gsSP2Triangles(0, 1, 2, 0, 2, 1, 3, 0),
+	gsSP2Triangles(4, 2, 3, 0, 4, 3, 5, 0),
+	gsSP2Triangles(3, 6, 5, 0, 3, 7, 6, 0),
+	gsSP2Triangles(6, 7, 8, 0, 6, 8, 9, 0),
+	gsSP2Triangles(9, 8, 10, 0, 10, 8, 11, 0),
+	gsSP2Triangles(10, 11, 0, 0, 10, 0, 12, 0),
+	gsSP2Triangles(0, 2, 12, 0, 12, 2, 4, 0),
+	gsSP2Triangles(6, 12, 4, 0, 6, 4, 5, 0),
+	gsSP2Triangles(6, 9, 12, 0, 10, 12, 9, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -2004,14 +1894,10 @@ Vtx octoomba_Foot_L_mesh_layer_1_vtx_1[8] = {
 
 Gfx octoomba_Foot_L_mesh_layer_1_tri_1[] = {
 	gsSPVertex(octoomba_Foot_L_mesh_layer_1_vtx_1 + 0, 8, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 3, 1, 0),
-	gsSP1Triangle(4, 3, 0, 0),
-	gsSP1Triangle(0, 2, 4, 0),
-	gsSP1Triangle(4, 5, 3, 0),
-	gsSP1Triangle(6, 3, 5, 0),
-	gsSP1Triangle(3, 6, 7, 0),
-	gsSP1Triangle(3, 7, 1, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 3, 1, 0),
+	gsSP2Triangles(4, 3, 0, 0, 0, 2, 4, 0),
+	gsSP2Triangles(4, 5, 3, 0, 6, 3, 5, 0),
+	gsSP2Triangles(3, 6, 7, 0, 3, 7, 1, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -2034,26 +1920,16 @@ Vtx octoomba_Foot_R_mesh_layer_1_vtx_0[14] = {
 
 Gfx octoomba_Foot_R_mesh_layer_1_tri_0[] = {
 	gsSPVertex(octoomba_Foot_R_mesh_layer_1_vtx_0 + 0, 14, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 0, 2, 0),
-	gsSP1Triangle(2, 4, 3, 0),
-	gsSP1Triangle(4, 2, 5, 0),
-	gsSP1Triangle(6, 4, 5, 0),
-	gsSP1Triangle(6, 5, 7, 0),
-	gsSP1Triangle(8, 6, 7, 0),
-	gsSP1Triangle(8, 7, 9, 0),
-	gsSP1Triangle(8, 9, 10, 0),
-	gsSP1Triangle(0, 10, 9, 0),
-	gsSP1Triangle(0, 11, 10, 0),
-	gsSP1Triangle(3, 11, 0, 0),
-	gsSP1Triangle(11, 3, 4, 0),
-	gsSP1Triangle(11, 4, 12, 0),
-	gsSP1Triangle(4, 6, 12, 0),
-	gsSP1Triangle(13, 12, 6, 0),
-	gsSP1Triangle(13, 6, 8, 0),
-	gsSP1Triangle(13, 8, 10, 0),
-	gsSP1Triangle(13, 10, 11, 0),
-	gsSP1Triangle(11, 12, 13, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 0, 2, 0),
+	gsSP2Triangles(2, 4, 3, 0, 4, 2, 5, 0),
+	gsSP2Triangles(6, 4, 5, 0, 6, 5, 7, 0),
+	gsSP2Triangles(8, 6, 7, 0, 8, 7, 9, 0),
+	gsSP2Triangles(8, 9, 10, 0, 0, 10, 9, 0),
+	gsSP2Triangles(0, 11, 10, 0, 3, 11, 0, 0),
+	gsSP2Triangles(11, 3, 4, 0, 11, 4, 12, 0),
+	gsSP2Triangles(4, 6, 12, 0, 13, 12, 6, 0),
+	gsSP2Triangles(13, 6, 8, 0, 13, 8, 10, 0),
+	gsSP2Triangles(13, 10, 11, 0, 11, 12, 13, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -2069,12 +1945,9 @@ Vtx octoomba_Foot_R_mesh_layer_1_vtx_1[7] = {
 
 Gfx octoomba_Foot_R_mesh_layer_1_tri_1[] = {
 	gsSPVertex(octoomba_Foot_R_mesh_layer_1_vtx_1 + 0, 7, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 3, 1, 0),
-	gsSP1Triangle(4, 3, 0, 0),
-	gsSP1Triangle(4, 0, 5, 0),
-	gsSP1Triangle(3, 4, 6, 0),
-	gsSP1Triangle(3, 6, 1, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 3, 1, 0),
+	gsSP2Triangles(4, 3, 0, 0, 4, 0, 5, 0),
+	gsSP2Triangles(3, 4, 6, 0, 3, 6, 1, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -2096,24 +1969,15 @@ Vtx octoomba_Foot_Rear_mesh_layer_1_vtx_0[13] = {
 
 Gfx octoomba_Foot_Rear_mesh_layer_1_tri_0[] = {
 	gsSPVertex(octoomba_Foot_Rear_mesh_layer_1_vtx_0 + 0, 13, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 3, 1, 0),
-	gsSP1Triangle(4, 3, 0, 0),
-	gsSP1Triangle(4, 0, 5, 0),
-	gsSP1Triangle(0, 2, 5, 0),
-	gsSP1Triangle(4, 5, 6, 0),
-	gsSP1Triangle(5, 7, 6, 0),
-	gsSP1Triangle(5, 8, 7, 0),
-	gsSP1Triangle(7, 8, 9, 0),
-	gsSP1Triangle(7, 9, 10, 0),
-	gsSP1Triangle(10, 9, 11, 0),
-	gsSP1Triangle(11, 9, 12, 0),
-	gsSP1Triangle(1, 11, 12, 0),
-	gsSP1Triangle(1, 3, 11, 0),
-	gsSP1Triangle(3, 10, 11, 0),
-	gsSP1Triangle(3, 7, 10, 0),
-	gsSP1Triangle(7, 3, 4, 0),
-	gsSP1Triangle(7, 4, 6, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 3, 1, 0),
+	gsSP2Triangles(4, 3, 0, 0, 4, 0, 5, 0),
+	gsSP2Triangles(0, 2, 5, 0, 4, 5, 6, 0),
+	gsSP2Triangles(5, 7, 6, 0, 5, 8, 7, 0),
+	gsSP2Triangles(7, 8, 9, 0, 7, 9, 10, 0),
+	gsSP2Triangles(10, 9, 11, 0, 11, 9, 12, 0),
+	gsSP2Triangles(1, 11, 12, 0, 1, 3, 11, 0),
+	gsSP2Triangles(3, 10, 11, 0, 3, 7, 10, 0),
+	gsSP2Triangles(7, 3, 4, 0, 7, 4, 6, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -2130,14 +1994,10 @@ Vtx octoomba_Foot_Rear_mesh_layer_1_vtx_1[8] = {
 
 Gfx octoomba_Foot_Rear_mesh_layer_1_tri_1[] = {
 	gsSPVertex(octoomba_Foot_Rear_mesh_layer_1_vtx_1 + 0, 8, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 3, 1, 0),
-	gsSP1Triangle(4, 1, 3, 0),
-	gsSP1Triangle(4, 3, 5, 0),
-	gsSP1Triangle(5, 6, 4, 0),
-	gsSP1Triangle(4, 6, 7, 0),
-	gsSP1Triangle(4, 7, 2, 0),
-	gsSP1Triangle(4, 2, 1, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 3, 1, 0),
+	gsSP2Triangles(4, 1, 3, 0, 4, 3, 5, 0),
+	gsSP2Triangles(5, 6, 4, 0, 4, 6, 7, 0),
+	gsSP2Triangles(4, 7, 2, 0, 4, 2, 1, 0),
 	gsSPEndDisplayList(),
 };
 

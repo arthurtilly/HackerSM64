@@ -257,7 +257,8 @@ typedef struct {
     u32    paddr;
 } guDLPrintCB;
 
-void guSprite2DInit(uSprite *SpritePointer,   
+#ifndef F3DEX_GBI_3
+void guSprite2DInit(uSprite *SpritePointer,
 		    void *SourceImagePointer,
 		    void *TlutPointer,
 		    int Stride,
@@ -267,5 +268,6 @@ void guSprite2DInit(uSprite *SpritePointer,
 		    int SourceImageBitSize,
 		    int SourceImageOffsetS,
 		    int SourceImageOffsetT);
+#endif
 
 #endif /* !_GU_H_ */

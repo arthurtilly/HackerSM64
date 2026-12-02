@@ -20,6 +20,10 @@
 #ifndef _GBI_H_
 #define _GBI_H_
 
+#if defined(F3DEX_GBI_3) && (defined(_LANGUAGE_C) || defined(_LANGUAGE_C_PLUS_PLUS))
+#include <f3dex3/gbi.h>
+#else
+
 #include <PR/ultratypes.h>
 #include <config.h>
 
@@ -4898,4 +4902,5 @@ typedef union {
 #endif /* _LANGUAGE_C */
 
 
+#endif /* F3DEX_GBI_3 */
 #endif /* _GBI_H_ */

@@ -93,8 +93,8 @@ u8 sSpawnTypeFromWarpBhv[] = {
 };
 
 Vp gViewport = { {
-    { 640, 480, 511, 0 },
-    { 640, 480, 511, 0 },
+    { 640, VIEWPORT_SCALE_Y(480), VIEWPORT_DEPTH, 0 },
+    { 640, 480, VIEWPORT_DEPTH, 0 },
 } };
 
 #if MULTILANG

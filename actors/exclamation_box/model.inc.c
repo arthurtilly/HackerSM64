@@ -459,8 +459,7 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_0[4] = {
 
 Gfx galaxy_question_block_galaxy_question_block_mesh_tri_0[] = {
 	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_0 + 0, 4, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -473,8 +472,7 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_1[4] = {
 
 Gfx galaxy_question_block_galaxy_question_block_mesh_tri_1[] = {
 	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_1 + 0, 4, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -487,8 +485,7 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_2[4] = {
 
 Gfx galaxy_question_block_galaxy_question_block_mesh_tri_2[] = {
 	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_2 + 0, 4, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -501,8 +498,7 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_3[4] = {
 
 Gfx galaxy_question_block_galaxy_question_block_mesh_tri_3[] = {
 	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_3 + 0, 4, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -515,8 +511,7 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_4[4] = {
 
 Gfx galaxy_question_block_galaxy_question_block_mesh_tri_4[] = {
 	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_4 + 0, 4, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -529,12 +524,11 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_5[4] = {
 
 Gfx galaxy_question_block_galaxy_question_block_mesh_tri_5[] = {
 	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_5 + 0, 4, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
 	gsSPEndDisplayList(),
 };
 
-Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_6[74] = {
+Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_6[72] = {
 	{{ {-65, 0, -65}, 0, {192, 1568}, {255, 255, 255, 255} }},
 	{{ {-75, 10, -65}, 0, {32, 1568}, {255, 255, 255, 255} }},
 	{{ {-65, 10, -75}, 0, {32, 1728}, {255, 255, 255, 255} }},
@@ -565,8 +559,6 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_6[74] = {
 	{{ {-65, 10, -75}, 0, {32, 64}, {255, 255, 255, 255} }},
 	{{ {-65, 10, 75}, 0, {32, 192}, {255, 255, 255, 255} }},
 	{{ {-65, 0, 65}, 0, {32, 160}, {255, 255, 255, 255} }},
-	{{ {65, 0, 65}, 0, {960, 160}, {255, 255, 255, 255} }},
-	{{ {-65, 10, 75}, 0, {32, 192}, {255, 255, 255, 255} }},
 	{{ {65, 0, 65}, 0, {960, 160}, {255, 255, 255, 255} }},
 	{{ {65, 10, 75}, 0, {960, 192}, {255, 255, 255, 255} }},
 	{{ {-65, 140, -75}, 0, {32, 320}, {255, 255, 255, 255} }},
@@ -612,43 +604,24 @@ Vtx galaxy_question_block_galaxy_question_block_mesh_vtx_6[74] = {
 };
 
 Gfx galaxy_question_block_galaxy_question_block_mesh_tri_6[] = {
-	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_6 + 0, 15, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 4, 5, 0),
-	gsSP1Triangle(6, 7, 8, 0),
-	gsSP1Triangle(9, 10, 11, 0),
-	gsSP1Triangle(12, 13, 14, 0),
-	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_6 + 15, 16, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 4, 5, 0),
-	gsSP1Triangle(6, 7, 8, 0),
-	gsSP1Triangle(9, 10, 11, 0),
-	gsSP1Triangle(9, 11, 12, 0),
-	gsSP1Triangle(13, 14, 15, 0),
-	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_6 + 31, 15, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 4, 5, 0),
-	gsSP1Triangle(3, 5, 6, 0),
-	gsSP1Triangle(7, 8, 9, 0),
-	gsSP1Triangle(7, 9, 10, 0),
-	gsSP1Triangle(11, 12, 13, 0),
-	gsSP1Triangle(11, 13, 14, 0),
-	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_6 + 46, 16, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
-	gsSP1Triangle(4, 5, 6, 0),
-	gsSP1Triangle(4, 6, 7, 0),
-	gsSP1Triangle(8, 9, 10, 0),
-	gsSP1Triangle(8, 10, 11, 0),
-	gsSP1Triangle(12, 13, 14, 0),
-	gsSP1Triangle(12, 14, 15, 0),
-	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_6 + 62, 12, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
-	gsSP1Triangle(4, 5, 6, 0),
-	gsSP1Triangle(4, 6, 7, 0),
-	gsSP1Triangle(8, 9, 10, 0),
-	gsSP1Triangle(8, 10, 11, 0),
+	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_6 + 0, 56, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 4, 5, 0),
+	gsSP2Triangles(6, 7, 8, 0, 9, 10, 11, 0),
+	gsSP2Triangles(12, 13, 14, 0, 15, 16, 17, 0),
+	gsSP2Triangles(18, 19, 20, 0, 21, 22, 23, 0),
+	gsSP2Triangles(24, 25, 26, 0, 24, 26, 27, 0),
+	gsSP2Triangles(28, 29, 30, 0, 28, 30, 31, 0),
+	gsSP2Triangles(32, 33, 34, 0, 32, 34, 35, 0),
+	gsSP2Triangles(36, 37, 38, 0, 36, 38, 39, 0),
+	gsSP2Triangles(40, 41, 42, 0, 40, 42, 43, 0),
+	gsSP2Triangles(44, 45, 46, 0, 44, 46, 47, 0),
+	gsSP2Triangles(48, 49, 50, 0, 48, 50, 51, 0),
+	gsSP2Triangles(52, 53, 54, 0, 52, 54, 55, 0),
+	gsSPVertex(galaxy_question_block_galaxy_question_block_mesh_vtx_6 + 56, 16, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
+	gsSP2Triangles(4, 5, 6, 0, 4, 6, 7, 0),
+	gsSP2Triangles(8, 9, 10, 0, 8, 10, 11, 0),
+	gsSP2Triangles(12, 13, 14, 0, 12, 14, 15, 0),
 	gsSPEndDisplayList(),
 };
 

@@ -314,16 +314,11 @@ static Gfx butterfly_body[] = {
 	gsDPSetTile(G_IM_FMT_CI, G_IM_SIZ_4b, 4, 0, 0, 0, G_TX_WRAP | G_TX_NOMIRROR, 6, 0, G_TX_CLAMP | G_TX_NOMIRROR, 6, 0),
 	gsDPSetTileSize(0, 0, 0, 252, 252),
 	gsSPVertex(galaxy_butterfly_Body_mesh_layer_4_vtx_0 + 0, 11, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(0, 2, 3, 0),
-	gsSP1Triangle(4, 5, 6, 0),
-	gsSP1Triangle(5, 7, 6, 0),
-	gsSP1Triangle(6, 7, 8, 0),
-	gsSP1Triangle(8, 7, 9, 0),
-	gsSP1Triangle(10, 9, 7, 0),
-	gsSP1Triangle(10, 4, 9, 0),
-	gsSP1Triangle(4, 8, 9, 0),
-	gsSP1Triangle(4, 6, 8, 0),
+	gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0),
+	gsSP2Triangles(4, 5, 6, 0, 5, 7, 6, 0),
+	gsSP2Triangles(6, 7, 8, 0, 8, 7, 9, 0),
+	gsSP2Triangles(10, 9, 7, 0, 10, 4, 9, 0),
+	gsSP2Triangles(4, 8, 9, 0, 4, 6, 8, 0),
 	gsSPEndDisplayList(),
 };
 
@@ -357,16 +352,14 @@ Gfx butterfly_leaf_green[] = {
 
 Gfx galaxy_butterfly_Wing_L_mesh_layer_4[] = {
 	gsSPVertex(galaxy_butterfly_Wing_L_mesh_layer_4_vtx_0 + 0, 5, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 1, 0, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 1, 0, 0),
 	gsSP1Triangle(3, 4, 1, 0),
 	gsSPEndDisplayList(),
 };
 
 Gfx galaxy_butterfly_Wing_R_mesh_layer_4_with_revert[] = {
 	gsSPVertex(galaxy_butterfly_Wing_R_mesh_layer_4_vtx_0 + 0, 5, 0),
-	gsSP1Triangle(0, 1, 2, 0),
-	gsSP1Triangle(3, 1, 0, 0),
+	gsSP2Triangles(0, 1, 2, 0, 3, 1, 0, 0),
 	gsSP1Triangle(4, 3, 0, 0),
 	gsDPPipeSync(),
 	gsDPSetCombineLERP(0, 0, 0, SHADE, 0, 0, 0, ENVIRONMENT, 0, 0, 0, SHADE, 0, 0, 0, ENVIRONMENT),

@@ -463,7 +463,7 @@ Lights1 defaultLight = gdSPDefLights1(
     0x3F, 0x3F, 0x3F, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00
 );
 
-Vec3f globalLightDirection = { 0x28, 0x28, 0x28 };
+Vec3f globalLightDirection = { 0x49, 0x49, 0x49 };
 
 void setup_global_light() {
     Lights1* curLight = (Lights1*)alloc_display_list(sizeof(Lights1));
@@ -1294,8 +1294,8 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
 
         gMatStackIndex = 0;
         sAnim.attribute = NULL;
-        vec3s_set(viewport->vp.vtrans, node->x * 4, node->y * 4, 511);
-        vec3s_set(viewport->vp.vscale, node->width * 4, node->height * 4, 511);
+        vec3s_set(viewport->vp.vtrans, node->x * 4, node->y * 4, VIEWPORT_DEPTH);
+        vec3s_set(viewport->vp.vscale, node->width * 4, VIEWPORT_SCALE_Y(node->height * 4), VIEWPORT_DEPTH);
 
         if (b != NULL) {
             clear_framebuffer(clearColor);

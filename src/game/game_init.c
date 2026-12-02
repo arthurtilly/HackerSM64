@@ -130,11 +130,6 @@ const Gfx init_rsp[] = {
     gsSPClearGeometryMode(G_CULL_FRONT | G_FOG | G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR | G_LOD),
     gsSPSetGeometryMode(G_SHADE | G_SHADING_SMOOTH | G_CULL_BACK | G_LIGHTING),
     gsSPTexture(0, 0, 0, G_TX_RENDERTILE, G_OFF),
-#ifdef USE_FRUSTRATIO2
-    gsSPClipRatio(FRUSTRATIO_2),
-#else
-    gsSPClipRatio(FRUSTRATIO_1),
-#endif
     gsSPEndDisplayList(),
 };
 
@@ -217,9 +212,9 @@ void clear_framebuffer(s32 color) {
  */
 void clear_viewport(Vp *viewport, s32 color) {
     s16 vpUlx = (viewport->vp.vtrans[0] - viewport->vp.vscale[0]) / 4 + 1;
-    s16 vpUly = (viewport->vp.vtrans[1] - viewport->vp.vscale[1]) / 4 + 1;
+    s16 vpUly = (viewport->vp.vtrans[1] - VIEWPORT_SCALE_Y(viewport->vp.vscale[1])) / 4 + 1;
     s16 vpLrx = (viewport->vp.vtrans[0] + viewport->vp.vscale[0]) / 4 - 2;
-    s16 vpLry = (viewport->vp.vtrans[1] + viewport->vp.vscale[1]) / 4 - 2;
+    s16 vpLry = (viewport->vp.vtrans[1] + VIEWPORT_SCALE_Y(viewport->vp.vscale[1])) / 4 - 2;
 
 #ifdef WIDESCREEN
     vpUlx = GFX_DIMENSIONS_RECT_FROM_LEFT_EDGE(vpUlx);
@@ -274,9 +269,9 @@ void draw_screen_borders(void) {
  */
 void make_viewport_clip_rect(Vp *viewport) {
     s16 vpUlx = (viewport->vp.vtrans[0] - viewport->vp.vscale[0]) / 4 + 1;
-    s16 vpPly = (viewport->vp.vtrans[1] - viewport->vp.vscale[1]) / 4 + 1;
+    s16 vpPly = (viewport->vp.vtrans[1] - VIEWPORT_SCALE_Y(viewport->vp.vscale[1])) / 4 + 1;
     s16 vpLrx = (viewport->vp.vtrans[0] + viewport->vp.vscale[0]) / 4 - 1;
-    s16 vpLry = (viewport->vp.vtrans[1] + viewport->vp.vscale[1]) / 4 - 1;
+    s16 vpLry = (viewport->vp.vtrans[1] + VIEWPORT_SCALE_Y(viewport->vp.vscale[1])) / 4 - 1;
 
     gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, vpUlx, vpPly, vpLrx, vpLry);
 }
@@ -294,47 +289,10 @@ void create_gfx_task_structure(void) {
     gGfxSPTask->task.t.ucode_boot = rspbootTextStart;
     gGfxSPTask->task.t.ucode_boot_size = ((u8 *) rspbootTextEnd - (u8 *) rspbootTextStart);
     gGfxSPTask->task.t.flags = (OS_TASK_LOADABLE | OS_TASK_DP_WAIT);
-#ifdef  L3DEX2_ALONE
-    gGfxSPTask->task.t.ucode = gspL3DEX2_fifoTextStart;
-    gGfxSPTask->task.t.ucode_data = gspL3DEX2_fifoDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspL3DEX2_fifoTextEnd - (u8 *) gspL3DEX2_fifoTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspL3DEX2_fifoDataEnd - (u8 *) gspL3DEX2_fifoDataStart);
-#elif  F3DZEX_GBI_2
-    gGfxSPTask->task.t.ucode = gspF3DZEX2_PosLight_fifoTextStart;
-    gGfxSPTask->task.t.ucode_data = gspF3DZEX2_PosLight_fifoDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspF3DZEX2_PosLight_fifoTextEnd - (u8 *) gspF3DZEX2_PosLight_fifoTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspF3DZEX2_PosLight_fifoDataEnd - (u8 *) gspF3DZEX2_PosLight_fifoDataStart);
-#elif  F3DZEX_NON_GBI_2
-    gGfxSPTask->task.t.ucode = gspF3DZEX2_NoN_PosLight_fifoTextStart;
-    gGfxSPTask->task.t.ucode_data = gspF3DZEX2_NoN_PosLight_fifoDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspF3DZEX2_NoN_PosLight_fifoTextEnd - (u8 *) gspF3DZEX2_NoN_PosLight_fifoTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspF3DZEX2_NoN_PosLight_fifoDataEnd - (u8 *) gspF3DZEX2_NoN_PosLight_fifoDataStart);
-#elif   F3DEX2PL_GBI
-    gGfxSPTask->task.t.ucode = gspF3DEX2_PosLight_fifoTextStart;
-    gGfxSPTask->task.t.ucode_data = gspF3DEX2_PosLight_fifoDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspF3DEX2_PosLight_fifoTextEnd - (u8 *) gspF3DEX2_PosLight_fifoTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspF3DEX2_PosLight_fifoDataEnd - (u8 *) gspF3DEX2_PosLight_fifoDataStart);
-#elif   F3DEX_GBI_2
-    gGfxSPTask->task.t.ucode = gspF3DEX2_fifoTextStart;
-    gGfxSPTask->task.t.ucode_data = gspF3DEX2_fifoDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspF3DEX2_fifoTextEnd - (u8 *) gspF3DEX2_fifoTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspF3DEX2_fifoDataEnd - (u8 *) gspF3DEX2_fifoDataStart);
-#elif   F3DEX_GBI
-    gGfxSPTask->task.t.ucode = gspF3DEX_fifoTextStart;
-    gGfxSPTask->task.t.ucode_data = gspF3DEX_fifoDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspF3DEX_fifoTextEnd - (u8 *) gspF3DEX_fifoTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspF3DEX_fifoDataEnd - (u8 *) gspF3DEX_fifoDataStart);
-#elif   SUPER3D_GBI
-    gGfxSPTask->task.t.ucode = gspSuper3DTextStart;
-    gGfxSPTask->task.t.ucode_data = gspSuper3DDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspSuper3DTextEnd - (u8 *) gspSuper3DTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspSuper3DDataEnd - (u8 *) gspSuper3DDataStart);
-#else
-    gGfxSPTask->task.t.ucode = gspFast3D_fifoTextStart;
-    gGfxSPTask->task.t.ucode_data = gspFast3D_fifoDataStart;
-    gGfxSPTask->task.t.ucode_size = ((u8 *) gspFast3D_fifoTextEnd - (u8 *) gspFast3D_fifoTextStart);
-    gGfxSPTask->task.t.ucode_data_size = ((u8 *) gspFast3D_fifoDataEnd - (u8 *) gspFast3D_fifoDataStart);
-#endif
+    gGfxSPTask->task.t.ucode = gspF3DEX3TextStart;
+    gGfxSPTask->task.t.ucode_data = gspF3DEX3DataStart;
+    gGfxSPTask->task.t.ucode_size = (u8 *) gspF3DEX3TextEnd - (u8 *) gspF3DEX3TextStart;
+    gGfxSPTask->task.t.ucode_data_size = (u8 *) gspF3DEX3DataEnd - (u8 *) gspF3DEX3DataStart;
     gGfxSPTask->task.t.dram_stack = (u64 *) gGfxSPTaskStack;
     gGfxSPTask->task.t.dram_stack_size = SP_DRAM_STACK_SIZE8;
     gGfxSPTask->task.t.output_buff = gGfxSPTaskOutputBuffer;

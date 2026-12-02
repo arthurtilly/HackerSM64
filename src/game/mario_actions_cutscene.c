@@ -40,8 +40,8 @@ ModelID32 gStarModelLastCollected = MODEL_STAR;
 
 Vp sEndCutsceneVp = {
     {
-        { (SCREEN_WIDTH  * 2), (SCREEN_HEIGHT * 2), 511, 0 },
-        { (SCREEN_WIDTH  * 2), (SCREEN_HEIGHT * 2), 511, 0 }
+        { SCREEN_WIDTH * 2, VIEWPORT_SCALE_Y(SCREEN_HEIGHT * 2), VIEWPORT_DEPTH, 0 },
+        { SCREEN_WIDTH * 2, SCREEN_HEIGHT * 2, VIEWPORT_DEPTH, 0 }
     }
 };
 struct CreditsEntry *sDispCreditsEntry = NULL;
@@ -2607,7 +2607,7 @@ static s32 act_end_peach_cutscene(struct MarioState *m) {
     m->actionTimer++;
 
     sEndCutsceneVp.vp.vscale[0] = SCREEN_WIDTH  * 2;
-    sEndCutsceneVp.vp.vscale[1] = SCREEN_HEIGHT * 1.5f;
+    sEndCutsceneVp.vp.vscale[1] = VIEWPORT_SCALE_Y(SCREEN_HEIGHT * 1.5f);
     sEndCutsceneVp.vp.vtrans[0] = SCREEN_WIDTH  * 2;
     sEndCutsceneVp.vp.vtrans[1] = SCREEN_HEIGHT * 2;
     override_viewport_and_clip(NULL, &sEndCutsceneVp, 0, 0, 0);
@@ -2647,7 +2647,7 @@ static s32 act_credits_cutscene(struct MarioState *m) {
         s32 height = m->actionState * (SCREEN_HEIGHT * 2) / 100;
 
         sEndCutsceneVp.vp.vscale[0] = (SCREEN_WIDTH * 2) - width;
-        sEndCutsceneVp.vp.vscale[1] = (SCREEN_HEIGHT * 2) - height;
+        sEndCutsceneVp.vp.vscale[1] = VIEWPORT_SCALE_Y(SCREEN_HEIGHT * 2 - height);
         sEndCutsceneVp.vp.vtrans[0] =
             (gCurrCreditsEntry->actNum & (1 << 4) ? width : -width) * 56 / 100 + (SCREEN_WIDTH  * 2);
         sEndCutsceneVp.vp.vtrans[1] =

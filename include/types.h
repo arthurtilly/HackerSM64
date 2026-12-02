@@ -24,6 +24,14 @@
 #define SCREEN_CENTER_X (SCREEN_WIDTH  / 2)
 #define SCREEN_CENTER_Y (SCREEN_HEIGHT / 2)
 
+#ifdef F3DEX_GBI_3
+#define VIEWPORT_SCALE_Y(y) (-(y))
+#define VIEWPORT_DEPTH (G_NEW_MAXZ / 2)
+#else
+#define VIEWPORT_SCALE_Y(y) (y)
+#define VIEWPORT_DEPTH (G_MAXZ / 2)
+#endif
+
 struct Config {
     f32 audioFrequency;
 #ifdef WIDE

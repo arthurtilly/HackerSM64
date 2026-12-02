@@ -94,12 +94,12 @@ Gfx *geo_luma_surface(s32 callContext, struct GraphNode *node, void *context) {
         luma_Foot_R_mesh_layer_1_with_revert,
     };
     // Restore the body axis after each child so its sibling's skinned vertices use the body transform.
-    static Light *bodyUp;
+    static LookAt *bodyAxes;
     s32 part = ((struct GraphNodeGenerated *) node)->parameter;
     if (callContext != GEO_CONTEXT_RENDER || (u32) part >= ARRAY_COUNT(surfaces)) return NULL;
 
-    struct { Gfx dl[4]; Light up; } *packet = alloc_display_list(sizeof(*packet));
-    if (part == 0) bodyUp = packet ? &packet->up : NULL;
+    struct { Gfx dl[4]; LookAt axes; } *packet = alloc_display_list(sizeof(*packet));
+    if (part == 0) bodyAxes = packet ? &packet->axes : NULL;
     if (packet == NULL) return NULL;
     SET_GRAPH_NODE_LAYER(node->flags, LAYER_OPAQUE);
 
@@ -109,12 +109,17 @@ Gfx *geo_luma_surface(s32 callContext, struct GraphNode *node, void *context) {
     vec3_cross(up, (*matrix)[2], (*matrix)[0]);
     vec3_normalize(up);
     f32 scale = vec3_dot(up, (*matrix)[1]) < 0.0f ? -127.0f : 127.0f;
-    packet->up = (Light) { 0 };
-    for (s32 i = 0; i < 3; i++) packet->up.l.dir[i] = round_float(up[i] * scale);
+    packet->axes = (LookAt) { 0 };
+    for (s32 i = 0; i < 3; i++) {
+        packet->axes.l[0].l.dir[i] = round_float(gCameraTransform[i][2] * 127.0f);
+        packet->axes.l[1].l.dir[i] = round_float(up[i] * scale);
+    }
     Gfx *dl = packet->dl;
-    gSPLookAtY(dl++, VIRTUAL_TO_PHYSICAL(&packet->up));
+    gSPLookAt(dl++, VIRTUAL_TO_PHYSICAL(&packet->axes));
     gSPDisplayList(dl++, surfaces[part]);
-    if (part && bodyUp) gSPLookAtY(dl++, VIRTUAL_TO_PHYSICAL(bodyUp));
+    if (part && bodyAxes) {
+        gSPLookAt(dl++, VIRTUAL_TO_PHYSICAL(bodyAxes));
+    }
     gSPEndDisplayList(dl);
     return packet->dl;
 }
@@ -138,8 +143,8 @@ Gfx *geo_luma_appearance(s32 callContext, struct GraphNode *node, UNUSED void *c
         return list;
     }
 
-    struct { Gfx dl[4]; Light eye; } *packet = alloc_display_list(sizeof(*packet));
-    if (packet == NULL) return NULL;
+    Gfx *list = alloc_display_list(3 * sizeof(*list));
+    if (list == NULL) return NULL;
     struct Object *obj = gCurGraphNodeHeldObject ? gCurGraphNodeHeldObject->objNode : gCurGraphNodeObjectNode;
     u32 params = obj ? obj->oBehParams : LUMA_YELLOW;
     u32 choice = GET_BPARAM1(params);
@@ -148,12 +153,8 @@ Gfx *geo_luma_appearance(s32 callContext, struct GraphNode *node, UNUSED void *c
         color = ((params >> 8) & 0xFFFF00) | GET_BPARAM4(params);
     }
 
-    // This renderer keeps the camera in the projection matrix. Look-at axes are in world space.
-    packet->eye = (Light) { 0 };
-    for (s32 i = 0; i < 3; i++) packet->eye.l.dir[i] = round_float(gCameraTransform[i][2] * 127.0f);
-    gDPPipeSync(&packet->dl[0]);
-    gDPSetPrimColor(&packet->dl[1], 0, 0, color >> 16, color >> 8, color, 255);
-    gSPLookAtX(&packet->dl[2], VIRTUAL_TO_PHYSICAL(&packet->eye));
-    gSPEndDisplayList(&packet->dl[3]);
-    return packet->dl;
+    gDPPipeSync(&list[0]);
+    gDPSetPrimColor(&list[1], 0, 0, color >> 16, color >> 8, color, 255);
+    gSPEndDisplayList(&list[2]);
+    return list;
 }

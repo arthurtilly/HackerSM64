@@ -10,7 +10,7 @@ extern Vtx galaxy_goomba_Foot_L_mesh_layer_1_vtx_0[15];
 extern Gfx galaxy_goomba_Foot_L_mesh_layer_1_tri_0[];
 extern Vtx galaxy_goomba_Foot_R_mesh_layer_1_vtx_0[15];
 extern Gfx galaxy_goomba_Foot_R_mesh_layer_1_tri_0[];
-extern Vtx galaxy_goomba_Head_mesh_layer_1_vtx_0[61];
+extern Vtx galaxy_goomba_Head_mesh_layer_1_vtx_0[38];
 extern Gfx galaxy_goomba_Head_mesh_layer_1_tri_0[];
 extern Vtx galaxy_goomba_Head_mesh_layer_1_vtx_1[12];
 extern Gfx galaxy_goomba_Head_mesh_layer_1_tri_1[];

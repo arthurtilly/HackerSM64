@@ -13,7 +13,8 @@ void s2d_init(void) {
 
 void s2d_stop(void) {
 	if (gIsEmulator) {
-		gSPLoadUcode(gdl_head++, zex_text, zex_data);
+		gSPLoadUcodeEx(gdl_head++, gspF3DEX3TextStart, gspF3DEX3DataStart,
+		                (u8 *) gspF3DEX3DataEnd - (u8 *) gspF3DEX3DataStart);
 		if deinit_cond {
 			my_rdp_init();
 			my_rsp_init();

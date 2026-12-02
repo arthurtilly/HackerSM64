@@ -4,7 +4,7 @@ extern u8 luma_LumaSurface_rgba16[];
 extern u8 luma_LumaPigment_rgba16[];
 extern u8 luma_LumaEye_ia16[];
 extern u8 luma_LumaHalo_i8[];
-extern Vtx luma_Body_mesh_layer_1_vtx_0[71];
+extern Vtx luma_Body_mesh_layer_1_vtx_0[42];
 extern Gfx luma_Body_mesh_layer_1_tri_0[];
 extern Vtx luma_Body_mesh_layer_6_vtx_0[8];
 extern Gfx luma_Body_mesh_layer_6_tri_0[];
